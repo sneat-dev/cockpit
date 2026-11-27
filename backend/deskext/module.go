@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/firestore"
 	"github.com/dal-go/dalgo/dal"
@@ -27,8 +28,10 @@ import (
 var (
 	defaultHandlerMu   sync.Mutex
 	defaultHandler     http.Handler
-	defaultEnvLookup   = os.Getenv
-	newFirestoreClient = func(ctx context.Context) (*firestore.Client, error) {
+	lastInitFailure    time.Time
+	defaultClock       facade4desk.Clock = facade4desk.RealClock{}
+	defaultEnvLookup                     = os.Getenv
+	newFirestoreClient                   = func(ctx context.Context) (*firestore.Client, error) {
 		return firestore.NewClient(ctx, firebasehost.GetFirebaseProjectID())
 	}
 	newFirestoreDB = defaultNewFirestoreDB
@@ -55,22 +58,40 @@ func MinSchemaVersionFromEnv(lookup func(string) string) int {
 	return v
 }
 
-// AllowedRequestHost checks whether request arrived on a permitted host
-// (localhost for development/tests, desk.sneat.dev, or a Cloud Run *.run.app
-// origin with X-Forwarded-Host: desk.sneat.dev). Non-local hosts must also
-// carry X-Desk-Origin-Secret matching originSecret in constant time.
-func AllowedRequestHost(request *http.Request, originSecret []byte) bool {
-	if localHost(request.Host) {
-		return true
+// AllowLocalHostsFromEnv returns true only when DESK_ALLOW_LOCAL_HOSTS=true (dev only).
+func AllowLocalHostsFromEnv(lookup func(string) string) bool {
+	return strings.EqualFold(strings.TrimSpace(lookup(const4desk.EnvAllowLocalHosts)), "true")
+}
+
+// CheckRequestHost validates request host and origin secret.
+// Localhost hosts bypass the origin secret ONLY when allowLocalHosts is true
+// (DESK_ALLOW_LOCAL_HOSTS=true, dev only); otherwise they are rejected like any
+// other host. viaOriginSecret is true only when X-Desk-Origin-Secret matched.
+func CheckRequestHost(request *http.Request, originSecret []byte, allowLocalHosts bool) (allowed bool, viaOriginSecret bool) {
+	if allowLocalHosts && localHost(request.Host) {
+		return true, false
 	}
 	if deskHost(request.Host) {
-		return validOriginSecret(request.Header.Get(const4desk.HeaderOriginSecret), originSecret)
+		if validOriginSecret(request.Header.Get(const4desk.HeaderOriginSecret), originSecret) {
+			return true, true
+		}
+		return false, false
 	}
 	originHost := hostWithoutPort(request.Host)
 	forwardedHost := request.Header.Get("X-Forwarded-Host")
-	return strings.HasSuffix(strings.ToLower(originHost), ".run.app") &&
+	if strings.HasSuffix(strings.ToLower(originHost), ".run.app") &&
 		!strings.Contains(forwardedHost, ",") && deskHost(forwardedHost) &&
-		validOriginSecret(request.Header.Get(const4desk.HeaderOriginSecret), originSecret)
+		validOriginSecret(request.Header.Get(const4desk.HeaderOriginSecret), originSecret) {
+		return true, true
+	}
+	return false, false
+}
+
+// AllowedRequestHost reports whether request arrived on a permitted host with
+// valid origin authentication.
+func AllowedRequestHost(request *http.Request, originSecret []byte, allowLocalHosts bool) bool {
+	allowed, _ := CheckRequestHost(request, originSecret, allowLocalHosts)
+	return allowed
 }
 
 func validOriginSecret(supplied string, expected []byte) bool {
@@ -93,14 +114,20 @@ func hostWithoutPort(host string) string {
 	return strings.Trim(host, "[]")
 }
 
-// WrapWithHostCheck enforces AllowedRequestHost before delegating to next.
-// Disallowed hosts or bad origin secrets receive 404 (never 403).
-func WrapWithHostCheck(next http.Handler, originSecret []byte) http.Handler {
+// WrapWithHostCheck enforces CheckRequestHost before delegating to next.
+// Disallowed hosts or bad origin secrets receive 404 (never 403). When the
+// origin secret is verified, the request context is marked so api4desk may
+// trust CF-Connecting-IP.
+func WrapWithHostCheck(next http.Handler, originSecret []byte, allowLocalHosts bool) http.Handler {
 	secretCopy := append([]byte(nil), originSecret...)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !AllowedRequestHost(r, secretCopy) {
+		allowed, viaOriginSecret := CheckRequestHost(r, secretCopy, allowLocalHosts)
+		if !allowed {
 			http.NotFound(w, r)
 			return
+		}
+		if viaOriginSecret {
+			r = r.WithContext(api4desk.WithOriginSecretVerified(r.Context()))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -113,30 +140,40 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		return defaultHandler
 	}
 	originSecret := []byte(defaultEnvLookup(const4desk.EnvOriginSecret))
+	allowLocal := AllowLocalHostsFromEnv(defaultEnvLookup)
+	unavailable := WrapWithHostCheck(api4desk.NewHandler(api4desk.HandlerOptions{}), originSecret, allowLocal)
+
+	now := defaultClock.Now().UTC()
+	if !lastInitFailure.IsZero() && now.Sub(lastInitFailure) < const4desk.InitRetryInterval {
+		return unavailable
+	}
+
 	pepper := MachineCredentialPepperFromEnv(defaultEnvLookup)
 	minSchema := MinSchemaVersionFromEnv(defaultEnvLookup)
-
-	var inner http.Handler
 	db, err := newFirestoreDB(ctx)
-	if err == nil && db != nil {
-		svc, svcErr := facade4desk.NewService(facade4desk.Config{
-			DB:               db,
-			Pepper:           pepper,
-			Spaces:           UnwiredSpaces{},
-			MinSchemaVersion: minSchema,
-		})
-		if svcErr == nil {
-			inner = api4desk.NewHandler(api4desk.HandlerOptions{
-				Service: svc,
-				Viewer:  NewFirebaseViewerResolver(),
-			})
-		}
+	if err != nil || db == nil {
+		lastInitFailure = now
+		return unavailable
 	}
-	if inner == nil {
-		// Service is not configured (e.g. missing pepper or Firestore client).
-		inner = api4desk.NewHandler(api4desk.HandlerOptions{})
+	svc, err := facade4desk.NewService(facade4desk.Config{
+		DB:               db,
+		Pepper:           pepper,
+		Clock:            defaultClock,
+		Spaces:           UnwiredSpaces{},
+		Accounts:         NewFirebaseAccountStatus(),
+		MinSchemaVersion: minSchema,
+	})
+	if err != nil {
+		lastInitFailure = now
+		return unavailable
 	}
-	defaultHandler = WrapWithHostCheck(inner, originSecret)
+	inner := api4desk.NewHandler(api4desk.HandlerOptions{
+		Service: svc,
+		Viewer:  NewFirebaseViewerResolver(),
+		Clock:   defaultClock,
+	})
+	defaultHandler = WrapWithHostCheck(inner, originSecret, allowLocal)
+	lastInitFailure = time.Time{}
 	return defaultHandler
 }
 

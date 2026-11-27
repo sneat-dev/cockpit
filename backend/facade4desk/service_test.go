@@ -3,7 +3,9 @@ package facade4desk_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -914,11 +916,11 @@ func TestGrantAndCredentialEdgeCases(t *testing.T) {
 		t.Fatalf("empty personal space err=%v", err)
 	}
 
-	// Approve grant, let it expire past 24h without pickup -> lazy delete + expired_token.
+	// Approve grant, let it expire past pickup deadline + 24h without pickup -> lazy delete + expired_token + placeholder cred revoked.
 	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: started.UserCode, Approve: true}); err != nil {
 		t.Fatalf("DecideGrant approve: %v", err)
 	}
-	clock.Advance(25 * time.Hour)
+	clock.Advance(25*time.Hour + time.Duration(desk.MaxGrantSeconds)*time.Second)
 	if resp, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: started.DeviceCode}); err != nil || resp.Error != desk.GrantExpired {
 		t.Fatalf("expired approved lazy delete: resp=%+v err=%v", resp, err)
 	}
@@ -1283,12 +1285,25 @@ func TestStorageErrorPropagationAcrossTransactions(t *testing.T) {
 		}
 	})
 
-	exerciseFaults("CleanupExpiredGrants", 5, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
+	exerciseFaults("CleanupExpiredGrants", 8, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
 		svc, db, clk, _ := newTestService(t)
 		_, _ = svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
-		clk.Advance(25 * time.Hour)
+		sApp, _ := svc.ConnectStart(ctx, startReq("a23456789abcdef0123456789abcdef0", desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sApp.UserCode, Approve: true})
+		clk.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
 		return db, clk, func(s *facade4desk.Service) error {
 			_, err := s.CleanupExpiredGrants(ctx)
+			return err
+		}
+	})
+
+	exerciseFaults("ConnectTokenLapsedApproved", 8, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
+		svc, db, clk, _ := newTestService(t)
+		sApp, _ := svc.ConnectStart(ctx, startReq("b23456789abcdef0123456789abcdef0", desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sApp.UserCode, Approve: true})
+		clk.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
+		return db, clk, func(s *facade4desk.Service) error {
+			_, err := s.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sApp.DeviceCode})
 			return err
 		}
 	})
@@ -1401,4 +1416,321 @@ func TestStorageErrorPropagationAcrossTransactions(t *testing.T) {
 			return err
 		}
 	})
+}
+
+// Fix #2: Approval just before ExpiresAt stays consumable until DecidedAt + MaxGrantSeconds,
+// and an unconsumed approved grant revokes its placeholder credential on poll and in CleanupExpiredGrants.
+func TestApprovedGrantSurvivesInitialExpiryAndRevokesLapsedPlaceholder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, db, clock, _ := newTestService(t)
+	const mid = "123456789abcdef0123456789abcdef0"
+
+	// 1. Approve 5 seconds before initial ExpiresAt; poll 15s later (past ExpiresAt, within DecidedAt+MaxGrantSeconds) -> succeeds once.
+	s1, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, ""))
+	if err != nil {
+		t.Fatalf("ConnectStart 1: %v", err)
+	}
+	clock.Advance(time.Duration(desk.MaxGrantSeconds-5) * time.Second)
+	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s1.UserCode, Approve: true}); err != nil {
+		t.Fatalf("DecideGrant 1: %v", err)
+	}
+	clock.Advance(15 * time.Second) // now is 10s past original ExpiresAt, but only 15s past DecidedAt!
+	tok1, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s1.DeviceCode})
+	if err != nil || tok1.Error != "" || tok1.Credential == "" {
+		t.Fatalf("approved grant should stay consumable past ExpiresAt until DecidedAt+MaxGrantSeconds: resp=%+v err=%v", tok1, err)
+	}
+	// One-time consumption still enforced.
+	if tokAgain, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s1.DeviceCode}); err != nil || tokAgain.Error != desk.GrantExpired {
+		t.Fatalf("second poll must return expired_token: resp=%+v err=%v", tokAgain, err)
+	}
+
+	// 2. Approved grant whose DecidedAt + MaxGrantSeconds lapses unconsumed revokes placeholder credential on next poll.
+	s2, _ := svc.ConnectStart(ctx, startReq("223456789abcdef0123456789abcdef0", desk.LevelRepositories, ""))
+	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s2.UserCode, Approve: true}); err != nil {
+		t.Fatalf("DecideGrant 2: %v", err)
+	}
+	g2, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), s2.DeviceCode))
+	placeholderDigest2 := g2.PendingCredentialDigest
+	clock.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
+	resp2, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s2.DeviceCode})
+	if err != nil || resp2.Error != desk.GrantExpired {
+		t.Fatalf("lapsed approved poll: resp=%+v err=%v", resp2, err)
+	}
+	c2, found2, err := dal4desk.GetCredential(ctx, db, placeholderDigest2)
+	if err != nil || !found2 || !c2.Revoked || c2.RevokedReason != dbo4desk.RevokedReasonExpired {
+		t.Fatalf("placeholder credential must be revoked on lapsed poll: cred=%+v found=%v err=%v", c2, found2, err)
+	}
+
+	// 3. Approved grant that lapses without ever being polled has its placeholder credential revoked by CleanupExpiredGrants.
+	s3, _ := svc.ConnectStart(ctx, startReq("323456789abcdef0123456789abcdef0", desk.LevelRepositories, ""))
+	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s3.UserCode, Approve: true}); err != nil {
+		t.Fatalf("DecideGrant 3: %v", err)
+	}
+	g3, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), s3.DeviceCode))
+	placeholderDigest3 := g3.PendingCredentialDigest
+	clock.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
+	if _, err := svc.CleanupExpiredGrants(ctx); err != nil {
+		t.Fatalf("CleanupExpiredGrants: %v", err)
+	}
+	c3, found3, err := dal4desk.GetCredential(ctx, db, placeholderDigest3)
+	if err != nil || !found3 || !c3.Revoked || c3.RevokedReason != dbo4desk.RevokedReasonExpired {
+		t.Fatalf("CleanupExpiredGrants must revoke lapsed placeholder credential: cred=%+v found=%v err=%v", c3, found3, err)
+	}
+
+	// 4. Approved grant left past DeleteAfter (24h after pickup deadline) is both revoked and deleted in CleanupExpiredGrants.
+	s4, _ := svc.ConnectStart(ctx, startReq("423456789abcdef0123456789abcdef0", desk.LevelRepositories, ""))
+	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s4.UserCode, Approve: true})
+	g4, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), s4.DeviceCode))
+	placeholderDigest4 := g4.PendingCredentialDigest
+	clock.Advance(25*time.Hour + time.Duration(desk.MaxGrantSeconds)*time.Second)
+	deleted, err := svc.CleanupExpiredGrants(ctx)
+	if err != nil || deleted < 1 {
+		t.Fatalf("CleanupExpiredGrants after 24h: deleted=%d err=%v", deleted, err)
+	}
+	c4, found4, _ := dal4desk.GetCredential(ctx, db, placeholderDigest4)
+	if !found4 || !c4.Revoked || c4.RevokedReason != dbo4desk.RevokedReasonExpired {
+		t.Fatalf("placeholder credential must be revoked on delete cleanup: cred=%+v found=%v", c4, found4)
+	}
+}
+
+// Fix #3: TokenBucketLimiter evicts idle full buckets and caps total entries.
+func TestTokenBucketLimiterEvictsIdleEntriesAndEnforcesCap(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := newFakeClock(time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+
+	// Idle eviction test.
+	lim := facade4desk.NewTokenBucketLimiterWithCap(clock, 10)
+	for i := range 5 {
+		if ok, _, err := lim.Allow(ctx, facade4desk.LimitHeartbeat, "hb-"+string(rune('a'+i))); err != nil || !ok {
+			t.Fatalf("Allow %d failed: ok=%v err=%v", i, ok, err)
+		}
+	}
+	if lim.Len() != 5 {
+		t.Fatalf("Len=%d want 5", lim.Len())
+	}
+	// Advance beyond heartbeat window/refill period (1 minute) so all 5 buckets are full & idle.
+	clock.Advance(2 * time.Minute)
+	if ok, _, err := lim.Allow(ctx, facade4desk.LimitHeartbeat, "fresh"); err != nil || !ok {
+		t.Fatalf("fresh Allow failed: ok=%v err=%v", ok, err)
+	}
+	if lim.Len() != 1 {
+		t.Fatalf("idle buckets should have been evicted: Len=%d want 1", lim.Len())
+	}
+
+	// Cap enforcement test (even when buckets are active and non-idle).
+	capped := facade4desk.NewTokenBucketLimiterWithCap(clock, 5)
+	for i := range 20 {
+		clock.Advance(time.Second) // stay within 1h window so none are idle
+		if ok, _, err := capped.Allow(ctx, facade4desk.LimitConnectStart, "ip-"+string(rune('a'+i))); err != nil || !ok {
+			t.Fatalf("capped Allow %d failed: ok=%v err=%v", i, ok, err)
+		}
+		if capped.Len() > 5 {
+			t.Fatalf("limiter exceeded cap: Len=%d > 5", capped.Len())
+		}
+	}
+	if capped.Len() != 5 {
+		t.Fatalf("expected Len==5 at cap, got %d", capped.Len())
+	}
+
+	// Non-positive cap falls back to default (100k).
+	if def := facade4desk.NewTokenBucketLimiterWithCap(clock, 0); def == nil {
+		t.Fatal("expected non-nil limiter for cap=0")
+	}
+
+	// Approval user (30/hr) and IP (60/hr) buckets enforce their quotas directly.
+	appLim := facade4desk.NewTokenBucketLimiter(clock)
+	for range 30 {
+		if ok, _, err := appLim.Allow(ctx, facade4desk.LimitApprovalUser, "u1"); err != nil || !ok {
+			t.Fatalf("approval user allow failed: ok=%v err=%v", ok, err)
+		}
+	}
+	if ok, retry, err := appLim.Allow(ctx, facade4desk.LimitApprovalUser, "u1"); err != nil || ok || retry <= 0 {
+		t.Fatalf("31st approval user call should deny: ok=%v retry=%v err=%v", ok, retry, err)
+	}
+	for range 60 {
+		if ok, _, err := appLim.Allow(ctx, facade4desk.LimitApprovalIP, "192.0.2.1"); err != nil || !ok {
+			t.Fatalf("approval ip allow failed: ok=%v err=%v", ok, err)
+		}
+	}
+	if ok, retry, err := appLim.Allow(ctx, facade4desk.LimitApprovalIP, "192.0.2.1"); err != nil || ok || retry <= 0 {
+		t.Fatalf("61st approval ip call should deny: ok=%v retry=%v err=%v", ok, retry, err)
+	}
+
+	// Incompressible envelope > 900 KiB compressed returns ErrPayloadTooLarge before DB write.
+	svc, _, _, _ := newTestService(t)
+	s, _ := svc.ConnectStart(ctx, startReq("723456789abcdef0123456789abcdef0", desk.LevelFull, ""))
+	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s.UserCode, Approve: true})
+	tok, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode})
+	auth, _ := svc.AuthenticateMachine(ctx, tok.Credential, desk.ScopeSnapshotPublish)
+	rawRand := make([]byte, 710<<10)
+	_, _ = rand.Read(rawRand)
+	bigEnv := json.RawMessage(`{"blob":"` + base64.RawStdEncoding.EncodeToString(rawRand) + `"}`)
+	if _, err := svc.PublishSnapshot(ctx, auth, desk.SnapshotRequest{
+		SchemaVersion: 1, Detail: desk.LevelFull, ObservedAt: clock.Now(), Hash: testHash("big"), Envelope: bigEnv,
+	}); !errors.Is(err, facade4desk.ErrPayloadTooLarge) {
+		t.Fatalf("expected ErrPayloadTooLarge, got %v", err)
+	}
+}
+
+type countingAccounts struct {
+	mu       sync.Mutex
+	calls    int
+	inactive map[string]bool
+}
+
+func (c *countingAccounts) IsAccountActive(_ context.Context, userID string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	return !c.inactive[userID], nil
+}
+
+// Fix #4: AccountStatus checks on machine auth are cached for 10 minutes per owner,
+// and snapshot history documents carry expire_at = accepted_at + maxDays.
+func TestAccountStatusCachedTenMinutesAndSnapshotHistoryExpireAt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	counter := &countingAccounts{inactive: map[string]bool{}}
+	svc, db, clock, _ := newTestService(t, func(c *facade4desk.Config) {
+		c.Accounts = counter
+	})
+	const mid = "523456789abcdef0123456789abcdef0"
+
+	// Set team_alpha snapshot_history_days = 45.
+	_ = db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		mod := dbo4desk.DefaultSpaceModule(coretypes.SpaceTypeTeam, clock.Now())
+		mod.SnapshotHistoryDays = 45
+		return dal4desk.SetSpaceModule(txCtx, tx, "team_alpha", mod)
+	})
+
+	s, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+		UserCode: s.UserCode, Approve: true,
+		Shares: []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareFull}},
+	})
+	tok, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode})
+
+	// First auth hits Accounts (calls=1).
+	auth, err := svc.AuthenticateMachine(ctx, tok.Credential, desk.ScopeSnapshotPublish)
+	if err != nil {
+		t.Fatalf("auth 1: %v", err)
+	}
+	// Second auth 5 minutes later uses the 10-minute cache (calls still 1!).
+	clock.Advance(5 * time.Minute)
+	if _, err := svc.AuthenticateMachine(ctx, tok.Credential, desk.ScopeSnapshotPublish); err != nil {
+		t.Fatalf("auth 2: %v", err)
+	}
+	if counter.calls != 1 {
+		t.Fatalf("expected 1 Accounts lookup within 10m cache TTL, got %d", counter.calls)
+	}
+	// Disable account and advance past 10 minutes -> re-queries and returns ErrUnauthorized!
+	counter.inactive["u1"] = true
+	clock.Advance(6 * time.Minute)
+	if _, err := svc.AuthenticateMachine(ctx, tok.Credential, desk.ScopeSnapshotPublish); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized after 10m cache expiry, got %v", err)
+	}
+	if counter.calls != 2 {
+		t.Fatalf("expected 2 Accounts lookups after 10m cache expiry, got %d", counter.calls)
+	}
+
+	// Direct CachedAccountStatus constructor defaults, cap eviction & reuse in NewService.
+	cached := facade4desk.NewCachedAccountStatus(counter, nil, 0)
+	if _, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Accounts: cached}); err != nil {
+		t.Fatalf("NewService with pre-wrapped CachedAccountStatus: %v", err)
+	}
+	capCache := facade4desk.NewCachedAccountStatusWithCap(counter, clock, time.Minute, 1)
+	_, _ = capCache.IsAccountActive(ctx, "evict-u1")
+	clock.Advance(2 * time.Minute)
+	_, _ = capCache.IsAccountActive(ctx, "evict-u2")
+	_ = facade4desk.NewCachedAccountStatusWithCap(counter, clock, time.Minute, 0)
+
+	// Publish snapshot and verify snapshots/latest has zero ExpireAt while history/{id} has ExpireAt = now + 45d.
+	counter.inactive["u1"] = false
+	clock.Advance(11 * time.Minute)
+	now := clock.Now()
+	if _, err := svc.PublishSnapshot(ctx, auth, desk.SnapshotRequest{
+		SchemaVersion: 1, Detail: desk.LevelFull, ObservedAt: now, Hash: testHash("ttl-snap"), Envelope: json.RawMessage(`{"fleet":{}}`),
+	}); err != nil {
+		t.Fatalf("PublishSnapshot: %v", err)
+	}
+	latest, found, err := dal4desk.GetLatestSnapshot(ctx, db, "personal_u1", auth.MachineKeyID)
+	if err != nil || !found || !latest.ExpireAt.IsZero() {
+		t.Fatalf("latest snapshot should have zero ExpireAt: snap=%+v found=%v err=%v", latest, found, err)
+	}
+	histKeys, err := dal4desk.ListSnapshotHistoryKeys(ctx, db, "personal_u1", auth.MachineKeyID)
+	if err != nil || len(histKeys) != 1 {
+		t.Fatalf("expected 1 history doc, got %d err=%v", len(histKeys), err)
+	}
+	var histDoc dbo4desk.SnapshotDbo
+	if err := db.Get(ctx, record.NewRecordWithData(histKeys[0], &histDoc)); err != nil {
+		t.Fatalf("read history doc: %v", err)
+	}
+	wantExpire := now.AddDate(0, 0, 45)
+	if !histDoc.ExpireAt.Equal(wantExpire) {
+		t.Fatalf("history expire_at=%v want %v", histDoc.ExpireAt, wantExpire)
+	}
+}
+
+// Fix #6: Reconnect commits between authentication and machine-route transaction (delete/snapshot/heartbeat/self).
+func TestDisconnectRefusedWhenReconnectCommitsAfterAuth(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, db, clock, _ := newTestService(t)
+	const mid = "623456789abcdef0123456789abcdef0"
+
+	// 1. Initial connect with share -> get cred1 and pre-authenticate auth1.
+	s1, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+		UserCode: s1.UserCode, Approve: true,
+		Shares: []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareFull}},
+	})
+	tok1, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s1.DeviceCode})
+	auth1, already, err := svc.AuthenticateMachineForDelete(ctx, tok1.Credential)
+	if err != nil || already || auth1 == nil {
+		t.Fatalf("pre-auth cred1: auth=%v already=%v err=%v", auth1, already, err)
+	}
+
+	// 2. Reconnect commits BEFORE auth1 enters the transaction!
+	clock.Advance(time.Minute)
+	s2, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s2.UserCode, Approve: true})
+	tok2, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s2.DeviceCode})
+
+	// 3. Every machine operation using stale auth1 MUST fail with ErrUnauthorized and leave machine + cred2 intact!
+	if err := svc.DisconnectMachine(ctx, auth1); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("DisconnectMachine with stale auth1 expected ErrUnauthorized, got %v", err)
+	}
+	if _, err := svc.PublishSnapshot(ctx, auth1, desk.SnapshotRequest{
+		SchemaVersion: 1, Detail: desk.LevelFull, ObservedAt: clock.Now(), Hash: testHash("stale"), Envelope: json.RawMessage(`{"fleet":{}}`),
+	}); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("PublishSnapshot with stale auth1 expected ErrUnauthorized, got %v", err)
+	}
+	if err := svc.RecordHeartbeat(ctx, auth1, desk.HeartbeatRequest{
+		SchemaVersion: 1, ObservedAt: clock.Now(), WBVersion: "0.211.0",
+	}); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("RecordHeartbeat with stale auth1 expected ErrUnauthorized, got %v", err)
+	}
+	if _, err := svc.GetMachineSelf(ctx, auth1); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("GetMachineSelf with stale auth1 expected ErrUnauthorized, got %v", err)
+	}
+
+	// 4. Verify machine, share, and new credential cred2 are completely untouched!
+	auth2, err := svc.AuthenticateMachine(ctx, tok2.Credential, desk.ScopeMachineReadSelf)
+	if err != nil {
+		t.Fatalf("cred2 must still be valid: %v", err)
+	}
+	self, err := svc.GetMachineSelf(ctx, auth2)
+	if err != nil || len(self.Shares) != 1 || self.Shares[0].SpaceID != "team_alpha" {
+		t.Fatalf("machine and shares must remain intact: self=%+v err=%v", self, err)
+	}
+	if _, found, _ := dal4desk.GetMachine(ctx, db, "personal_u1", auth2.MachineKeyID); !found {
+		t.Fatal("machine record must still exist")
+	}
+
+	// Nil auth check on PublishValidatedSnapshot.
+	if _, err := svc.PublishValidatedSnapshot(ctx, nil, desk.SnapshotRequest{}); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("nil auth PublishValidatedSnapshot expected ErrUnauthorized, got %v", err)
+	}
 }

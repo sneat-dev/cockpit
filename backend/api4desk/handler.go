@@ -5,6 +5,7 @@ package api4desk
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,6 +20,20 @@ import (
 	"github.com/sneat-dev/desk/backend/facade4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
+
+type originSecretVerifiedKey struct{}
+
+// WithOriginSecretVerified marks ctx as belonging to a request that passed the
+// Cloudflare origin-secret check so CF-Connecting-IP may be trusted.
+func WithOriginSecretVerified(ctx context.Context) context.Context {
+	return context.WithValue(ctx, originSecretVerifiedKey{}, true)
+}
+
+// OriginSecretVerified reports whether the request passed the origin-secret check.
+func OriginSecretVerified(ctx context.Context) bool {
+	verified, _ := ctx.Value(originSecretVerifiedKey{}).(bool)
+	return verified
+}
 
 // HandlerOptions configures an api4desk Handler.
 type HandlerOptions struct {
@@ -61,10 +76,6 @@ type requestMeta struct {
 
 type errorBody struct {
 	Error string `json:"error"`
-}
-
-type schemaPeek struct {
-	SchemaVersion *int `json:"schema_version"`
 }
 
 // ServeHTTP routes Desk API requests and emits one sanitized log line per request
@@ -171,7 +182,7 @@ func (h *Handler) handleConnectStart(w http.ResponseWriter, r *http.Request, met
 	if !h.checkRateLimit(w, r, meta, facade4desk.LimitConnectStart, clientIP(r)) {
 		return
 	}
-	body, ok := readJSONBody(w, r, meta, desk.MaxResponseBytes)
+	body, ok := readBoundedBody(w, r, meta, desk.MaxResponseBytes)
 	if !ok {
 		return
 	}
@@ -180,7 +191,7 @@ func (h *Handler) handleConnectStart(w http.ResponseWriter, r *http.Request, met
 	}
 	var req desk.ConnectStartRequest
 	if err := desk.Decode(bytes.NewReader(body), desk.MaxResponseBytes, &req); err != nil {
-		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
+		writeDecodeError(w, meta, body)
 		return
 	}
 	meta.machineDigest = h.service.MachineLogDigest(req.Machine.ID)
@@ -194,13 +205,13 @@ func (h *Handler) handleConnectStart(w http.ResponseWriter, r *http.Request, met
 }
 
 func (h *Handler) handleConnectToken(w http.ResponseWriter, r *http.Request, meta *requestMeta) {
-	body, ok := readJSONBody(w, r, meta, desk.MaxResponseBytes)
+	body, ok := readBoundedBody(w, r, meta, desk.MaxResponseBytes)
 	if !ok {
 		return
 	}
 	var req desk.ConnectTokenRequest
 	if err := desk.Decode(bytes.NewReader(body), desk.MaxResponseBytes, &req); err != nil {
-		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
+		writeDecodeError(w, meta, body)
 		return
 	}
 	resp, err := h.service.ConnectToken(r.Context(), req)
@@ -218,8 +229,14 @@ func (h *Handler) handleConnectToken(w http.ResponseWriter, r *http.Request, met
 }
 
 func (h *Handler) handleConnectGrant(w http.ResponseWriter, r *http.Request, meta *requestMeta) {
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitApprovalIP, clientIP(r)) {
+		return
+	}
 	viewer, ok := h.requireViewer(w, r, meta)
 	if !ok {
+		return
+	}
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitApprovalUser, viewer.UserID) {
 		return
 	}
 	userCode := r.URL.Query().Get("user_code")
@@ -233,11 +250,17 @@ func (h *Handler) handleConnectGrant(w http.ResponseWriter, r *http.Request, met
 }
 
 func (h *Handler) handleConnectDecide(w http.ResponseWriter, r *http.Request, meta *requestMeta) {
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitApprovalIP, clientIP(r)) {
+		return
+	}
 	viewer, ok := h.requireViewer(w, r, meta)
 	if !ok {
 		return
 	}
-	body, ok := readJSONBody(w, r, meta, desk.MaxResponseBytes)
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitApprovalUser, viewer.UserID) {
+		return
+	}
+	body, ok := readBoundedBody(w, r, meta, desk.MaxResponseBytes)
 	if !ok {
 		return
 	}
@@ -245,7 +268,7 @@ func (h *Handler) handleConnectDecide(w http.ResponseWriter, r *http.Request, me
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil || dec.More() {
-		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
+		writeDecodeError(w, meta, body)
 		return
 	}
 	res, err := h.service.DecideGrant(r.Context(), viewer.UserID, req)
@@ -311,7 +334,7 @@ func (h *Handler) handleSnapshotPut(w http.ResponseWriter, r *http.Request, meta
 		return
 	}
 	if tooLarge {
-		writeError(w, meta, http.StatusRequestEntityTooLarge, "payload_too_large")
+		writeError(w, meta, http.StatusRequestEntityTooLarge, "too_large")
 		return
 	}
 	decoded, tooLarge, err := gunzipBounded(compressed, desk.MaxDecodedSnapshotBytes)
@@ -320,11 +343,7 @@ func (h *Handler) handleSnapshotPut(w http.ResponseWriter, r *http.Request, meta
 		return
 	}
 	if tooLarge {
-		writeError(w, meta, http.StatusRequestEntityTooLarge, "payload_too_large")
-		return
-	}
-	if !json.Valid(decoded) {
-		writeError(w, meta, http.StatusBadRequest, "invalid_json")
+		writeError(w, meta, http.StatusRequestEntityTooLarge, "too_large")
 		return
 	}
 	if !h.checkSchemaGate(w, meta, decoded) {
@@ -332,10 +351,12 @@ func (h *Handler) handleSnapshotPut(w http.ResponseWriter, r *http.Request, meta
 	}
 	var req desk.SnapshotRequest
 	if err := desk.Decode(bytes.NewReader(decoded), desk.MaxDecodedSnapshotBytes, &req); err != nil {
-		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
+		writeDecodeError(w, meta, decoded)
 		return
 	}
-	receipt, err := h.service.PublishSnapshot(r.Context(), auth, req)
+	// desk.Decode already ran req.Validate() (including desk.CheckLevel),
+	// so PublishValidatedSnapshot avoids a redundant second validation pass.
+	receipt, err := h.service.PublishValidatedSnapshot(r.Context(), auth, req)
 	if err != nil {
 		h.writeServiceError(w, meta, err)
 		return
@@ -351,7 +372,7 @@ func (h *Handler) handleHeartbeatPost(w http.ResponseWriter, r *http.Request, me
 	if !h.checkRateLimit(w, r, meta, facade4desk.LimitHeartbeat, auth.CredentialDigest) {
 		return
 	}
-	body, ok := readJSONBody(w, r, meta, desk.MaxResponseBytes)
+	body, ok := readBoundedBody(w, r, meta, desk.MaxResponseBytes)
 	if !ok {
 		return
 	}
@@ -360,7 +381,7 @@ func (h *Handler) handleHeartbeatPost(w http.ResponseWriter, r *http.Request, me
 	}
 	var req desk.HeartbeatRequest
 	if err := desk.Decode(bytes.NewReader(body), desk.MaxResponseBytes, &req); err != nil {
-		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
+		writeDecodeError(w, meta, body)
 		return
 	}
 	if err := h.service.RecordHeartbeat(r.Context(), auth, req); err != nil {
@@ -417,19 +438,66 @@ func (h *Handler) checkRateLimit(w http.ResponseWriter, r *http.Request, meta *r
 	return true
 }
 
+// checkSchemaGate peeks at the top-level "schema_version" integer using a
+// streaming JSON decoder so it stops immediately after reading "schema_version"
+// without scanning or unmarshaling an 8 MiB snapshot envelope.
 func (h *Handler) checkSchemaGate(w http.ResponseWriter, meta *requestMeta, body []byte) bool {
-	var peek schemaPeek
-	if err := json.Unmarshal(body, &peek); err != nil || peek.SchemaVersion == nil {
+	version, found, syntaxErr := peekSchemaVersion(body)
+	if syntaxErr {
+		writeError(w, meta, http.StatusBadRequest, "invalid_json")
+		return false
+	}
+	if !found {
 		return true
 	}
 	minVersion := h.service.MinSchemaVersion()
-	if *peek.SchemaVersion < minVersion || *peek.SchemaVersion > desk.SchemaVersion {
+	if version < minVersion || version > desk.SchemaVersion {
 		writeJSON(w, meta, http.StatusUpgradeRequired, desk.SchemaUnsupported{
 			MinimumSchemaVersion: minVersion,
 		})
 		return false
 	}
 	return true
+}
+
+func peekSchemaVersion(body []byte) (version int, found bool, syntaxErr bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return 0, false, true
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return 0, false, false
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return 0, false, true
+		}
+		key, _ := keyTok.(string)
+		if key == "schema_version" {
+			valTok, err := dec.Token()
+			if err != nil {
+				return 0, false, true
+			}
+			num, ok := valTok.(json.Number)
+			if !ok {
+				return 0, false, false
+			}
+			parsed, err := strconv.Atoi(num.String())
+			if err != nil {
+				return 0, false, false
+			}
+			return parsed, true, false
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return 0, false, true
+		}
+	}
+	return 0, false, false
 }
 
 func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, err error) {
@@ -440,6 +508,8 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, er
 		writeError(w, meta, http.StatusNotFound, "unknown_code")
 	case errors.Is(err, facade4desk.ErrNotFound):
 		writeError(w, meta, http.StatusNotFound, "not_found")
+	case errors.Is(err, facade4desk.ErrPayloadTooLarge):
+		writeError(w, meta, http.StatusRequestEntityTooLarge, "too_large")
 	case errors.Is(err, facade4desk.ErrDetailExceedsMachine):
 		writeError(w, meta, http.StatusUnprocessableEntity, "detail_exceeds_machine_level")
 	case errors.Is(err, facade4desk.ErrTaskKeyMismatch):
@@ -453,21 +523,25 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, er
 	}
 }
 
-func readJSONBody(w http.ResponseWriter, r *http.Request, meta *requestMeta, limit int64) ([]byte, bool) {
+func readBoundedBody(w http.ResponseWriter, r *http.Request, meta *requestMeta, limit int64) ([]byte, bool) {
 	body, tooLarge, err := readBounded(r.Body, limit)
 	if err != nil {
 		writeError(w, meta, http.StatusBadRequest, "invalid_body")
 		return nil, false
 	}
 	if tooLarge {
-		writeError(w, meta, http.StatusRequestEntityTooLarge, "payload_too_large")
-		return nil, false
-	}
-	if !json.Valid(body) {
-		writeError(w, meta, http.StatusBadRequest, "invalid_json")
+		writeError(w, meta, http.StatusRequestEntityTooLarge, "too_large")
 		return nil, false
 	}
 	return body, true
+}
+
+func writeDecodeError(w http.ResponseWriter, meta *requestMeta, body []byte) {
+	if !json.Valid(body) {
+		writeError(w, meta, http.StatusBadRequest, "invalid_json")
+		return
+	}
+	writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
 }
 
 func readBounded(reader io.Reader, limit int64) ([]byte, bool, error) {
@@ -513,11 +587,12 @@ func extractBearer(r *http.Request) (string, bool) {
 	return token, true
 }
 
+// clientIP returns CF-Connecting-IP only when the request passed the Cloudflare
+// origin-secret check; otherwise it uses RemoteAddr. X-Forwarded-For is never trusted.
 func clientIP(r *http.Request) string {
-	if forwarded := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); forwarded != "" {
-		first, _, _ := strings.Cut(forwarded, ",")
-		if ip := strings.TrimSpace(first); ip != "" {
-			return ip
+	if OriginSecretVerified(r.Context()) {
+		if cfIP := strings.TrimSpace(r.Header.Get(const4desk.HeaderCFConnectingIP)); cfIP != "" {
+			return cfIP
 		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {

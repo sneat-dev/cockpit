@@ -9,7 +9,8 @@ import (
 	"github.com/sneat-dev/desk/backend/const4desk"
 )
 
-// TokenBucketLimiter is an in-process token-bucket rate limiter implementing Limiter.
+// TokenBucketLimiter is a bounded, self-evicting in-process token-bucket rate
+// limiter implementing Limiter.
 //
 // NOTE: A cross-instance limiter (Firestore sharded counters, Memorystore, or a
 // Cloud Armor policy on desk.sneat.dev) is an open question in
@@ -17,9 +18,11 @@ import (
 // exact desk-ingest#req:rate-limits quotas per instance and is easily swapped
 // behind the Limiter port once the hosting decision is finalized.
 type TokenBucketLimiter struct {
-	clock Clock
-	mu    sync.Mutex
-	state map[string]*bucketState
+	clock      Clock
+	maxEntries int
+	mu         sync.Mutex
+	state      map[string]*bucketState
+	lastSweep  time.Time
 }
 
 type bucketPolicy struct {
@@ -28,21 +31,46 @@ type bucketPolicy struct {
 	window time.Duration
 }
 
+func (p bucketPolicy) refillPeriod() time.Duration {
+	ratePerSec := float64(p.limit) / p.window.Seconds()
+	return time.Duration(math.Ceil(float64(p.burst)/ratePerSec)) * time.Second
+}
+
 type bucketState struct {
+	policy     bucketPolicy
 	tokens     float64
 	lastRefill time.Time
+	lastSeen   time.Time
 	timestamps []time.Time
 }
 
-// NewTokenBucketLimiter returns an in-process Limiter using clock.
+// NewTokenBucketLimiter returns an in-process Limiter with the default cap
+// (const4desk.MaxLimiterEntries = 100,000).
 func NewTokenBucketLimiter(clock Clock) *TokenBucketLimiter {
+	return NewTokenBucketLimiterWithCap(clock, const4desk.MaxLimiterEntries)
+}
+
+// NewTokenBucketLimiterWithCap returns an in-process Limiter capping total entries at maxEntries.
+func NewTokenBucketLimiterWithCap(clock Clock, maxEntries int) *TokenBucketLimiter {
 	if clock == nil {
 		clock = RealClock{}
 	}
-	return &TokenBucketLimiter{
-		clock: clock,
-		state: make(map[string]*bucketState),
+	if maxEntries < 1 {
+		maxEntries = const4desk.MaxLimiterEntries
 	}
+	return &TokenBucketLimiter{
+		clock:      clock,
+		maxEntries: maxEntries,
+		state:      make(map[string]*bucketState),
+		lastSweep:  clock.Now().UTC(),
+	}
+}
+
+// Len returns the current number of tracked buckets.
+func (l *TokenBucketLimiter) Len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.state)
 }
 
 func policyForBucket(bucket LimitBucket) (bucketPolicy, bool) {
@@ -65,12 +93,60 @@ func policyForBucket(bucket LimitBucket) (bucketPolicy, bool) {
 			burst:  const4desk.ConnectStartRateLimitPerHour,
 			window: time.Hour,
 		}, true
+	case LimitApprovalUser:
+		return bucketPolicy{
+			limit:  const4desk.ApprovalUserRateLimitPerHour,
+			burst:  const4desk.ApprovalUserRateLimitPerHour,
+			window: time.Hour,
+		}, true
+	case LimitApprovalIP:
+		return bucketPolicy{
+			limit:  const4desk.ApprovalIPRateLimitPerHour,
+			burst:  const4desk.ApprovalIPRateLimitPerHour,
+			window: time.Hour,
+		}, true
 	default:
 		return bucketPolicy{}, false
 	}
 }
 
-// Allow checks both the burst token bucket and the rolling window quota for (bucket, key).
+func (l *TokenBucketLimiter) evictIdleLocked(now time.Time) {
+	for k, st := range l.state {
+		if isIdleBucket(st, now) {
+			delete(l.state, k)
+		}
+	}
+	l.lastSweep = now
+}
+
+func isIdleBucket(st *bucketState, now time.Time) bool {
+	idleFor := now.Sub(st.lastSeen)
+	if idleFor <= st.policy.refillPeriod() || idleFor <= st.policy.window {
+		return false
+	}
+	ratePerSec := float64(st.policy.limit) / st.policy.window.Seconds()
+	refilled := math.Min(float64(st.policy.burst), st.tokens+now.Sub(st.lastRefill).Seconds()*ratePerSec)
+	return refilled >= float64(st.policy.burst)
+}
+
+func (l *TokenBucketLimiter) evictOldestLocked() {
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, st := range l.state {
+		if first || st.lastSeen.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = st.lastSeen
+			first = false
+		}
+	}
+	if !first {
+		delete(l.state, oldestKey)
+	}
+}
+
+// Allow checks both the burst token bucket and the rolling window quota for (bucket, key),
+// evicting idle entries and bounding total entries to maxEntries.
 func (l *TokenBucketLimiter) Allow(_ context.Context, bucket LimitBucket, key string) (bool, time.Duration, error) {
 	policy, ok := policyForBucket(bucket)
 	if !ok {
@@ -82,14 +158,27 @@ func (l *TokenBucketLimiter) Allow(_ context.Context, bucket LimitBucket, key st
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	if now.Sub(l.lastSweep) >= time.Minute {
+		l.evictIdleLocked(now)
+	}
+
 	st := l.state[mapKey]
 	if st == nil {
+		if len(l.state) >= l.maxEntries {
+			l.evictIdleLocked(now)
+		}
+		if len(l.state) >= l.maxEntries {
+			l.evictOldestLocked()
+		}
 		st = &bucketState{
+			policy:     policy,
 			tokens:     float64(policy.burst),
 			lastRefill: now,
+			lastSeen:   now,
 		}
 		l.state[mapKey] = st
 	}
+	st.lastSeen = now
 
 	// Refill burst tokens at limit/window rate.
 	ratePerSec := float64(policy.limit) / policy.window.Seconds()
@@ -122,7 +211,6 @@ func (l *TokenBucketLimiter) Allow(_ context.Context, bucket LimitBucket, key st
 		if retry < time.Second {
 			retry = time.Second
 		}
-		// Round up to whole seconds for Retry-After.
 		secs := time.Duration(math.Ceil(retry.Seconds())) * time.Second
 		return false, secs, nil
 	}

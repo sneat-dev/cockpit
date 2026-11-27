@@ -12,4 +12,5 @@ var (
 	ErrInvalidSpace         = errors.New("desk: invalid space")
 	ErrDetailExceedsMachine = errors.New("desk: detail exceeds machine level")
 	ErrTaskKeyMismatch      = errors.New("desk: task_key_id mismatch")
+	ErrPayloadTooLarge      = errors.New("desk: payload too large")
 )

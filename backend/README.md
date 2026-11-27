@@ -4,9 +4,11 @@ This Go module implements the `desk` extension for Sneat Dev Desk (`spec/feature
 
 ## Hosting & Origin Secret
 
-- **Known host:** `desk.sneat.dev` (plus `localhost`, `127.0.0.1`, `::1`, and `local-api.sneat.ws` for local development and tests).
+- **Known host:** `desk.sneat.dev`.
 - **Cloud Run proxy forwarding:** requests to `*.run.app` with a single `X-Forwarded-Host: desk.sneat.dev` header are accepted when authenticated by the origin secret.
-- **Origin secret header:** `X-Desk-Origin-Secret`, compared in constant time against `DESK_ORIGIN_SECRET`. Requests to non-local hosts with a missing or invalid secret receive `404`.
+- **Origin secret header:** `X-Desk-Origin-Secret`, compared in constant time against `DESK_ORIGIN_SECRET`. Requests with a missing or invalid secret receive `404`.
+- **Local development hosts:** `localhost`, `127.0.0.1`, `::1`, and `local-api.sneat.ws` bypass the origin-secret check **only** when `DESK_ALLOW_LOCAL_HOSTS=true` (dev only). Otherwise they are refused with `404` like any other host.
+- **Client IP trust:** `CF-Connecting-IP` is used for per-IP rate limits only when `X-Desk-Origin-Secret` was verified; otherwise `RemoteAddr` is used. `X-Forwarded-For` is never trusted.
 - **Mounted routes:** `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS` on `/v0/desk/*path`.
 
 ## Environment Variables & Secrets
@@ -16,6 +18,16 @@ This Go module implements the `desk` extension for Sneat Dev Desk (`spec/feature
 | `DESK_ORIGIN_SECRET` | Yes (Secret Manager) | Shared secret presented by Cloudflare in `X-Desk-Origin-Secret`. Must be non-empty on non-local hosts. |
 | `DESK_MACHINE_CREDENTIAL_PEPPER` | Yes (Secret Manager) | Standard base64-encoded random pepper of at least 32 bytes, used for HMAC-SHA256 digests of machine credentials (`sdd_...`), device codes, user codes, and log machine digests. |
 | `DESK_MIN_SCHEMA_VERSION` | No | Optional minimum accepted `schema_version` (integer `>= 1`, defaults to `desk.SchemaVersion`). Requests outside `[DESK_MIN_SCHEMA_VERSION, desk.SchemaVersion]` receive `426 Upgrade Required`. |
+| `DESK_ALLOW_LOCAL_HOSTS` | No (dev only) | Set to `true` only in local development to allow `localhost` / loopback hosts without `X-Desk-Origin-Secret`. Must be unset or `false` in production. |
+
+## Firestore TTL Policies
+
+Configure the following two Firestore TTL policies in the `sneat` database (in addition to the programmatic `CleanupExpiredGrants` and `PruneSnapshotHistory` functions):
+
+| Collection group | TTL field | Purpose |
+|---|---|---|
+| `desk_grants` | `delete_after` | Deletes expired, denied, or consumed device-authorization grants 24 hours after expiry/consumption. |
+| `history` | `expire_at` | Deletes historical machine snapshots (`spaces/{personal}/ext/desk/machines/{machine}/history/{id}`) after the longest active `snapshot_history_days` window (default 30, max 90 days). |
 
 ## Package Layout
 
@@ -25,10 +37,10 @@ This Go module implements the `desk` extension for Sneat Dev Desk (`spec/feature
 | `dbo4desk` | Firestore/dalgo record types and `Validate()` methods |
 | `dal4desk` | dalgo keys (`spaces/{space}/ext/desk/...`, `desk_grants`, `desk_credentials`) and typed access |
 | `facade4desk` | Ports (`Clock`, `Viewer`, `Spaces`, `AccountStatus`, `Limiter`) and transactional enrollment, approval, credential, snapshot, heartbeat, and pruning services |
-| `api4desk` | HTTP handlers, schema-version gate, size bounds, gzip handling, rate limiting, and sanitized logging |
-| `deskext` | `Extension()`, host/origin-secret checks, pepper parser, Firebase viewer adapter, and Spaces adapter stub |
+| `api4desk` | HTTP handlers, streaming schema-version gate, size bounds, gzip handling, rate limiting, and sanitized logging |
+| `deskext` | `Extension()`, host/origin-secret checks, retryable lazy Firestore init, pepper parser, Firebase viewer & account status adapters, and Spaces adapter stub |
 
 ## Open Integration Notes
 
 - **Spaces adapter:** `deskext.UnwiredSpaces` fails closed with `desk: spaces adapter not wired` until `sneat-go` injects a `spaceus`/`userus`-backed `facade4desk.Spaces` implementation.
-- **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential and per-IP quotas in process. Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.
+- **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential, per-user, and per-IP quotas in process (self-evicting idle entries and capped at 100k entries). Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.

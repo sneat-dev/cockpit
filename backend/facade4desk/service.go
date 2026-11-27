@@ -5,21 +5,24 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-dev/desk/backend/const4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 
 // Config configures a Desk Service.
 type Config struct {
-	DB               dal.DB
-	Pepper           []byte
-	Clock            Clock
-	Rand             io.Reader
-	Spaces           Spaces
-	Accounts         AccountStatus
-	Limiter          Limiter
-	MinSchemaVersion int
+	DB                    dal.DB
+	Pepper                []byte
+	Clock                 Clock
+	Rand                  io.Reader
+	Spaces                Spaces
+	Accounts              AccountStatus
+	AccountStatusCacheTTL time.Duration
+	Limiter               Limiter
+	MinSchemaVersion      int
 }
 
 // Service implements Desk enrollment, approval, credentials, snapshots, and heartbeats.
@@ -30,6 +33,7 @@ type Service struct {
 	rand             io.Reader
 	spaces           Spaces
 	accounts         AccountStatus
+	accountCache     *CachedAccountStatus
 	limiter          Limiter
 	minSchemaVersion int
 }
@@ -58,6 +62,21 @@ func NewService(cfg Config) (*Service, error) {
 	if minSchema <= 0 {
 		minSchema = desk.SchemaVersion
 	}
+	var accounts AccountStatus = cfg.Accounts
+	var accountCache *CachedAccountStatus
+	if cfg.Accounts != nil {
+		if existing, ok := cfg.Accounts.(*CachedAccountStatus); ok {
+			accountCache = existing
+			accounts = existing
+		} else {
+			ttl := cfg.AccountStatusCacheTTL
+			if ttl <= 0 {
+				ttl = const4desk.AccountStatusCacheTTL
+			}
+			accountCache = NewCachedAccountStatus(cfg.Accounts, clock, ttl)
+			accounts = accountCache
+		}
+	}
 	pepperCopy := append([]byte(nil), cfg.Pepper...)
 	return &Service{
 		db:               cfg.DB,
@@ -65,7 +84,8 @@ func NewService(cfg Config) (*Service, error) {
 		clock:            clock,
 		rand:             randReader,
 		spaces:           cfg.Spaces,
-		accounts:         cfg.Accounts,
+		accounts:         accounts,
+		accountCache:     accountCache,
 		limiter:          limiter,
 		minSchemaVersion: minSchema,
 	}, nil

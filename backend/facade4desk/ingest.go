@@ -1,6 +1,8 @@
 package facade4desk
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"sort"
@@ -13,24 +15,82 @@ import (
 	"github.com/sneat-dev/wb/api/desk"
 )
 
+func compressEnvelope(raw []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	_, _ = gz.Write(raw)
+	_ = gz.Close()
+	if buf.Len() > const4desk.MaxStoredEnvelopeBytes {
+		return nil, ErrPayloadTooLarge
+	}
+	return buf.Bytes(), nil
+}
+
+func resolveRetentionDays(ctx context.Context, tx dal.ReadSession, personalSpaceID, machineKeyID string, sharedSpaceIDs []string) (int, error) {
+	maxDays := const4desk.DefaultSnapshotHistoryDays
+	if mod, ok, err := dal4desk.GetSpaceModule(ctx, tx, personalSpaceID); err != nil {
+		return 0, err
+	} else if ok && mod.SnapshotHistoryDays > 0 {
+		maxDays = mod.SnapshotHistoryDays
+	}
+	for _, sid := range sharedSpaceIDs {
+		sh, ok, err := dal4desk.GetShare(ctx, tx, sid, machineKeyID)
+		if err != nil {
+			return 0, err
+		}
+		if !ok || sh.State != dbo4desk.ShareStateActive {
+			continue
+		}
+		mod, modOK, err := dal4desk.GetSpaceModule(ctx, tx, sid)
+		if err != nil {
+			return 0, err
+		}
+		days := const4desk.DefaultSnapshotHistoryDays
+		if modOK && mod.SnapshotHistoryDays > 0 {
+			days = mod.SnapshotHistoryDays
+		}
+		if days > maxDays {
+			maxDays = days
+		}
+	}
+	if maxDays > const4desk.MaxSnapshotHistoryDays {
+		maxDays = const4desk.MaxSnapshotHistoryDays
+	}
+	return maxDays, nil
+}
+
 // PublishSnapshot validates and stores a snapshot (desk-ingest#req:snapshot-acceptance).
-// When hash matches the latest accepted hash, it returns the existing receipt and writes nothing.
 func (s *Service) PublishSnapshot(ctx context.Context, auth *AuthMachine, req desk.SnapshotRequest) (desk.SnapshotReceipt, error) {
 	if auth == nil {
 		return desk.SnapshotReceipt{}, ErrUnauthorized
 	}
-	// SnapshotRequest.Validate checks fields and runs desk.CheckLevel.
 	if err := req.Validate(); err != nil {
 		return desk.SnapshotReceipt{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
+	return s.PublishValidatedSnapshot(ctx, auth, req)
+}
+
+// PublishValidatedSnapshot stores a SnapshotRequest already validated by desk.Decode.
+// It compresses the envelope for Firestore storage (refusing >900 KiB compressed with
+// ErrPayloadTooLarge), verifies machine.CredentialDigest inside the transaction, skips
+// writes on duplicate hash, and stamps expire_at on the history document.
+func (s *Service) PublishValidatedSnapshot(ctx context.Context, auth *AuthMachine, req desk.SnapshotRequest) (desk.SnapshotReceipt, error) {
+	if auth == nil {
+		return desk.SnapshotReceipt{}, ErrUnauthorized
+	}
+	compressedEnvelope, err := compressEnvelope(req.Envelope)
+	if err != nil {
+		return desk.SnapshotReceipt{}, err
+	}
 
 	var receipt desk.SnapshotReceipt
-	err := s.db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = s.db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		// === READ PHASE ===
 		machine, found, err := dal4desk.GetMachine(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID)
 		if err != nil {
 			return err
 		}
-		if !found {
+		if !found || machine.CredentialDigest != auth.CredentialDigest {
 			return ErrUnauthorized
 		}
 		if levelRank(req.Detail) > levelRank(machine.Detail) {
@@ -46,16 +106,31 @@ func (s *Service) PublishSnapshot(ctx context.Context, auth *AuthMachine, req de
 			}
 			return nil
 		}
+		maxDays, err := resolveRetentionDays(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID, machine.SharedSpaceIDs)
+		if err != nil {
+			return err
+		}
 
+		// === WRITE PHASE ===
 		now := s.clock.Now().UTC()
-		snap := &dbo4desk.SnapshotDbo{
+		latestSnap := &dbo4desk.SnapshotDbo{
 			SchemaVersion: req.SchemaVersion,
 			Detail:        req.Detail,
 			TaskKeyID:     req.TaskKeyID,
 			ObservedAt:    req.ObservedAt.UTC(),
 			AcceptedAt:    now,
 			Hash:          req.Hash,
-			Envelope:      string(req.Envelope),
+			EnvelopeGzip:  compressedEnvelope,
+		}
+		historySnap := &dbo4desk.SnapshotDbo{
+			SchemaVersion: req.SchemaVersion,
+			Detail:        req.Detail,
+			TaskKeyID:     req.TaskKeyID,
+			ObservedAt:    req.ObservedAt.UTC(),
+			AcceptedAt:    now,
+			ExpireAt:      now.AddDate(0, 0, maxDays),
+			Hash:          req.Hash,
+			EnvelopeGzip:  compressedEnvelope,
 		}
 		histSuffix, err := GenerateID(s.rand)
 		if err != nil {
@@ -63,10 +138,10 @@ func (s *Service) PublishSnapshot(ctx context.Context, auth *AuthMachine, req de
 		}
 		historyID := fmt.Sprintf("%020d_%s", now.UnixNano(), histSuffix[:8])
 
-		if err := dal4desk.SetLatestSnapshot(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID, snap); err != nil {
+		if err := dal4desk.SetLatestSnapshot(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID, latestSnap); err != nil {
 			return err
 		}
-		if err := dal4desk.SetSnapshotHistory(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID, historyID, snap); err != nil {
+		if err := dal4desk.SetSnapshotHistory(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID, historyID, historySnap); err != nil {
 			return err
 		}
 		if machine.TaskKeyID == "" && req.TaskKeyID != "" {
@@ -102,7 +177,7 @@ func (s *Service) RecordHeartbeat(ctx context.Context, auth *AuthMachine, req de
 		if err != nil {
 			return err
 		}
-		if !found {
+		if !found || machine.CredentialDigest != auth.CredentialDigest {
 			return ErrUnauthorized
 		}
 		now := s.clock.Now().UTC()
@@ -128,7 +203,7 @@ func (s *Service) GetMachineSelf(ctx context.Context, auth *AuthMachine) (desk.M
 		if err != nil {
 			return err
 		}
-		if !found {
+		if !found || machine.CredentialDigest != auth.CredentialDigest {
 			return ErrUnauthorized
 		}
 		shares := make([]desk.Share, 0, len(machine.SharedSpaceIDs))
@@ -161,24 +236,28 @@ func (s *Service) GetMachineSelf(ctx context.Context, auth *AuthMachine) (desk.M
 	return self, err
 }
 
-// DisconnectMachine revokes the credential and deletes the machine, its snapshots,
-// history, and shares (desk-ingest#req:revocation). Returns ErrNotFound if already gone.
+// DisconnectMachine revokes the caller's own credential and deletes the machine,
+// its snapshots, history, and shares (desk-ingest#req:revocation). If a reconnect
+// committed after authentication so machine.CredentialDigest no longer matches
+// auth.CredentialDigest, it refuses with ErrUnauthorized without touching the
+// machine or the new credential. Returns ErrNotFound if already gone.
 func (s *Service) DisconnectMachine(ctx context.Context, auth *AuthMachine) error {
 	if auth == nil {
 		return ErrUnauthorized
 	}
-	return s.removeMachine(ctx, auth.OwnerUserID, auth.PersonalSpaceID, auth.MachineID, auth.CredentialDigest, dbo4desk.RevokedReasonDisconnected, dbo4desk.AuditMachineDisconnected)
+	return s.removeMachine(ctx, auth.OwnerUserID, auth.PersonalSpaceID, auth.MachineID, auth.CredentialDigest, true, dbo4desk.RevokedReasonDisconnected, dbo4desk.AuditMachineDisconnected)
 }
 
 // DeleteMachine deletes a machine in Desk, revoking its credential and deleting
 // its snapshots, history, and shares (desk-ingest#req:revocation, desk-spaces#req:snapshot-stored-once).
 func (s *Service) DeleteMachine(ctx context.Context, ownerUserID, personalSpaceID, machineID string) error {
-	return s.removeMachine(ctx, ownerUserID, personalSpaceID, machineID, "", dbo4desk.RevokedReasonDeleted, dbo4desk.AuditMachineDeleted)
+	return s.removeMachine(ctx, ownerUserID, personalSpaceID, machineID, "", false, dbo4desk.RevokedReasonDeleted, dbo4desk.AuditMachineDeleted)
 }
 
 func (s *Service) removeMachine(
 	ctx context.Context,
-	ownerUserID, personalSpaceID, machineID, explicitCredDigest string,
+	ownerUserID, personalSpaceID, machineID, callerCredDigest string,
+	requireCredMatch bool,
 	reason dbo4desk.RevokedReason,
 	action dbo4desk.AuditAction,
 ) error {
@@ -191,8 +270,14 @@ func (s *Service) removeMachine(
 		if err != nil {
 			return err
 		}
-		credDigest := explicitCredDigest
-		if machineFound && machine.CredentialDigest != "" {
+		if machineFound && requireCredMatch && machine.CredentialDigest != callerCredDigest {
+			return ErrUnauthorized
+		}
+
+		// When called from a machine credential (requireCredMatch), always revoke
+		// the caller's own credential digest rather than whatever machine currently holds.
+		credDigest := callerCredDigest
+		if !requireCredMatch && machineFound {
 			credDigest = machine.CredentialDigest
 		}
 		var cred *dbo4desk.CredentialDbo
@@ -313,34 +398,9 @@ func (s *Service) PruneSnapshotHistory(ctx context.Context, ownerUserID, persona
 		if err != nil || !found {
 			return err
 		}
-		maxDays := const4desk.DefaultSnapshotHistoryDays
-		if mod, ok, err := dal4desk.GetSpaceModule(txCtx, tx, personalSpaceID); err != nil {
+		maxDays, err := resolveRetentionDays(txCtx, tx, personalSpaceID, machineKeyID, machine.SharedSpaceIDs)
+		if err != nil {
 			return err
-		} else if ok && mod.SnapshotHistoryDays > 0 {
-			maxDays = mod.SnapshotHistoryDays
-		}
-		for _, sid := range machine.SharedSpaceIDs {
-			sh, ok, err := dal4desk.GetShare(txCtx, tx, sid, machineKeyID)
-			if err != nil {
-				return err
-			}
-			if !ok || sh.State != dbo4desk.ShareStateActive {
-				continue
-			}
-			mod, modOK, err := dal4desk.GetSpaceModule(txCtx, tx, sid)
-			if err != nil {
-				return err
-			}
-			days := const4desk.DefaultSnapshotHistoryDays
-			if modOK && mod.SnapshotHistoryDays > 0 {
-				days = mod.SnapshotHistoryDays
-			}
-			if days > maxDays {
-				maxDays = days
-			}
-		}
-		if maxDays > const4desk.MaxSnapshotHistoryDays {
-			maxDays = const4desk.MaxSnapshotHistoryDays
 		}
 		cutoff := s.clock.Now().UTC().AddDate(0, 0, -maxDays)
 		var keys []*record.Key

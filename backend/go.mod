@@ -14,6 +14,7 @@ require (
 	github.com/sneat-co/sneat-go-core v0.81.7
 	github.com/sneat-co/sneat-go-host v0.23.0
 	github.com/sneat-dev/wb v0.210.5-0.20261127204331-61b7a1132db1
+	google.golang.org/api v0.317.0
 )
 
 require (
@@ -79,7 +80,6 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
-	google.golang.org/api v0.317.0 // indirect
 	google.golang.org/appengine/v2 v2.1.0 // indirect
 	google.golang.org/genproto v0.0.0-20261012220534-4341edf3f941 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261012220534-4341edf3f941 // indirect

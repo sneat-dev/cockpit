@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-dev/desk/backend/const4desk"
@@ -545,8 +546,11 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 			return err
 		}
 
+		pickupDeadline := now.Add(time.Duration(desk.MaxGrantSeconds) * time.Second)
 		grant.State = dbo4desk.GrantStateApproved
 		grant.DecidedAt = now
+		grant.PickupExpiresAt = pickupDeadline
+		grant.DeleteAfter = pickupDeadline.Add(const4desk.GrantRetentionDuration)
 		grant.OwnerUserID = userID
 		grant.PersonalSpaceID = personalSpaceID
 		grant.MachineKeyID = machineKeyID
@@ -653,9 +657,35 @@ func (s *Service) ConnectToken(ctx context.Context, req desk.ConnectTokenRequest
 			return nil
 
 		case dbo4desk.GrantStateApproved:
-			if !now.Before(grant.ExpiresAt) {
+			pickupDeadline := grant.PickupExpiresAt
+			if pickupDeadline.IsZero() {
+				pickupDeadline = grant.DecidedAt.Add(time.Duration(desk.MaxGrantSeconds) * time.Second)
+			}
+			if !now.Before(pickupDeadline) {
+				var pendingCred *dbo4desk.CredentialDbo
+				var pendingFound bool
+				if grant.PendingCredentialDigest != "" {
+					pendingCred, pendingFound, err = dal4desk.GetCredential(txCtx, tx, grant.PendingCredentialDigest)
+					if err != nil {
+						return err
+					}
+				}
+				if pendingFound && !pendingCred.Revoked {
+					pendingCred.Revoked = true
+					pendingCred.RevokedReason = dbo4desk.RevokedReasonExpired
+					pendingCred.RevokedAt = now
+					if err := dal4desk.SetCredential(txCtx, tx, pendingCred); err != nil {
+						return err
+					}
+				}
 				if !now.Before(grant.DeleteAfter) {
 					if err := dal4desk.DeleteGrant(txCtx, tx, grant.DeviceCodeDigest); err != nil {
+						return err
+					}
+				} else {
+					grant.State = dbo4desk.GrantStateConsumed
+					grant.ConsumedAt = now
+					if err := dal4desk.SetGrant(txCtx, tx, grant); err != nil {
 						return err
 					}
 				}
@@ -731,22 +761,80 @@ func (s *Service) ConnectToken(ctx context.Context, req desk.ConnectTokenRequest
 	return resp, nil
 }
 
-// CleanupExpiredGrants deletes grants that are at least 24 hours past expiry or consumption
-// (desk-ingest#req:token-polling).
+// CleanupExpiredGrants revokes placeholder credentials of approved grants whose
+// pickup window lapsed unconsumed and deletes grants past their 24-hour
+// delete_after retention (desk-ingest#req:token-polling).
 func (s *Service) CleanupExpiredGrants(ctx context.Context) (int, error) {
 	now := s.clock.Now().UTC()
-	keys, err := dal4desk.ListGrantsDeleteBefore(ctx, s.db, now)
+	lapsedApproved, err := dal4desk.ListExpiredApprovedGrants(ctx, s.db, now)
 	if err != nil {
 		return 0, err
 	}
-	if len(keys) == 0 {
+	toDelete, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, s.db, now)
+	if err != nil {
+		return 0, err
+	}
+	if len(lapsedApproved) == 0 && len(toDelete) == 0 {
 		return 0, nil
 	}
+
+	deleteSet := make(map[string]struct{}, len(toDelete))
+	deleteKeys := make([]*record.Key, 0, len(toDelete))
+	credDigestSet := make(map[string]struct{})
+	for _, g := range toDelete {
+		deleteSet[g.DeviceCodeDigest] = struct{}{}
+		deleteKeys = append(deleteKeys, dal4desk.NewGrantKey(g.DeviceCodeDigest))
+		if g.State == dbo4desk.GrantStateApproved && g.PendingCredentialDigest != "" {
+			credDigestSet[g.PendingCredentialDigest] = struct{}{}
+		}
+	}
+	lapsedToMark := make([]*dbo4desk.GrantDbo, 0, len(lapsedApproved))
+	for _, g := range lapsedApproved {
+		if g.PendingCredentialDigest != "" {
+			credDigestSet[g.PendingCredentialDigest] = struct{}{}
+		}
+		if _, deleting := deleteSet[g.DeviceCodeDigest]; !deleting {
+			lapsedToMark = append(lapsedToMark, g)
+		}
+	}
+
 	err = s.db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-		return tx.DeleteMulti(txCtx, keys)
+		// === READ PHASE ===
+		credsToRevoke := make([]*dbo4desk.CredentialDbo, 0, len(credDigestSet))
+		for digest := range credDigestSet {
+			cred, found, err := dal4desk.GetCredential(txCtx, tx, digest)
+			if err != nil {
+				return err
+			}
+			if found && !cred.Revoked {
+				credsToRevoke = append(credsToRevoke, cred)
+			}
+		}
+		// === WRITE PHASE ===
+		for _, cred := range credsToRevoke {
+			cred.Revoked = true
+			cred.RevokedReason = dbo4desk.RevokedReasonExpired
+			cred.RevokedAt = now
+			if err := dal4desk.SetCredential(txCtx, tx, cred); err != nil {
+				return err
+			}
+		}
+		for _, g := range lapsedToMark {
+			g.State = dbo4desk.GrantStateConsumed
+			g.ConsumedAt = now
+			if err := dal4desk.SetGrant(txCtx, tx, g); err != nil {
+				return err
+			}
+		}
+		if len(deleteKeys) > 0 {
+			if err := tx.DeleteMulti(txCtx, deleteKeys); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	return len(keys), nil
+	return len(deleteKeys), nil
 }

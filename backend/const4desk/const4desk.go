@@ -25,7 +25,9 @@ const (
 	EnvOriginSecret            = "DESK_ORIGIN_SECRET"
 	EnvMachineCredentialPepper = "DESK_MACHINE_CREDENTIAL_PEPPER"
 	EnvMinSchemaVersion        = "DESK_MIN_SCHEMA_VERSION"
+	EnvAllowLocalHosts         = "DESK_ALLOW_LOCAL_HOSTS"
 	HeaderOriginSecret         = "X-Desk-Origin-Secret"
+	HeaderCFConnectingIP       = "CF-Connecting-IP"
 )
 
 // Firestore database and collection names.
@@ -57,6 +59,12 @@ const (
 	HeartbeatMinWriteInterval     = time.Minute
 	DefaultSnapshotHistoryDays    = 30
 	MaxSnapshotHistoryDays        = 90
+	// MaxStoredEnvelopeBytes caps the gzip-compressed envelope stored inside a
+	// Firestore snapshot document so the whole document stays safely under
+	// Firestore's 1 MiB document limit.
+	MaxStoredEnvelopeBytes = 900 << 10
+	AccountStatusCacheTTL  = 10 * time.Minute
+	InitRetryInterval      = 5 * time.Second
 )
 
 // Rate limit constants (desk-ingest#req:rate-limits).
@@ -65,4 +73,7 @@ const (
 	SnapshotRateLimitBurst       = 3
 	HeartbeatRateLimitPerMinute  = 4
 	ConnectStartRateLimitPerHour = 10
+	ApprovalUserRateLimitPerHour = 30
+	ApprovalIPRateLimitPerHour   = 60
+	MaxLimiterEntries            = 100_000
 )

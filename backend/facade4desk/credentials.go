@@ -100,7 +100,7 @@ func (s *Service) AuthenticateMachineForDelete(ctx context.Context, rawToken str
 		}
 	}
 	if cred.Revoked {
-		if cred.RevokedReason == dbo4desk.RevokedReasonDisconnected {
+		if cred.RevokedReason == dbo4desk.RevokedReasonDisconnected || cred.RevokedReason == dbo4desk.RevokedReasonDeleted {
 			return &AuthMachine{
 				CredentialDigest: cred.Digest,
 				OwnerUserID:      cred.OwnerUserID,
@@ -154,5 +154,8 @@ func (s *Service) RevokeOwnerCredentials(ctx context.Context, ownerUserID string
 		revoked = len(toUpdate)
 		return nil
 	})
+	if err == nil && s.accountCache != nil {
+		s.accountCache.Invalidate(ownerUserID)
+	}
 	return revoked, err
 }

@@ -68,6 +68,8 @@ const (
 	LimitSnapshot     LimitBucket = "snapshot"
 	LimitHeartbeat    LimitBucket = "heartbeat"
 	LimitConnectStart LimitBucket = "connect_start"
+	LimitApprovalUser LimitBucket = "approval_user"
+	LimitApprovalIP   LimitBucket = "approval_ip"
 )
 
 // Limiter decides whether a request for (bucket, key) is within rate limits.

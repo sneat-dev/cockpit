@@ -15,6 +15,7 @@ const (
 	RevokedReasonReconnected     RevokedReason = "reconnected"
 	RevokedReasonDeleted         RevokedReason = "deleted"
 	RevokedReasonAccountDisabled RevokedReason = "account_disabled"
+	RevokedReasonExpired         RevokedReason = "expired"
 )
 
 // CredentialDbo is stored at desk_credentials/{credential_digest}.

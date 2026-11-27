@@ -135,8 +135,9 @@ func TestDALRoundTripCRUDAndQueries(t *testing.T) {
 			Detail:        desk.LevelRepositories,
 			ObservedAt:    now,
 			AcceptedAt:    now,
+			ExpireAt:      now.AddDate(0, 0, 30),
 			Hash:          "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-			Envelope:      `{"fleet":{}}`,
+			EnvelopeGzip:  []byte{0x1f, 0x8b, 0x08, 0x00},
 		}
 		if err := dal4desk.SetLatestSnapshot(txCtx, tx, "p1", mk, snap); err != nil {
 			return err
@@ -170,6 +171,12 @@ func TestDALRoundTripCRUDAndQueries(t *testing.T) {
 	if keys, err := dal4desk.ListGrantsDeleteBefore(ctx, db, now.Add(25*time.Hour)); err != nil || len(keys) != 1 {
 		t.Fatalf("ListGrantsDeleteBefore: keys=%v err=%v", keys, err)
 	}
+	if grants, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, db, now.Add(25*time.Hour)); err != nil || len(grants) != 1 {
+		t.Fatalf("ListGrantsRecordsDeleteBefore: grants=%v err=%v", grants, err)
+	}
+	if grants, err := dal4desk.ListExpiredApprovedGrants(ctx, db, now.Add(25*time.Hour)); err != nil || len(grants) != 0 {
+		t.Fatalf("ListExpiredApprovedGrants: grants=%v err=%v", grants, err)
+	}
 	if m, found, err := dal4desk.GetMachine(ctx, db, "p1", mk); err != nil || !found || m.Name != "box" {
 		t.Fatalf("GetMachine: m=%+v found=%v err=%v", m, found, err)
 	}
@@ -182,7 +189,7 @@ func TestDALRoundTripCRUDAndQueries(t *testing.T) {
 	if creds, err := dal4desk.ListCredentialsByOwner(ctx, db, "u1"); err != nil || len(creds) != 1 {
 		t.Fatalf("ListCredentialsByOwner: creds=%v err=%v", creds, err)
 	}
-	if snap, found, err := dal4desk.GetLatestSnapshot(ctx, db, "p1", mk); err != nil || !found || snap.Envelope != `{"fleet":{}}` {
+	if snap, found, err := dal4desk.GetLatestSnapshot(ctx, db, "p1", mk); err != nil || !found || len(snap.EnvelopeGzip) != 4 {
 		t.Fatalf("GetLatestSnapshot: snap=%+v found=%v err=%v", snap, found, err)
 	}
 	if keys, err := dal4desk.ListSnapshotHistoryKeys(ctx, db, "p1", mk); err != nil || len(keys) != 1 {
@@ -263,6 +270,12 @@ func TestDALPropagatesErrors(t *testing.T) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 	if _, err := dal4desk.ListGrantsDeleteBefore(ctx, failingSession{nextErr: boom}, time.Now()); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if _, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, failingSession{queryErr: boom}, time.Now()); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if _, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, failingSession{nextErr: boom}, time.Now()); !errors.Is(err, boom) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 	if _, err := dal4desk.ListCredentialsByOwner(ctx, failingSession{queryErr: boom}, "u1"); !errors.Is(err, boom) {

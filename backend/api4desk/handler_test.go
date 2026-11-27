@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -766,28 +768,29 @@ func TestAC_BoundedAndLimited(t *testing.T) {
 	}
 
 	// 6. connect/start per-IP rate limit: 11th within an hour -> 429 with Retry-After.
-	ipHeaders := map[string]string{"X-Forwarded-For": "203.0.113.9, 10.0.0.1"}
+	// Use a dedicated fresh testEnv so earlier connect/start calls from 127.0.0.1 don't share the bucket.
+	ipEnv := newTestEnv(t)
 	for i := range 10 {
-		r, _ := env.doJSON(t, http.MethodPost, desk.PathConnectStart, desk.ConnectStartRequest{
+		r, _ := ipEnv.doJSON(t, http.MethodPost, desk.PathConnectStart, desk.ConnectStartRequest{
 			SchemaVersion: 1,
 			Machine:       desk.MachineRef{ID: mid2, Name: "box"},
 			WBVersion:     "0.211.0",
 			OS:            "linux",
 			Arch:          "amd64",
 			Detail:        desk.LevelRepositories,
-		}, ipHeaders)
+		}, nil)
 		if r.StatusCode != http.StatusOK {
 			t.Fatalf("connect/start %d status=%d want 200", i+1, r.StatusCode)
 		}
 	}
-	r11, _ := env.doJSON(t, http.MethodPost, desk.PathConnectStart, desk.ConnectStartRequest{
+	r11, _ := ipEnv.doJSON(t, http.MethodPost, desk.PathConnectStart, desk.ConnectStartRequest{
 		SchemaVersion: 1,
 		Machine:       desk.MachineRef{ID: mid2, Name: "box"},
 		WBVersion:     "0.211.0",
 		OS:            "linux",
 		Arch:          "amd64",
 		Detail:        desk.LevelRepositories,
-	}, ipHeaders)
+	}, nil)
 	if r11.StatusCode != http.StatusTooManyRequests || r11.Header.Get("Retry-After") == "" {
 		t.Fatalf("11th connect/start status=%d retry=%q", r11.StatusCode, r11.Header.Get("Retry-After"))
 	}
@@ -1175,5 +1178,256 @@ func TestHTTPHandlerFaultAndBoundaryPaths(t *testing.T) {
 		SchemaVersion: 1, ObservedAt: seedEnv.clock.Now(), WBVersion: "0.211.0",
 	}, auth3); r.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("heartbeat db error=%d want 500", r.StatusCode)
+	}
+}
+
+// Fix #1: Firestore 1 MiB document limit — envelope stored gzip-compressed as []byte,
+// and an envelope compressing above 900 KiB returns 413 {"error":"too_large"} before writing.
+func TestOversizedStoredEnvelopeReturns413AndSmallEnvelopeStoredGzipped(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	ctx := context.Background()
+	const mid = "b23456789abcdef0123456789abcdef0"
+	_, tok := env.connectMachine(t, mid, desk.LevelFull, nil)
+	mk := dal4desk.OwnerScopedMachineKey("alice", mid)
+
+	// Build an incompressible random blob whose base64 representation is ~940 KiB:
+	// gzipped request stays under 1 MiB (MaxCompressedSnapshotBytes), yet the
+	// gzip-compressed envelope alone exceeds MaxStoredEnvelopeBytes (900 KiB).
+	randBytes := make([]byte, 710<<10) // base64 is ~947 KiB, incompressible -> gz > 900 KiB and < 1 MiB
+	if _, err := rand.Read(randBytes); err != nil {
+		t.Fatalf("rand.Read: %v", err)
+	}
+	b64 := base64.RawStdEncoding.EncodeToString(randBytes)
+	bigEnv := json.RawMessage(`{"blob":"` + b64 + `"}`)
+	bigReq := desk.SnapshotRequest{
+		SchemaVersion: 1,
+		Detail:        desk.LevelFull,
+		ObservedAt:    env.clock.Now(),
+		Hash:          shaHash(bigEnv),
+		Envelope:      bigEnv,
+	}
+	rawReq, _ := json.Marshal(bigReq)
+	gzReq := gzipBytes(t, rawReq)
+	if len(gzReq) > desk.MaxCompressedSnapshotBytes {
+		t.Fatalf("test setup error: compressed request %d exceeds 1 MiB", len(gzReq))
+	}
+
+	resp, body := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzReq), map[string]string{
+		"Authorization":    "Bearer " + tok.Credential,
+		"Content-Encoding": "gzip",
+	})
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || string(body) != `{"error":"too_large"}` {
+		t.Fatalf("oversized stored envelope: status=%d body=%s want 413 too_large", resp.StatusCode, body)
+	}
+	if _, found, _ := dal4desk.GetLatestSnapshot(ctx, env.db, "personal_alice", mk); found {
+		t.Fatal("oversized envelope must not be stored")
+	}
+
+	// Normal snapshot is stored gzip-compressed in latest and history and round-trips cleanly.
+	smallEnv := json.RawMessage(`{"fleet":{"repositories":[{"id":"r1"}]}}`)
+	smallReq, _ := json.Marshal(desk.SnapshotRequest{
+		SchemaVersion: 1,
+		Detail:        desk.LevelFull,
+		ObservedAt:    env.clock.Now(),
+		Hash:          shaHash(smallEnv),
+		Envelope:      smallEnv,
+	})
+	resp2, body2 := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzipBytes(t, smallReq)), map[string]string{
+		"Authorization":    "Bearer " + tok.Credential,
+		"Content-Encoding": "gzip",
+	})
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("small snapshot status=%d body=%s", resp2.StatusCode, body2)
+	}
+	stored, found, err := dal4desk.GetLatestSnapshot(ctx, env.db, "personal_alice", mk)
+	if err != nil || !found || len(stored.EnvelopeGzip) < 2 {
+		t.Fatalf("expected gzip-compressed latest snapshot: stored=%+v found=%v err=%v", stored, found, err)
+	}
+	gzReader, err := gzip.NewReader(bytes.NewReader(stored.EnvelopeGzip))
+	if err != nil {
+		t.Fatalf("stored EnvelopeGzip is not valid gzip: %v", err)
+	}
+	defer func() { _ = gzReader.Close() }()
+	unpacked, err := io.ReadAll(gzReader)
+	if err != nil || string(unpacked) != string(smallEnv) {
+		t.Fatalf("unpacked=%q want %q err=%v", unpacked, smallEnv, err)
+	}
+}
+
+// Fix #3: clientIP ignores X-Forwarded-For, ignores CF-Connecting-IP unless
+// origin-secret verified, and trusts CF-Connecting-IP when origin-secret verified.
+func TestClientIPUsesCFConnectingIPOnlyWhenOriginSecretVerified(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	h := api4desk.NewHandler(api4desk.HandlerOptions{
+		Service: env.svc,
+		Viewer:  headerViewer{},
+		Clock:   env.clock,
+	})
+	validStart := `{"schema_version":1,"machine":{"id":"c23456789abcdef0123456789abcdef0","name":"box"},"wb_version":"0.211.0","os":"linux","arch":"amd64","detail":"repositories"}`
+
+	// 1. Without OriginSecretVerified: varying X-Forwarded-For and CF-Connecting-IP
+	// MUST NOT bypass the RemoteAddr rate limit (10/hr).
+	for i := range 10 {
+		req := httptest.NewRequest(http.MethodPost, desk.PathConnectStart, strings.NewReader(validStart))
+		req.RemoteAddr = "198.51.100.7:5000"
+		req.Header.Set("X-Forwarded-For", "203.0.113."+strconv.Itoa(i+1))
+		req.Header.Set(const4desk.HeaderCFConnectingIP, "192.0.2."+strconv.Itoa(i+1))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("unverified req %d status=%d want 200", i+1, rec.Code)
+		}
+	}
+	req11 := httptest.NewRequest(http.MethodPost, desk.PathConnectStart, strings.NewReader(validStart))
+	req11.RemoteAddr = "198.51.100.7:5001"
+	req11.Header.Set("X-Forwarded-For", "203.0.113.99")
+	req11.Header.Set(const4desk.HeaderCFConnectingIP, "192.0.2.99")
+	rec11 := httptest.NewRecorder()
+	h.ServeHTTP(rec11, req11)
+	if rec11.Code != http.StatusTooManyRequests {
+		t.Fatalf("spoofed headers must not bypass RemoteAddr limit: status=%d want 429", rec11.Code)
+	}
+
+	// 2. With OriginSecretVerified: CF-Connecting-IP IS used, so a distinct client IP succeeds!
+	reqCF := httptest.NewRequest(http.MethodPost, desk.PathConnectStart, strings.NewReader(validStart))
+	reqCF = reqCF.WithContext(api4desk.WithOriginSecretVerified(reqCF.Context()))
+	reqCF.RemoteAddr = "198.51.100.7:5002"
+	reqCF.Header.Set(const4desk.HeaderCFConnectingIP, "192.0.2.50")
+	recCF := httptest.NewRecorder()
+	h.ServeHTTP(recCF, reqCF)
+	if recCF.Code != http.StatusOK {
+		t.Fatalf("origin-secret verified CF-Connecting-IP should have its own bucket: status=%d want 200", recCF.Code)
+	}
+}
+
+// Fix #5: DELETE /machines/self answers 404 (not 401) when the machine was deleted in Desk
+// (RevokedReasonDeleted), while GET still answers 401.
+func TestDeleteAfterMachineDeletedInDeskAnswers404(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	const mid = "d23456789abcdef0123456789abcdef0"
+	_, tok := env.connectMachine(t, mid, desk.LevelFull, nil)
+	auth := map[string]string{"Authorization": "Bearer " + tok.Credential}
+
+	if err := env.svc.DeleteMachine(context.Background(), "alice", "personal_alice", mid); err != nil {
+		t.Fatalf("DeleteMachine: %v", err)
+	}
+	if r, _ := env.doRaw(t, http.MethodGet, desk.PathMachineSelf, nil, auth); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET after Desk delete status=%d want 401", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodDelete, desk.PathMachineSelf, nil, auth); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("DELETE after Desk delete status=%d want 404", r.StatusCode)
+	}
+}
+
+// Fix #7: GET /connect/grant and POST /connect/decide are rate-limited per user (30/hr)
+// and per client IP (60/hr), answering 429 with Retry-After.
+func TestApprovalRoutesRateLimitedByUserAndClientIP(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+
+	// Per-user limit: 30 guesses across grant + decide succeed (404 unknown_code), 31st -> 429 with Retry-After.
+	for i := range 30 {
+		var r *http.Response
+		if i%2 == 0 {
+			r, _ = env.doRaw(t, http.MethodGet, const4desk.PathConnectGrant+"?user_code=ZZZZ-ZZZZ", nil, map[string]string{"X-Test-User": "alice"})
+		} else {
+			r, _ = env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{UserCode: "ZZZZ-ZZZZ"}, map[string]string{"X-Test-User": "alice"})
+		}
+		if r.StatusCode != http.StatusNotFound {
+			t.Fatalf("user guess %d status=%d want 404", i+1, r.StatusCode)
+		}
+	}
+	rUser31, _ := env.doRaw(t, http.MethodGet, const4desk.PathConnectGrant+"?user_code=ZZZZ-ZZZZ", nil, map[string]string{"X-Test-User": "alice"})
+	if rUser31.StatusCode != http.StatusTooManyRequests || rUser31.Header.Get("Retry-After") == "" {
+		t.Fatalf("31st user approval call: status=%d retry=%q want 429", rUser31.StatusCode, rUser31.Header.Get("Retry-After"))
+	}
+	rDecide31, _ := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{UserCode: "ZZZZ-ZZZZ"}, map[string]string{"X-Test-User": "alice"})
+	if rDecide31.StatusCode != http.StatusTooManyRequests || rDecide31.Header.Get("Retry-After") == "" {
+		t.Fatalf("31st user decide call: status=%d retry=%q want 429", rDecide31.StatusCode, rDecide31.Header.Get("Retry-After"))
+	}
+
+	// Per-IP limit: 30 more guesses from a second user (bob) on the same IP reach 60 total; 61st from charlie -> 429!
+	// Note the 2 denied user calls above already consumed 2 IP tokens before hitting user limit,
+	// so start a clean env to assert exact 60-per-IP boundary.
+	ipEnv := newTestEnv(t)
+	for i := range 60 {
+		uid := "user-" + strconv.Itoa(i/20) // 3 users x 20 calls each (each under 30/user)
+		var r *http.Response
+		if i%2 == 0 {
+			r, _ = ipEnv.doRaw(t, http.MethodGet, const4desk.PathConnectGrant+"?user_code=ZZZZ-ZZZZ", nil, map[string]string{"X-Test-User": uid})
+		} else {
+			r, _ = ipEnv.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{UserCode: "ZZZZ-ZZZZ"}, map[string]string{"X-Test-User": uid})
+		}
+		if r.StatusCode != http.StatusNotFound {
+			t.Fatalf("ip guess %d status=%d want 404", i+1, r.StatusCode)
+		}
+	}
+	rIP61Grant, _ := ipEnv.doRaw(t, http.MethodGet, const4desk.PathConnectGrant+"?user_code=ZZZZ-ZZZZ", nil, map[string]string{"X-Test-User": "user-fresh"})
+	if rIP61Grant.StatusCode != http.StatusTooManyRequests || rIP61Grant.Header.Get("Retry-After") == "" {
+		t.Fatalf("61st IP grant call: status=%d retry=%q want 429", rIP61Grant.StatusCode, rIP61Grant.Header.Get("Retry-After"))
+	}
+	rIP61Decide, _ := ipEnv.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{UserCode: "ZZZZ-ZZZZ"}, map[string]string{"X-Test-User": "user-fresh"})
+	if rIP61Decide.StatusCode != http.StatusTooManyRequests || rIP61Decide.Header.Get("Retry-After") == "" {
+		t.Fatalf("61st IP decide call: status=%d retry=%q want 429", rIP61Decide.StatusCode, rIP61Decide.Header.Get("Retry-After"))
+	}
+}
+
+// Fix #10: Streaming schema-gate peek stops at schema_version without full body unmarshal,
+// handles fields before schema_version, non-object JSON, non-integer schema_version, and syntax errors.
+func TestStreamingSchemaGatePeeksWithoutFullBodyParse(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	const mid = "e23456789abcdef0123456789abcdef0"
+	_, tok := env.connectMachine(t, mid, desk.LevelFull, nil)
+	gzipAuth := map[string]string{"Authorization": "Bearer " + tok.Credential, "Content-Encoding": "gzip"}
+
+	// 1. Future schema_version followed by unknown v99 field still answers 426 (not 422)!
+	v99 := []byte(`{"schema_version":99,"future_only_field":{"nested":[1,2,3]}}`)
+	if r, _ := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzipBytes(t, v99)), gzipAuth); r.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("v99 with future fields status=%d want 426", r.StatusCode)
+	}
+	// 2. schema_version appearing AFTER another field still triggers 426!
+	reordered := []byte(`{"detail":"full","schema_version":99}`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(reordered), nil); r.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("reordered schema_version status=%d want 426", r.StatusCode)
+	}
+	// 3. Non-object JSON array -> 422 (valid JSON failing decode), float schema_version -> 422, broken syntax -> 400.
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`[]`), nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("json array status=%d want 422", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`{"schema_version":1.5}`), nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("float schema_version status=%d want 422", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`{"schema_version":`), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("truncated schema_version status=%d want 400", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`{"a":bad}`), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad value before schema_version status=%d want 400", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`{"schema_version":1} trailing`), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("trailing garbage status=%d want 400", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`{123}`), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("non-string key status=%d want 400", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(``), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("empty body status=%d want 400", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, strings.NewReader(`{}`), nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("empty object without schema_version status=%d want 422", r.StatusCode)
+	}
+	// Oversized JSON bodies on token, decide, and heartbeat -> 413 too_large.
+	hugeJSON := bytes.Repeat([]byte{'a'}, desk.MaxResponseBytes+1)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectToken, bytes.NewReader(hugeJSON), nil); r.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized token status=%d want 413", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, const4desk.PathConnectDecide, bytes.NewReader(hugeJSON), map[string]string{"X-Test-User": "alice"}); r.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized decide status=%d want 413", r.StatusCode)
+	}
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathHeartbeat, bytes.NewReader(hugeJSON), map[string]string{"Authorization": "Bearer " + tok.Credential}); r.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized heartbeat status=%d want 413", r.StatusCode)
 	}
 }

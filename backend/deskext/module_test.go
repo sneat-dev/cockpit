@@ -8,17 +8,39 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/firestore"
+	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/sneat-go-core/extension"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
+	"github.com/sneat-dev/desk/backend/api4desk"
 	"github.com/sneat-dev/desk/backend/const4desk"
 	"github.com/sneat-dev/wb/api/desk"
+	"google.golang.org/api/option"
 )
+
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
 
 func TestExtensionRegistrationAndKnownHosts(t *testing.T) {
 	t.Parallel()
@@ -51,7 +73,7 @@ func TestExtensionRegistrationAndKnownHosts(t *testing.T) {
 	}
 }
 
-func TestAllowedRequestHostAndOriginSecret(t *testing.T) {
+func TestAllowedRequestHostOriginSecretAndLocalHostsFlag(t *testing.T) {
 	t.Parallel()
 	secret := []byte("top-secret-origin-token")
 
@@ -61,26 +83,27 @@ func TestAllowedRequestHostAndOriginSecret(t *testing.T) {
 		forwardedHost string
 		originHeader  string
 		secret        []byte
+		allowLocal    bool
 		want          bool
+		wantViaOrigin bool
 	}{
-		{name: "localhost allowed without secret", host: "localhost:8080", secret: secret, want: true},
-		{name: "127.0.0.1 allowed without secret", host: "127.0.0.1:9000", secret: secret, want: true},
-		{name: "ipv6 loopback allowed", host: "[::1]:8080", secret: secret, want: true},
-		{name: "local-api.sneat.ws allowed", host: "local-api.sneat.ws", secret: secret, want: true},
-		{name: "desk host with valid secret", host: "desk.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true},
-		{name: "desk host with port and valid secret", host: "DESK.SNEAT.DEV:443", originHeader: "top-secret-origin-token", secret: secret, want: true},
+		{name: "localhost rejected when DESK_ALLOW_LOCAL_HOSTS unset", host: "localhost:8080", secret: secret, allowLocal: false, want: false},
+		{name: "127.0.0.1 rejected when DESK_ALLOW_LOCAL_HOSTS unset", host: "127.0.0.1:9000", secret: secret, allowLocal: false, want: false},
+		{name: "localhost allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "localhost:8080", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
+		{name: "127.0.0.1 allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "127.0.0.1:9000", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
+		{name: "ipv6 loopback allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "[::1]:8080", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
+		{name: "local-api.sneat.ws allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "local-api.sneat.ws", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
+		{name: "desk host with valid secret", host: "desk.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
+		{name: "desk host with port and valid secret", host: "DESK.SNEAT.DEV:443", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
 		{name: "desk host with wrong secret", host: "desk.sneat.dev", originHeader: "wrong", secret: secret, want: false},
 		{name: "desk host with empty expected secret", host: "desk.sneat.dev", originHeader: "", secret: nil, want: false},
-		{name: "cloud run forwarded desk host with valid secret", host: "sneat-api-abc.a.run.app", forwardedHost: "desk.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true},
+		{name: "cloud run forwarded desk host with valid secret", host: "sneat-api-abc.a.run.app", forwardedHost: "desk.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
 		{name: "cloud run forwarded comma-separated host rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "desk.sneat.dev,evil.example", originHeader: "top-secret-origin-token", secret: secret, want: false},
 		{name: "cloud run forwarded wrong host rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "sneat.work", originHeader: "top-secret-origin-token", secret: secret, want: false},
 		{name: "cloud run missing secret rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "desk.sneat.dev", secret: secret, want: false},
 		{name: "unknown host rejected", host: "example.com", originHeader: "top-secret-origin-token", secret: secret, want: false},
 	}
 
-	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -92,11 +115,16 @@ func TestAllowedRequestHostAndOriginSecret(t *testing.T) {
 			if tc.originHeader != "" {
 				req.Header.Set(const4desk.HeaderOriginSecret, tc.originHeader)
 			}
-			if got := AllowedRequestHost(req, tc.secret); got != tc.want {
+			if got := AllowedRequestHost(req, tc.secret, tc.allowLocal); got != tc.want {
 				t.Fatalf("AllowedRequestHost=%v want %v", got, tc.want)
 			}
+			var gotVerified bool
+			inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotVerified = api4desk.OriginSecretVerified(r.Context())
+				w.WriteHeader(http.StatusOK)
+			})
 			rec := httptest.NewRecorder()
-			WrapWithHostCheck(inner, tc.secret).ServeHTTP(rec, req)
+			WrapWithHostCheck(inner, tc.secret, tc.allowLocal).ServeHTTP(rec, req)
 			wantCode := http.StatusNotFound
 			if tc.want {
 				wantCode = http.StatusOK
@@ -104,7 +132,20 @@ func TestAllowedRequestHostAndOriginSecret(t *testing.T) {
 			if rec.Code != wantCode {
 				t.Fatalf("status=%d want %d", rec.Code, wantCode)
 			}
+			if tc.want && gotVerified != tc.wantViaOrigin {
+				t.Fatalf("OriginSecretVerified=%v want %v", gotVerified, tc.wantViaOrigin)
+			}
 		})
+	}
+
+	if AllowLocalHostsFromEnv(func(string) string { return "" }) {
+		t.Fatal("empty DESK_ALLOW_LOCAL_HOSTS must be false")
+	}
+	if AllowLocalHostsFromEnv(func(string) string { return "false" }) {
+		t.Fatal("false DESK_ALLOW_LOCAL_HOSTS must be false")
+	}
+	if !AllowLocalHostsFromEnv(func(string) string { return " TRUE " }) {
+		t.Fatal("true DESK_ALLOW_LOCAL_HOSTS must be true")
 	}
 }
 
@@ -153,14 +194,12 @@ func TestFirebaseViewerResolver(t *testing.T) {
 		},
 	}
 
-	// No header -> unauthenticated, no error.
 	req := httptest.NewRequest(http.MethodGet, "/v0/desk/connect/grant", nil)
 	info, err := okResolver.Viewer(req)
 	if err != nil || info.Authenticated {
 		t.Fatalf("no header: info=%+v err=%v", info, err)
 	}
 
-	// Valid bearer.
 	req = httptest.NewRequest(http.MethodGet, "/v0/desk/connect/grant", nil)
 	req.Header.Set("Authorization", "Bearer good-id-token")
 	info, err = okResolver.Viewer(req)
@@ -168,7 +207,6 @@ func TestFirebaseViewerResolver(t *testing.T) {
 		t.Fatalf("valid bearer: info=%+v err=%v", info, err)
 	}
 
-	// Bad bearer errors.
 	badCases := []struct {
 		name    string
 		headers []string
@@ -193,7 +231,6 @@ func TestFirebaseViewerResolver(t *testing.T) {
 		})
 	}
 
-	// Empty UID rejected.
 	emptyUIDResolver := FirebaseViewerResolver{
 		verify: func(context.Context, firebasehost.TokenStrProvider, bool) (*auth.Token, error) {
 			return &auth.Token{UID: "  "}, nil
@@ -205,9 +242,107 @@ func TestFirebaseViewerResolver(t *testing.T) {
 		t.Fatalf("expected ErrViewerAuthentication for empty UID, got %v", err)
 	}
 
-	// Constructor sets non-nil verifier.
 	if NewFirebaseViewerResolver().verify == nil {
 		t.Fatal("NewFirebaseViewerResolver should wire verify func")
+	}
+}
+
+var errTestUserNotFound = errors.New("user not found")
+
+type fakeUserGetter struct {
+	users map[string]*auth.UserRecord
+	errs  map[string]error
+}
+
+func (f fakeUserGetter) GetUser(_ context.Context, uid string) (*auth.UserRecord, error) {
+	if err, ok := f.errs[uid]; ok {
+		return nil, err
+	}
+	rec, ok := f.users[uid]
+	if !ok {
+		return nil, errTestUserNotFound
+	}
+	return rec, nil
+}
+
+func TestFirebaseAccountStatusHandlesActiveDisabledAndNotFound(t *testing.T) {
+	origNotFound := isFirebaseUserNotFound
+	origNewAuth := newFirebaseAuthClient
+	t.Cleanup(func() {
+		isFirebaseUserNotFound = origNotFound
+		newFirebaseAuthClient = origNewAuth
+	})
+	isFirebaseUserNotFound = func(err error) bool {
+		return errors.Is(err, errTestUserNotFound) || auth.IsUserNotFound(err)
+	}
+
+	ctx := context.Background()
+
+	// Init failure is not cached; next call retries and succeeds.
+	attempts := 0
+	getter := fakeUserGetter{
+		users: map[string]*auth.UserRecord{
+			"active-u":   {Disabled: false},
+			"disabled-u": {Disabled: true},
+			"nil-u":      nil,
+		},
+		errs: map[string]error{
+			"err-u": errors.New("network timeout"),
+		},
+	}
+	adapter := &FirebaseAccountStatus{
+		initFn: func(context.Context) (FirebaseUserGetter, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, errors.New("transient auth init failure")
+			}
+			return getter, nil
+		},
+	}
+	if _, err := adapter.IsAccountActive(ctx, "active-u"); err == nil {
+		t.Fatal("expected init error on first attempt")
+	}
+	active, err := adapter.IsAccountActive(ctx, "active-u")
+	if err != nil || !active {
+		t.Fatalf("active-u: active=%v err=%v", active, err)
+	}
+	active, err = adapter.IsAccountActive(ctx, "disabled-u")
+	if err != nil || active {
+		t.Fatalf("disabled-u should be inactive: active=%v err=%v", active, err)
+	}
+	active, err = adapter.IsAccountActive(ctx, "missing-u")
+	if err != nil || active {
+		t.Fatalf("missing-u (not found) should be inactive with nil err: active=%v err=%v", active, err)
+	}
+	active, err = adapter.IsAccountActive(ctx, "nil-u")
+	if err != nil || active {
+		t.Fatalf("nil-u should be inactive: active=%v err=%v", active, err)
+	}
+	if _, err := adapter.IsAccountActive(ctx, "err-u"); err == nil {
+		t.Fatal("transient GetUser error must propagate")
+	}
+	if attempts != 2 {
+		t.Fatalf("expected 2 init attempts (1 fail + 1 cached success), got %d", attempts)
+	}
+
+	// Zero-value FirebaseAccountStatus falls back to newFirebaseAuthClient.
+	newFirebaseAuthClient = func(context.Context) (FirebaseUserGetter, error) { return getter, nil }
+	var zeroAdapter FirebaseAccountStatus
+	if active, err := zeroAdapter.IsAccountActive(ctx, "active-u"); err != nil || !active {
+		t.Fatalf("zeroAdapter active-u: active=%v err=%v", active, err)
+	}
+	if NewFirebaseAccountStatus().initFn == nil {
+		t.Fatal("NewFirebaseAccountStatus should set initFn")
+	}
+
+	// defaultNewFirebaseAuthClient error propagation.
+	origApp := newFirebaseApp
+	t.Cleanup(func() { newFirebaseApp = origApp })
+	newFirebaseApp = func(context.Context, *firebase.Config, ...option.ClientOption) (*firebase.App, error) {
+		return nil, errors.New("app init failed")
+	}
+	if _, err := defaultNewFirebaseAuthClient(ctx); err == nil {
+		t.Fatal("expected error from defaultNewFirebaseAuthClient")
 	}
 }
 
@@ -226,41 +361,26 @@ func TestUnwiredSpacesStub(t *testing.T) {
 	}
 }
 
-func TestServeLazyHandlerLifecycle(t *testing.T) {
+func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	origEnv := defaultEnvLookup
 	origDB := newFirestoreDB
+	origClock := defaultClock
+	origClient := newFirestoreClient
+	origVerify := defaultFirebaseVerify
 	t.Cleanup(func() {
 		defaultHandlerMu.Lock()
 		defaultHandler = nil
+		lastInitFailure = time.Time{}
 		defaultHandlerMu.Unlock()
 		defaultEnvLookup = origEnv
 		newFirestoreDB = origDB
+		defaultClock = origClock
+		newFirestoreClient = origClient
+		defaultFirebaseVerify = origVerify
 	})
 
-	// 1. Unconfigured DB/pepper -> serves 503 on localhost, 404 on foreign host.
-	defaultHandlerMu.Lock()
-	defaultHandler = nil
-	defaultHandlerMu.Unlock()
-	defaultEnvLookup = func(string) string { return "" }
-	newFirestoreDB = func(context.Context) (dal.DB, error) { return nil, errors.New("no firestore") }
-
-	req := httptest.NewRequest(http.MethodPost, "http://localhost/v0/desk/connect/start", nil)
-	rec := httptest.NewRecorder()
-	serve(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("unconfigured status=%d want 503", rec.Code)
-	}
-	// Second call hits cached defaultHandler.
-	rec2 := httptest.NewRecorder()
-	serve(rec2, req)
-	if rec2.Code != http.StatusServiceUnavailable {
-		t.Fatalf("cached unconfigured status=%d want 503", rec2.Code)
-	}
-
-	// 2. Configured DB + pepper + origin secret -> serves connect/start on desk.sneat.dev.
-	defaultHandlerMu.Lock()
-	defaultHandler = nil
-	defaultHandlerMu.Unlock()
+	clk := &fakeClock{now: time.Date(2026, 11, 27, 16, 0, 0, 0, time.UTC)}
+	defaultClock = clk
 	pepper := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
 	defaultEnvLookup = func(k string) string {
 		switch k {
@@ -268,27 +388,90 @@ func TestServeLazyHandlerLifecycle(t *testing.T) {
 			return "my-secret"
 		case const4desk.EnvMachineCredentialPepper:
 			return pepper
+		case const4desk.EnvAllowLocalHosts:
+			return "true"
 		default:
 			return ""
 		}
 	}
+
+	dbCalls := 0
 	newFirestoreDB = func(context.Context) (dal.DB, error) {
+		dbCalls++
+		if dbCalls == 1 {
+			return nil, errors.New("transient firestore outage")
+		}
 		return dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil
 	}
+	defaultHandlerMu.Lock()
+	defaultHandler = nil
+	lastInitFailure = time.Time{}
+	defaultHandlerMu.Unlock()
 
 	body := `{"schema_version":1,"machine":{"id":"0123456789abcdef0123456789abcdef","name":"box"},"wb_version":"0.211.0","os":"linux","arch":"amd64","detail":"repositories"}`
-	req3 := httptest.NewRequest(http.MethodPost, "https://desk.sneat.dev/v0/desk/connect/start", bytes.NewBufferString(body))
-	req3.Host = "desk.sneat.dev"
-	req3.Header.Set(const4desk.HeaderOriginSecret, "my-secret")
-	rec3 := httptest.NewRecorder()
-	serve(rec3, req3)
-	if rec3.Code != http.StatusOK {
-		t.Fatalf("configured desk.sneat.dev status=%d body=%s", rec3.Code, rec3.Body.String())
+	doReq := func() int {
+		r := httptest.NewRequest(http.MethodPost, "https://desk.sneat.dev/v0/desk/connect/start", bytes.NewBufferString(body))
+		r.Host = "desk.sneat.dev"
+		r.Header.Set(const4desk.HeaderOriginSecret, "my-secret")
+		rec := httptest.NewRecorder()
+		serve(rec, r)
+		return rec.Code
 	}
 
-	// 3. defaultNewFirestoreDB delegates to newFirestoreClient and wraps with dalgo2firestore.
-	origClient := newFirestoreClient
-	t.Cleanup(func() { newFirestoreClient = origClient })
+	// 1. First request hits transient Firestore failure -> 503, 1 init attempt.
+	if code := doReq(); code != http.StatusServiceUnavailable {
+		t.Fatalf("first attempt status=%d want 503", code)
+	}
+	if dbCalls != 1 {
+		t.Fatalf("dbCalls=%d want 1", dbCalls)
+	}
+
+	// 2. Request 2s later (<5s retry window) returns 503 WITHOUT calling newFirestoreDB again.
+	clk.Advance(2 * time.Second)
+	if code := doReq(); code != http.StatusServiceUnavailable {
+		t.Fatalf("throttled retry status=%d want 503", code)
+	}
+	if dbCalls != 1 {
+		t.Fatalf("dbCalls=%d want 1 during 5s backoff", dbCalls)
+	}
+
+	// 3. Request after 5s retries, succeeds, and caches the healthy handler.
+	clk.Advance(3 * time.Second)
+	if code := doReq(); code != http.StatusOK {
+		t.Fatalf("recovered attempt status=%d want 200", code)
+	}
+	if dbCalls != 2 {
+		t.Fatalf("dbCalls=%d want 2 after retry", dbCalls)
+	}
+
+	// 4. Subsequent request uses cached handler (dbCalls stays 2).
+	clk.Advance(10 * time.Second)
+	if code := doReq(); code != http.StatusOK {
+		t.Fatalf("cached healthy attempt status=%d want 200", code)
+	}
+	if dbCalls != 2 {
+		t.Fatalf("dbCalls=%d want 2 on cached handler", dbCalls)
+	}
+
+	// 5. Missing pepper also fails init cleanly without caching.
+	defaultHandlerMu.Lock()
+	defaultHandler = nil
+	lastInitFailure = time.Time{}
+	defaultHandlerMu.Unlock()
+	defaultEnvLookup = func(k string) string {
+		if k == const4desk.EnvAllowLocalHosts {
+			return "true"
+		}
+		return ""
+	}
+	reqLocal := httptest.NewRequest(http.MethodPost, "http://localhost/v0/desk/connect/start", nil)
+	recLocal := httptest.NewRecorder()
+	serve(recLocal, reqLocal)
+	if recLocal.Code != http.StatusServiceUnavailable {
+		t.Fatalf("missing pepper status=%d want 503", recLocal.Code)
+	}
+
+	// 6. defaultNewFirestoreDB seam & FirebaseViewerResolver nil verify fallback.
 	newFirestoreClient = func(context.Context) (*firestore.Client, error) {
 		return nil, errors.New("client failed")
 	}
@@ -302,9 +485,6 @@ func TestServeLazyHandlerLifecycle(t *testing.T) {
 		t.Fatalf("defaultNewFirestoreDB: db=%v err=%v", db, err)
 	}
 
-	// 4. Zero-value FirebaseViewerResolver falls back to defaultFirebaseVerify.
-	origVerify := defaultFirebaseVerify
-	t.Cleanup(func() { defaultFirebaseVerify = origVerify })
 	defaultFirebaseVerify = func(context.Context, firebasehost.TokenStrProvider, bool) (*auth.Token, error) {
 		return &auth.Token{UID: "fallback-user"}, nil
 	}

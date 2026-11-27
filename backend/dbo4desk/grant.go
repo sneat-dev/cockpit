@@ -42,6 +42,7 @@ type GrantDbo struct {
 	IntervalSeconds         int             `json:"interval_seconds" firestore:"interval_seconds"`
 	LastPollAt              time.Time       `json:"last_poll_at,omitempty" firestore:"last_poll_at,omitempty"`
 	DecidedAt               time.Time       `json:"decided_at,omitempty" firestore:"decided_at,omitempty"`
+	PickupExpiresAt         time.Time       `json:"pickup_expires_at,omitempty" firestore:"pickup_expires_at,omitempty"`
 	ConsumedAt              time.Time       `json:"consumed_at,omitempty" firestore:"consumed_at,omitempty"`
 	DeleteAfter             time.Time       `json:"delete_after" firestore:"delete_after"`
 	OwnerUserID             string          `json:"owner_user_id,omitempty" firestore:"owner_user_id,omitempty"`
