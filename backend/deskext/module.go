@@ -25,6 +25,7 @@ import (
 	"github.com/sneat-dev/desk/backend/api4desk"
 	"github.com/sneat-dev/desk/backend/const4desk"
 	"github.com/sneat-dev/desk/backend/facade4desk"
+	"github.com/sneat-dev/desk/backend/spaces4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 
@@ -176,11 +177,12 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		lastInitFailure = now
 		return unavailable
 	}
+	spacesAdapter, _ := spaces4desk.NewAdapter(db) // db is non-nil
 	svc, err := newDeskService(facade4desk.Config{
 		DB:               db,
 		Pepper:           pepper,
 		Clock:            defaultClock,
-		Spaces:           UnwiredSpaces{},
+		Spaces:           spacesAdapter,
 		Accounts:         NewFirebaseAccountStatus(),
 		MinSchemaVersion: minSchema,
 	})

@@ -348,21 +348,6 @@ func TestFirebaseAccountStatusHandlesActiveDisabledAndNotFound(t *testing.T) {
 	}
 }
 
-func TestUnwiredSpacesStub(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	var s UnwiredSpaces
-	if _, err := s.PersonalSpaceID(ctx, "u1"); !errors.Is(err, ErrSpacesNotWired) {
-		t.Fatalf("PersonalSpaceID err=%v", err)
-	}
-	if _, err := s.EnsurePersonalSpace(ctx, "u1"); !errors.Is(err, ErrSpacesNotWired) {
-		t.Fatalf("EnsurePersonalSpace err=%v", err)
-	}
-	if _, err := s.UserSpaces(ctx, "u1"); !errors.Is(err, ErrSpacesNotWired) {
-		t.Fatalf("UserSpaces err=%v", err)
-	}
-}
-
 func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	origEnv := defaultEnvLookup
 	origDB := newFirestoreDB

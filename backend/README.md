@@ -36,11 +36,23 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 | `const4desk` | Extension ID, collection names, env vars, headers, and protocol/limit constants |
 | `dbo4desk` | Firestore/dalgo record types and `Validate()` methods |
 | `dal4desk` | dalgo keys (`spaces/{space}/ext/desk/...`, `ext/desk/desk_grants`, `ext/desk/desk_credentials`) and typed access |
+| `spaces4desk` | Production `facade4desk.Spaces` adapter over Sneat `userus`/`spaceus` records and Desk space module settings |
 | `facade4desk` | Ports (`Clock`, `Viewer`, `Spaces`, `AccountStatus`, `Limiter`) and transactional enrollment, approval, credential, snapshot, heartbeat, and pruning services |
 | `api4desk` | HTTP handlers, streaming schema-version gate, size bounds, gzip handling, rate limiting, and sanitized logging |
-| `deskext` | `Extension()`, host/origin-secret checks, retryable lazy Firestore init, pepper parser, Firebase viewer & account status adapters, and Spaces adapter stub |
+| `deskext` | `Extension()`, host/origin-secret checks, retryable lazy Firestore init, pepper parser, and Firebase viewer & account status adapters |
+
+## Sneat Space Role Mapping (`spaces4desk`)
+
+Sneat's `const4contactus` roles on `UserDbo.Spaces` are mapped to Desk's five-step role ladder (`owner > admin > contributor > spectator > excluded`):
+
+- `excluded`, `ex-member` → `excluded` (deny override regardless of other roles)
+- `owner`, `creator` → `owner` (eligible to share)
+- `admin` → `admin` (eligible to share)
+- `contributor` → `contributor` (eligible to share)
+- `spectator`, `member` → `spectator` (may view, cannot share)
+- `customer`, `adult`, `child`, unknown, or empty → `excluded`
 
 ## Open Integration Notes
 
-- **Spaces adapter:** `deskext.UnwiredSpaces` fails closed with `desk: spaces adapter not wired` until `sneat-go` injects a `spaceus`/`userus`-backed `facade4desk.Spaces` implementation.
+- **Personal space creation host requirement:** `spaces4desk.Adapter.EnsurePersonalSpace` delegates to `facade4spaceus.CreateSpace`, which requires the host (`sneat-go`) to have registered `contactus`'s `ContactusSpaceContributor` at startup (done by `contactus.Extension()`). If unregistered, personal space creation fails closed.
 - **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential, per-user, and per-IP quotas in process (self-evicting idle entries and capped at 100k entries). Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.
