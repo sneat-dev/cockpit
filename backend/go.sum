@@ -106,6 +106,8 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
+github.com/sneat-co/contactus/backend v0.13.0 h1:me68eWa0Ivy5MiAVCa1Jds/GMvVG/vZp/zO7PCf/t+4=
+github.com/sneat-co/contactus/backend v0.13.0/go.mod h1:U5nOS3GPEbx0u49hg1viLjCJWxS/D3MAQ1E9VlYahKM=
 github.com/sneat-co/sneat-core-modules v0.128.12 h1:xnvq576vojgRncF4h1wBKasuIiNLWQMS7dw7j4fNjKQ=
 github.com/sneat-co/sneat-core-modules v0.128.12/go.mod h1:Izm52lvIMHnABfAWHQEysVJKx8OcAgCtjIpbdlaVUDM=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c h1:T5YKYaZJbKFFllvZSsFpU0I26oN5Y8V5B3v34v/tFDw=

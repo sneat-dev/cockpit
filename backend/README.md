@@ -43,16 +43,19 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 
 ## Sneat Space Role Mapping (`spaces4desk`)
 
-Sneat's `const4contactus` roles on `UserDbo.Spaces` are mapped to Desk's five-step role ladder (`owner > admin > contributor > spectator > excluded`):
+Share eligibility is read authoritatively from `spaces/{space}`, `spaces/{space}/ext/contactus` (`UserIDs` and the user's contact brief), and `spaces/{space}/ext/contactus/contacts/{cid}` (`status == active`), and re-verified inside the approval transaction via `MemberRoleTx`. `users/{uid}.spaces` is used only to list candidate space IDs, never as an authority source.
+
+Sneat's `const4contactus` roles are mapped to Desk's five-step role ladder (`owner > admin > contributor > spectator > excluded`):
 
 - `excluded`, `ex-member` → `excluded` (deny override regardless of other roles)
-- `owner`, `creator` → `owner` (eligible to share)
+- `owner` → `owner` (eligible to share)
 - `admin` → `admin` (eligible to share)
 - `contributor` → `contributor` (eligible to share)
 - `spectator`, `member` → `spectator` (may view, cannot share)
-- `customer`, `adult`, `child`, unknown, or empty → `excluded`
+- `creator`, `customer`, `adult`, `child`, unknown, or empty → `excluded` (`creator` maps to nothing because Sneat never removes it when a founder is demoted)
 
 ## Open Integration Notes
 
 - **Personal space creation host requirement:** `spaces4desk.Adapter.EnsurePersonalSpace` delegates to `facade4spaceus.CreateSpace`, which requires the host (`sneat-go`) to have registered `contactus`'s `ContactusSpaceContributor` at startup (done by `contactus.Extension()`). If unregistered, personal space creation fails closed.
+- **Personal space creation and authority admission:** Users enrolled in Sneat's authority system (`ext/auth/authorityPrincipals/{uid}`) require a verified native authority admission on the context to create a new space. Because Desk handlers only hold a plain user ID, `EnsurePersonalSpace` fails closed with `spaces4desk: personal space requires authority admission; create it in Sneat first` when such a user has no personal space yet.
 - **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential, per-user, and per-IP quotas in process (self-evicting idle entries and capped at 100k entries). Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.

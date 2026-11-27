@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-dev/wb/api/desk"
@@ -53,6 +54,9 @@ type Spaces interface {
 	EnsurePersonalSpace(ctx context.Context, userID string) (string, error)
 	// UserSpaces returns the spaces the user is a member of with roles and Desk settings.
 	UserSpaces(ctx context.Context, userID string) ([]SpaceSummary, error)
+	// MemberRoleTx re-reads the user's authoritative membership role and space type
+	// inside an open approval transaction.
+	MemberRoleTx(ctx context.Context, tx dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error)
 }
 
 // AccountStatus reports whether a Sneat user account is still active.

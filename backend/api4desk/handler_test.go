@@ -82,6 +82,15 @@ func (s *testSpaces) UserSpaces(_ context.Context, userID string) ([]facade4desk
 	return s.spaces[userID], nil
 }
 
+func (s *testSpaces) MemberRoleTx(_ context.Context, _ dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+	for _, sp := range s.spaces[userID] {
+		if sp.SpaceID == spaceID {
+			return sp.Role, sp.SpaceType, nil
+		}
+	}
+	return const4contactus.SpaceMemberRoleExcluded, "", nil
+}
+
 type testAccounts struct {
 	mu       sync.Mutex
 	inactive map[string]bool

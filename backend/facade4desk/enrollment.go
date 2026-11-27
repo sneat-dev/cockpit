@@ -361,6 +361,15 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 		spaceModules := make(map[string]*dbo4desk.SpaceModuleDbo, len(spaceIDs))
 		existingShares := make(map[string]*dbo4desk.ShareDbo, len(spaceIDs))
 		for _, sid := range spaceIDs {
+			if _, isRequested := requestedShares[sid]; isRequested {
+				role, spaceType, err := s.spaces.MemberRoleTx(txCtx, tx, userID, sid)
+				if err != nil {
+					return err
+				}
+				if !IsEligibleSpace(SpaceSummary{SpaceID: sid, SpaceType: spaceType, Role: role}) {
+					return fmt.Errorf("%w: space %q is not eligible", ErrInvalidSpace, sid)
+				}
+			}
 			mod, modFound, err := dal4desk.GetSpaceModule(txCtx, tx, sid)
 			if err != nil {
 				return err

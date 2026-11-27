@@ -1,6 +1,7 @@
 // Package spaces4desk implements facade4desk.Spaces on top of Sneat's real
-// userus and spaceus data model (users/{uid}, spaces/{space}, and
-// spaces/{space}/ext/desk).
+// userus, spaceus, and contactus data model (users/{uid}, spaces/{space},
+// spaces/{space}/ext/contactus, spaces/{space}/ext/contactus/contacts/{cid},
+// and spaces/{space}/ext/desk).
 package spaces4desk
 
 import (
@@ -12,9 +13,13 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/auth/contract4authority"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/facade4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -24,11 +29,17 @@ import (
 	"github.com/sneat-dev/desk/backend/facade4desk"
 )
 
+// ErrPersonalSpaceRequiresAuthorityAdmission is returned when a user enrolled
+// in Sneat's authority system (ext/auth/authorityPrincipals/{uid}) has no
+// personal space yet and the request context carries no verified native
+// authority admission.
+var ErrPersonalSpaceRequiresAuthorityAdmission = errors.New("spaces4desk: personal space requires authority admission; create it in Sneat first")
+
 // CreateSpaceFunc matches facade4spaceus.CreateSpace for testability.
 type CreateSpaceFunc func(ctx facade.ContextWithUser, request dto4spaceus.CreateSpaceRequest) (facade4spaceus.CreateSpaceParams, error)
 
-// Adapter implements facade4desk.Spaces backed by Sneat's userus and spaceus
-// records in dalgo/Firestore.
+// Adapter implements facade4desk.Spaces backed by Sneat's userus, spaceus, and
+// contactus records in dalgo/Firestore.
 type Adapter struct {
 	db          dal.DB
 	createSpace CreateSpaceFunc
@@ -51,15 +62,15 @@ func NewAdapter(db dal.DB) (*Adapter, error) {
 // Desk's five-step role ladder (owner > admin > contributor > spectator > excluded):
 //
 //   - excluded, ex-member (deny override, regardless of other roles) -> excluded
-//   - owner, creator                                                 -> owner
+//   - owner                                                          -> owner
 //   - admin                                                          -> admin
 //   - contributor                                                    -> contributor
 //   - spectator, member                                              -> spectator
-//   - customer, adult, child, unknown, or empty                      -> excluded
+//   - creator, customer, adult, child, unknown, or empty             -> excluded
 //
-// This aligns with Sneat's AuthorityConferringSpaceMemberRoles (owner, admin,
-// creator, contributor) while ensuring ordinary `member` and `customer` roles
-// cannot escalate into Desk sharing authority.
+// `creator` maps to nothing because Sneat never removes it when a founder is
+// demoted; ordinary `member` and `customer` roles cannot escalate into Desk
+// sharing authority.
 func MapSpaceRoles(roles []string) const4contactus.SpaceMemberRole {
 	best := const4contactus.SpaceMemberRoleExcluded
 	rank := 0
@@ -67,7 +78,7 @@ func MapSpaceRoles(roles []string) const4contactus.SpaceMemberRole {
 		switch r {
 		case const4contactus.SpaceMemberRoleExcluded, const4contactus.SpaceMemberRoleExMember:
 			return const4contactus.SpaceMemberRoleExcluded
-		case const4contactus.SpaceMemberRoleOwner, const4contactus.SpaceMemberRoleCreator:
+		case const4contactus.SpaceMemberRoleOwner:
 			if rank < 4 {
 				best = const4contactus.SpaceMemberRoleOwner
 				rank = 4
@@ -92,15 +103,30 @@ func MapSpaceRoles(roles []string) const4contactus.SpaceMemberRole {
 	return best
 }
 
-func isEligibleDeskRole(role const4contactus.SpaceMemberRole) bool {
+func roleRank(role const4contactus.SpaceMemberRole) int {
 	switch role {
-	case const4contactus.SpaceMemberRoleOwner,
-		const4contactus.SpaceMemberRoleAdmin,
-		const4contactus.SpaceMemberRoleContributor:
-		return true
+	case const4contactus.SpaceMemberRoleOwner:
+		return 4
+	case const4contactus.SpaceMemberRoleAdmin:
+		return 3
+	case const4contactus.SpaceMemberRoleContributor:
+		return 2
+	case const4contactus.SpaceMemberRoleSpectator:
+		return 1
 	default:
-		return false
+		return 0
 	}
+}
+
+func minRole(a, b const4contactus.SpaceMemberRole) const4contactus.SpaceMemberRole {
+	if roleRank(a) <= roleRank(b) {
+		return a
+	}
+	return b
+}
+
+func isEligibleDeskRole(role const4contactus.SpaceMemberRole) bool {
+	return roleRank(role) >= 2
 }
 
 func (a *Adapter) loadActiveUser(ctx context.Context, userID string) (*dbo4userus.UserDbo, bool, error) {
@@ -123,20 +149,53 @@ func (a *Adapter) loadActiveUser(ctx context.Context, userID string) (*dbo4useru
 	return user.Data, true, nil
 }
 
-// PersonalSpaceID returns the user's personal space ID from users/{uid}, or ""
-// if the user has no personal space yet (canonicalizing legacy "private" briefs).
+// verifyExistingPersonalSpace reads spaces/{personalID} and requires that it
+// exists and is active. Fails closed otherwise so archived, deleted, or missing
+// personal spaces are never silently used or duplicated.
+func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID string) (string, error) {
+	space := dbo4spaceus.NewSpaceEntry(coretypes.SpaceID(personalID))
+	if err := a.db.Get(ctx, space.Record); err != nil {
+		if record.IsNotFound(err) {
+			return "", fmt.Errorf("spaces4desk: personal space %q does not exist", personalID)
+		}
+		return "", fmt.Errorf("spaces4desk: load personal space %q: %w", personalID, err)
+	}
+	if space.Data == nil || space.Data.Status != dbmodels.StatusActive {
+		status := ""
+		if space.Data != nil {
+			status = space.Data.Status
+		}
+		return "", fmt.Errorf("spaces4desk: personal space %q is not active (status %q)", personalID, status)
+	}
+	return personalID, nil
+}
+
+// PersonalSpaceID returns the user's active personal space ID from users/{uid}
+// and spaces/{personalID}, or "" if the user has no personal space yet.
+// If the user references an existing personal space whose space record is
+// missing, archived, or deleted, PersonalSpaceID fails closed with an error.
 func (a *Adapter) PersonalSpaceID(ctx context.Context, userID string) (string, error) {
 	user, found, err := a.loadActiveUser(ctx, userID)
 	if err != nil || !found {
 		return "", err
 	}
-	return string(user.GetPersonalSpaceID()), nil
+	personalID := string(user.GetPersonalSpaceID())
+	if personalID == "" {
+		return "", nil
+	}
+	return a.verifyExistingPersonalSpace(ctx, personalID)
 }
 
-// EnsurePersonalSpace returns the user's personal space ID, creating it via
-// facade4spaceus.CreateSpace if the user does not have one yet.
-// Fails closed if userID is empty or does not correspond to an active Sneat
-// user record, or if the host has not registered contactus's space contributor.
+// EnsurePersonalSpace returns the user's active personal space ID, creating it
+// via facade4spaceus.CreateSpace if the user does not have one yet.
+// Fails closed if:
+//   - userID is empty or does not correspond to an active Sneat user record,
+//   - the user already references a personal space whose space record is missing,
+//     archived, or deleted (never creates a second personal space),
+//   - the user has an ext/auth/authorityPrincipals/{uid} claim and ctx carries
+//     no verified authority admission, or
+//   - the host has not registered contactus's space contributor.
+//
 // Note: the personal space's Desk module record (spaces/{personal}/ext/desk) is
 // ensured atomically inside facade4desk's approval transaction.
 func (a *Adapter) EnsurePersonalSpace(ctx context.Context, userID string) (string, error) {
@@ -151,21 +210,130 @@ func (a *Adapter) EnsurePersonalSpace(ctx context.Context, userID string) (strin
 		return "", fmt.Errorf("spaces4desk: active user %q not found", userID)
 	}
 	if existing := string(user.GetPersonalSpaceID()); existing != "" {
-		return existing, nil
+		return a.verifyExistingPersonalSpace(ctx, existing)
 	}
+
+	if _, hasAdmission := contract4authority.FromContext(ctx); !hasAdmission {
+		var claim struct {
+			Version int `firestore:"version" json:"version"`
+		}
+		claimErr := a.db.Get(ctx, record.NewRecordWithData(contract4authority.PrincipalClaimKey(userID), &claim))
+		if claimErr == nil {
+			return "", ErrPersonalSpaceRequiresAuthorityAdmission
+		}
+		if !record.IsNotFound(claimErr) {
+			return "", fmt.Errorf("spaces4desk: check authority claim: %w", claimErr)
+		}
+	}
+
 	userCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, a.db), userID)
 	created, err := a.createSpace(userCtx, dto4spaceus.CreateSpaceRequest{
 		Type: coretypes.SpaceTypePersonal,
 	})
 	if err != nil {
+		if errors.Is(err, facade.ErrUnauthorized) {
+			return "", ErrPersonalSpaceRequiresAuthorityAdmission
+		}
 		return "", fmt.Errorf("spaces4desk: ensure personal space: %w", err)
 	}
 	return string(created.Space.ID), nil
 }
 
+// resolveAuthoritativeMembership reads the authoritative space, contactus space
+// module (spaces/{space}/ext/contactus), and contact record
+// (spaces/{space}/ext/contactus/contacts/{cid}) from session.
+// Authority comes strictly from ext/contactus (never users/{uid}.spaces).
+func resolveAuthoritativeMembership(
+	ctx context.Context,
+	session dal.ReadSession,
+	userID, spaceID string,
+) (const4contactus.SpaceMemberRole, coretypes.SpaceType, string, error) {
+	if userID == "" || spaceID == "" {
+		return const4contactus.SpaceMemberRoleExcluded, "", "", nil
+	}
+
+	sid := coretypes.SpaceID(spaceID)
+	space := dbo4spaceus.NewSpaceEntry(sid)
+	if err := session.Get(ctx, space.Record); err != nil {
+		if record.IsNotFound(err) {
+			return const4contactus.SpaceMemberRoleExcluded, "", "", nil
+		}
+		return "", "", "", fmt.Errorf("spaces4desk: load space %s: %w", spaceID, err)
+	}
+	if space.Data == nil || space.Data.Status != dbmodels.StatusActive {
+		return const4contactus.SpaceMemberRoleExcluded, "", "", nil
+	}
+	spaceType := coretypes.CanonicalSpaceType(space.Data.Type)
+	title := space.Data.Title
+
+	contactusSpace := dal4contactus.NewContactusSpaceEntry(sid)
+	if err := session.Get(ctx, contactusSpace.Record); err != nil {
+		if record.IsNotFound(err) {
+			return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+		}
+		return "", "", "", fmt.Errorf("spaces4desk: load contactus space %s: %w", spaceID, err)
+	}
+	if contactusSpace.Data == nil || !contactusSpace.Data.HasUserID(userID) {
+		return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+	}
+
+	var (
+		matchedID    string
+		matchedBrief *briefs4contactus.ContactBrief
+	)
+	for cid, brief := range contactusSpace.Data.Contacts {
+		if brief == nil || brief.UserID != userID {
+			continue
+		}
+		if matchedID != "" {
+			// Contradictory duplicate user bindings in ext/contactus: fail closed.
+			return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+		}
+		matchedID = cid
+		matchedBrief = brief
+	}
+	if matchedID == "" {
+		return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+	}
+
+	contact := dal4contactus.NewContactEntry(sid, matchedID)
+	if err := session.Get(ctx, contact.Record); err != nil {
+		if record.IsNotFound(err) {
+			return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+		}
+		return "", "", "", fmt.Errorf("spaces4desk: load contact %s in space %s: %w", matchedID, spaceID, err)
+	}
+	if contact.Data == nil || contact.Data.UserID != userID || contact.Data.Status != dbmodels.StatusActive {
+		return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+	}
+
+	// Both the ext/contactus brief and the contact document must grant the role;
+	// taking the lower of the two prevents a stale projection from escalating.
+	role := minRole(MapSpaceRoles(matchedBrief.Roles), MapSpaceRoles(contact.Data.Roles))
+	return role, spaceType, title, nil
+}
+
+// MemberRoleTx re-reads the user's authoritative membership role and space type
+// from spaces/{space}, spaces/{space}/ext/contactus, and the user's contact
+// document inside an open approval transaction.
+func (a *Adapter) MemberRoleTx(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	userID, spaceID string,
+) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+	if tx == nil {
+		return "", "", errors.New("spaces4desk: tx is required")
+	}
+	role, spaceType, _, err := resolveAuthoritativeMembership(ctx, tx, userID, spaceID)
+	return role, spaceType, err
+}
+
 // UserSpaces lists the user's eligible team and company spaces (where the
-// mapped Desk role is contributor or above) with their Desk settings from
-// spaces/{space}/ext/desk, falling back to desk-spaces defaults when absent.
+// authoritative role from spaces/{space}/ext/contactus is contributor or above)
+// with their Desk settings from spaces/{space}/ext/desk, falling back to
+// desk-spaces defaults when absent.
+// The user record is used only to discover candidate space IDs; authority comes
+// strictly from spaces/{space} and spaces/{space}/ext/contactus.
 func (a *Adapter) UserSpaces(ctx context.Context, userID string) ([]facade4desk.SpaceSummary, error) {
 	user, found, err := a.loadActiveUser(ctx, userID)
 	if err != nil || !found {
@@ -173,24 +341,21 @@ func (a *Adapter) UserSpaces(ctx context.Context, userID string) ([]facade4desk.
 	}
 	spaceIDs := make([]string, 0, len(user.Spaces))
 	for id := range user.Spaces {
-		spaceIDs = append(spaceIDs, id)
+		if id != "" {
+			spaceIDs = append(spaceIDs, id)
+		}
 	}
 	sort.Strings(spaceIDs)
 
 	var result []facade4desk.SpaceSummary
 	for _, spaceID := range spaceIDs {
-		brief := user.Spaces[spaceID]
-		if spaceID == "" || brief == nil {
-			continue
+		role, spaceType, title, err := resolveAuthoritativeMembership(ctx, a.db, userID, spaceID)
+		if err != nil {
+			return nil, err
 		}
-		if brief.Status != "" && brief.Status != dbmodels.StatusActive {
-			continue
-		}
-		spaceType := coretypes.CanonicalSpaceType(brief.Type)
 		if spaceType != coretypes.SpaceTypeTeam && spaceType != coretypes.SpaceTypeCompany {
 			continue
 		}
-		role := MapSpaceRoles(brief.Roles)
 		if !isEligibleDeskRole(role) {
 			continue
 		}
@@ -213,7 +378,7 @@ func (a *Adapter) UserSpaces(ctx context.Context, userID string) ([]facade4desk.
 		result = append(result, facade4desk.SpaceSummary{
 			SpaceID:                  spaceID,
 			SpaceType:                spaceType,
-			Title:                    brief.Title,
+			Title:                    title,
 			Role:                     role,
 			RequireShareConfirmation: reqConfirm,
 			RequestedLevel:           reqLevel,

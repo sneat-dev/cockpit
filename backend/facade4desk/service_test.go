@@ -47,11 +47,12 @@ func (c *fakeClock) Advance(d time.Duration) {
 }
 
 type fakeSpaces struct {
-	personal    map[string]string
-	spaces      map[string][]facade4desk.SpaceSummary
-	personalErr error
-	ensureErr   error
-	listErr     error
+	personal       map[string]string
+	spaces         map[string][]facade4desk.SpaceSummary
+	personalErr    error
+	ensureErr      error
+	listErr        error
+	memberRoleTxFn func(ctx context.Context, tx dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error)
 }
 
 func (f *fakeSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
@@ -81,6 +82,18 @@ func (f *fakeSpaces) UserSpaces(_ context.Context, userID string) ([]facade4desk
 		return nil, f.listErr
 	}
 	return f.spaces[userID], nil
+}
+
+func (f *fakeSpaces) MemberRoleTx(ctx context.Context, tx dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+	if f.memberRoleTxFn != nil {
+		return f.memberRoleTxFn(ctx, tx, userID, spaceID)
+	}
+	for _, sp := range f.spaces[userID] {
+		if sp.SpaceID == spaceID {
+			return sp.Role, sp.SpaceType, nil
+		}
+	}
+	return const4contactus.SpaceMemberRoleExcluded, "", nil
 }
 
 type fakeAccounts struct {
@@ -2159,4 +2172,72 @@ func TestTokenPickupRefusesInactiveOwnerAccountAndMintsNoCredential(t *testing.T
 	if g.State != dbo4desk.GrantStateConsumed {
 		t.Fatalf("grant should be consumed on inactive account pickup, got %q", g.State)
 	}
+}
+
+func TestDecideGrantReChecksMembershipInsideApprovalTransaction(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("demotion between pre-check and transaction refuses approval with zero writes", func(t *testing.T) {
+		t.Parallel()
+		svc, db, _, spaces := newTestService(t)
+		spaces.spaces["u1"] = []facade4desk.SpaceSummary{{
+			SpaceID:   "team_a",
+			SpaceType: coretypes.SpaceTypeTeam,
+			Title:     "Team A",
+			Role:      const4contactus.SpaceMemberRoleContributor,
+		}}
+		const mid = "d43456789abcdef0123456789abcdef0"
+		started, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, "team_a"))
+		if err != nil {
+			t.Fatalf("ConnectStart: %v", err)
+		}
+		// Pre-check sees contributor; transactional re-check sees demoted spectator.
+		spaces.memberRoleTxFn = func(_ context.Context, _ dal.ReadwriteTransaction, _, _ string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+			return const4contactus.SpaceMemberRoleSpectator, coretypes.SpaceTypeTeam, nil
+		}
+		_, err = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: started.UserCode,
+			Approve:  true,
+			Shares:   []facade4desk.DecideShare{{SpaceID: "team_a", Level: desk.ShareRepositories}},
+		})
+		if !errors.Is(err, facade4desk.ErrInvalidSpace) {
+			t.Fatalf("expected ErrInvalidSpace, got %v", err)
+		}
+		// Grant remains pending and no share or machine was written.
+		g, found, err := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), started.DeviceCode))
+		if err != nil || !found || g.State != dbo4desk.GrantStatePending {
+			t.Fatalf("expected grant to remain pending, got found=%v state=%q err=%v", found, g.State, err)
+		}
+		if _, shFound, err := dal4desk.GetShare(ctx, db, "team_a", dal4desk.OwnerScopedMachineKey("u1", mid)); err != nil || shFound {
+			t.Fatalf("expected no share written on refused approval: found=%v err=%v", shFound, err)
+		}
+		if _, mFound, err := dal4desk.GetMachine(ctx, db, "personal_u1", dal4desk.OwnerScopedMachineKey("u1", mid)); err != nil || mFound {
+			t.Fatalf("expected no machine written on refused approval: found=%v err=%v", mFound, err)
+		}
+	})
+
+	t.Run("transactional membership error aborts approval", func(t *testing.T) {
+		t.Parallel()
+		svc, _, _, spaces := newTestService(t)
+		spaces.spaces["u1"] = []facade4desk.SpaceSummary{{
+			SpaceID:   "team_a",
+			SpaceType: coretypes.SpaceTypeTeam,
+			Title:     "Team A",
+			Role:      const4contactus.SpaceMemberRoleContributor,
+		}}
+		const mid = "d53456789abcdef0123456789abcdef0"
+		started, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, "team_a"))
+		boom := errors.New("tx read failure")
+		spaces.memberRoleTxFn = func(_ context.Context, _ dal.ReadwriteTransaction, _, _ string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+			return "", "", boom
+		}
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: started.UserCode,
+			Approve:  true,
+			Shares:   []facade4desk.DecideShare{{SpaceID: "team_a", Level: desk.ShareRepositories}},
+		}); !errors.Is(err, boom) {
+			t.Fatalf("expected boom, got %v", err)
+		}
+	})
 }
