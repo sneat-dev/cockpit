@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "desk-web",
+  "compatibility_date": "2026-06-23",
+  "workers_dev": true,
+  // Assets-only: no Worker script and no run_worker_first.
+  // Static files are served directly and unknown app routes fall back to index.html.
+  "assets": {
+    "directory": "./dist/apps/desk-app/browser",
+    "not_found_handling": "single-page-application"
+  },
+  // Attached with a zone ROUTE (NOT custom_domain): the Desk API is served by a
+  // more specific route `desk.sneat.dev/v0/desk/*` on a separate proxy Worker, and
+  // a custom_domain attachment would swallow that API route.
+  "routes": [
+    {
+      "pattern": "desk.sneat.dev/*",
+      "zone_name": "sneat.dev"
+    }
+  ]
+}

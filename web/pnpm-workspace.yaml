@@ -1,0 +1,67 @@
+packages:
+  - 'apps/*'
+
+overrides:
+  '@angular/router': 22.2.4
+  '@angular/platform-server': 22.2.4
+  '@angular/platform-browser-dynamic': 22.2.4
+  '@angular/platform-browser': 22.2.4
+  '@angular/forms': 22.2.4
+  '@angular/core': 22.2.4
+  '@angular/common': 22.2.4
+  '@angular/animations': 22.2.4
+  '@angular/compiler': 22.2.4
+  '@angular-devkit/architect': 0.2202.5
+  '@angular-devkit/core': 22.2.5
+  '@angular-devkit/schematics': 22.2.5
+  '@sneat/api-firebase-auth': 0.27.53
+  '@sneat/api-public': 0.27.53
+  '@sneat/api': 0.27.53
+  '@sneat/app-auth': 0.27.53
+  '@sneat/app-ionic': 0.27.53
+  '@sneat/app-public': 0.27.53
+  '@sneat/app': 0.27.53
+  '@sneat/auth-core': 0.27.53
+  '@sneat/auth-models': 0.27.53
+  '@sneat/auth-ui': 0.27.53
+  '@sneat/components': 0.27.53
+  '@sneat/core-public': 0.27.53
+  '@sneat/core': 0.27.53
+  '@sneat/data': 0.27.53
+  '@sneat/dto': 0.27.53
+  '@sneat/logging': 0.27.53
+  '@sneat/space-models': 0.27.53
+  '@sneat/space-nav-ionic': 0.27.53
+  '@sneat/space-nav-router': 0.27.53
+  '@sneat/space-services': 0.27.53
+  '@sneat/ui': 0.27.53
+  '@eslint/eslintrc': 3.3.7
+  '@eslint/js': 10.0.1
+  eslint: 10.14.0
+allowBuilds:
+  '@firebase/util': true
+  '@parcel/watcher': true
+  '@swc/core': true
+  core-js: true
+  esbuild: true
+  less: true
+  lmdb: true
+  msgpackr-extract: true
+  nx: true
+  protobufjs: true
+  unrs-resolver: true
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - '@sneat/*'
+onlyBuiltDependencies:
+  - '@firebase/util'
+  - '@parcel/watcher'
+  - '@swc/core'
+  - core-js
+  - esbuild
+  - less
+  - lmdb
+  - msgpackr-extract
+  - nx
+  - protobufjs
+  - unrs-resolver

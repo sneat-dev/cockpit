@@ -1,0 +1,100 @@
+.desk-intro {
+  margin: 0 0 12px;
+}
+
+.desk-code-item {
+  --padding-start: 0;
+}
+
+.desk-code-input {
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+}
+
+.desk-field-error {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+
+.desk-form-submit {
+  margin-top: 16px;
+}
+
+.desk-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.desk-value {
+  color: var(--ion-text-color);
+  font-size: 0.95rem;
+  margin-top: 2px;
+}
+
+.desk-detail-row {
+  margin-top: 4px;
+}
+
+.desk-detail-description {
+  margin-top: 6px;
+  color: var(--ion-text-color);
+}
+
+.desk-space-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.desk-space-title {
+  font-weight: 600;
+}
+
+.desk-space-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.desk-eligible-space {
+  border-top: 1px solid var(--ion-color-step-100, rgba(0, 0, 0, 0.08));
+}
+
+.desk-space-level-item {
+  --padding-start: 48px;
+}
+
+.desk-cap-note {
+  padding: 0 16px 10px 48px;
+  font-size: 0.82rem;
+}
+
+.desk-expired-notice {
+  margin-bottom: 12px;
+}
+
+.desk-decision-actions,
+.desk-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.desk-result-heading {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.desk-result-shares {
+  margin: 8px 0;
+}
+
+.desk-error-message {
+  margin: 0 0 8px;
+  font-weight: 500;
+}
