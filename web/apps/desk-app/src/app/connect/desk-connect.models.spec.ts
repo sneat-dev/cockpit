@@ -1,8 +1,10 @@
 import {
   allowedShareLevels,
   clampShareLevel,
+  computeLocalGrantDeadlineMs,
   formatCountdown,
   formatRetryAfter,
+  parseHttpDateMs,
   parseRetryAfterSeconds,
   shareLevelRank,
 } from './desk-connect.models';
@@ -70,5 +72,52 @@ describe('desk-connect level-cap and formatting logic', () => {
     expect(formatRetryAfter(1)).toBe('1 second');
     expect(formatRetryAfter(45)).toBe('45 seconds');
     expect(formatRetryAfter(120)).toBe('2 minutes');
+  });
+
+  it('computes countdown deadlines from server Date header or expires_at - started_at despite browser clock skew', () => {
+    const startedAt = '2026-11-27T22:00:00Z';
+    const expiresAt = '2026-11-27T22:05:00Z';
+    // Browser clock is 2 hours ahead of the server (after expires_at in wall time).
+    const skewedBrowserNow = Date.parse('2026-11-27T23:59:00Z');
+
+    // With Date header (1 minute elapsed on server -> 4m remaining)
+    const serverDateMs = parseHttpDateMs('Fri, 27 Nov 2026 22:01:00 GMT');
+    expect(serverDateMs).toBe(Date.parse('2026-11-27T22:01:00Z'));
+
+    const deadlineFromDate = computeLocalGrantDeadlineMs(
+      startedAt,
+      expiresAt,
+      skewedBrowserNow,
+      serverDateMs,
+    );
+    expect(deadlineFromDate).toBe(skewedBrowserNow + 240_000);
+    expect(formatCountdown((deadlineFromDate ?? 0) - skewedBrowserNow)).toBe(
+      '4m 00s',
+    );
+
+    // Without Date header -> uses expires_at - started_at (5m) from receipt time
+    const deadlineFallback = computeLocalGrantDeadlineMs(
+      startedAt,
+      expiresAt,
+      skewedBrowserNow,
+      null,
+    );
+    expect(deadlineFallback).toBe(skewedBrowserNow + 300_000);
+    expect(formatCountdown((deadlineFallback ?? 0) - skewedBrowserNow)).toBe(
+      '5m 00s',
+    );
+
+    // Already expired on server according to Date header -> 0 remaining
+    const expiredServerDate = parseHttpDateMs('Fri, 27 Nov 2026 22:06:00 GMT');
+    const expiredDeadline = computeLocalGrantDeadlineMs(
+      startedAt,
+      expiresAt,
+      skewedBrowserNow,
+      expiredServerDate,
+    );
+    expect(expiredDeadline).toBe(skewedBrowserNow);
+    expect(formatCountdown((expiredDeadline ?? 0) - skewedBrowserNow)).toBe(
+      'Expired',
+    );
   });
 });

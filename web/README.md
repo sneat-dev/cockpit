@@ -18,7 +18,7 @@ The Angular dev server runs on `http://localhost:4200`.
 
 ### API proxy configuration
 
-Production requests go to the same origin at `https://desk.sneat.dev/v0/` (via `@sneat/api`'s `SneatApiBaseUrl` token override in `apps/desk-app/src/app/auth/provide-desk-auth.ts`).
+Production Desk API requests go to same-origin `/v0/` (via the dedicated `DESK_API_BASE_URL` token in `apps/desk-app/src/app/connect/desk-connect-api.service.ts`). The global `@sneat/api` `SneatApiBaseUrl` token is NOT overridden so shared Sneat services (such as `SneatUserService` and `users/init_user_record`) continue calling `https://api.sneat.cloud/v0/`.
 
 Locally on `localhost`, the app uses `/v0/` and `apps/desk-app/proxy.conf.cjs` forwards `/v0/desk/*` to `http://localhost:4300` by default. To target a different local backend port or host:
 
@@ -55,7 +55,7 @@ pnpm nx e2e desk-app-e2e
 
 It attaches to `desk.sneat.dev` using a zone **route** (`{ "pattern": "desk.sneat.dev/*", "zone_name": "sneat.dev" }`), **not** `custom_domain`. The Desk backend API is served by a more specific route (`desk.sneat.dev/v0/desk/*`) on a separate proxy Worker, and a Cloudflare Custom Domain would swallow that API route.
 
-Production deploys run automatically via `.github/workflows/web-deploy.yml` on pushes to `main` touching `web/**`, delegating to `sneat-co/cicd/.github/workflows/cf-deploy.yml@main`.
+Production deploys run automatically via `.github/workflows/web-deploy.yml` on pushes to `main` touching `web/**` or the workflow itself, delegating to `sneat-co/cicd/.github/workflows/cf-deploy.yml` pinned by commit SHA.
 
 ### One-time ops steps (human required)
 

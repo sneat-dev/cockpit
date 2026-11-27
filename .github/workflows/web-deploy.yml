@@ -3,13 +3,15 @@ name: Deploy Desk web app (Cloudflare)
 # Deploys the Desk web SPA (web/; worker `desk-web`) to Cloudflare Workers
 # static assets via the shared reusable cf-deploy workflow (sneat-co/cicd).
 #
-# Runs ONLY on push to `main` touching `web/**`. No `pull_request` trigger is
-# configured so CI minutes on this private repo stay minimal.
+# Runs ONLY on push to `main` touching `web/**` or this workflow file.
+# No `pull_request` trigger is configured so CI minutes on this private repo
+# stay minimal.
 on:
   push:
     branches: [main]
     paths:
       - web/**
+      - .github/workflows/web-deploy.yml
 
 concurrency:
   group: deploy-desk-web-${{ github.ref }}
@@ -17,7 +19,8 @@ concurrency:
 
 jobs:
   deploy:
-    uses: sneat-co/cicd/.github/workflows/cf-deploy.yml@main
+    # Pinned to sneat-co/cicd main as of 2026-11-27
+    uses: sneat-co/cicd/.github/workflows/cf-deploy.yml@d92fb5e0f50c18e648e7f2a4fb8cba3e9c0c5809
     with:
       working-directory: web
       build-command: pnpm build

@@ -1,19 +1,20 @@
 import { EnvironmentProviders, Provider } from '@angular/core';
-import { SneatApiBaseUrl } from '@sneat/api';
 import { getStandardSneatProviders } from '@sneat/app';
 import {
   deskApiBaseUrl,
   deskAppEnvironmentConfig,
 } from '../../environments/environment';
+import { DESK_API_BASE_URL } from '../connect/desk-connect-api.service';
 import { DeskAuthService } from './desk-auth.service';
 import { FirebaseDeskAuthService } from './firebase-desk-auth.service';
 
 export function provideDeskAuth(): readonly (Provider | EnvironmentProviders)[] {
   return [
     ...getStandardSneatProviders(deskAppEnvironmentConfig),
-    // Override @sneat/api's base URL after getStandardSneatProviders (last provider wins)
-    // so all Desk API requests target https://desk.sneat.dev/v0/ (or /v0/ on localhost).
-    { provide: SneatApiBaseUrl, useValue: deskApiBaseUrl() },
+    // Keep SneatApiBaseUrl at its default so shared Sneat services (e.g.
+    // SneatUserService, users/init_user_record) continue calling
+    // https://api.sneat.cloud/v0/. Desk API calls use DESK_API_BASE_URL (/v0/).
+    { provide: DESK_API_BASE_URL, useValue: deskApiBaseUrl() },
     { provide: DeskAuthService, useClass: FirebaseDeskAuthService },
   ];
 }

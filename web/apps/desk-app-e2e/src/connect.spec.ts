@@ -145,9 +145,60 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByTestId('signed-out-message')).toBeVisible();
 
-  // Verify Bearer token was attached by SneatApiService via the e2e stub bridge
+  // Verify Bearer token was attached by DeskConnectApiService via the e2e stub bridge
   expect(authHeaders.every((h) => h === 'Bearer e2e-stub-firebase-token')).toBe(
     true,
   );
+  expect(pageErrors).toEqual([]);
+});
+
+test('401 signs out to /login keeping returnUrl and shows error state instead of looping after fresh sign-in', async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+
+  let grantRequests = 0;
+  await page.route('**/v0/desk/connect/grant**', async (route) => {
+    grantRequests++;
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'unauthorized' }),
+    });
+  });
+
+  // 1. Visiting /connect?code=BCDF-GHJK while authenticated hits 401 ->
+  //    signs out BEFORE navigating to /login and preserves returnUrl.
+  await page.goto('/connect?code=BCDF-GHJK');
+  await expect(page).toHaveURL(/\/login\?returnUrl=%2Fconnect%3Fcode%3DBCDF-GHJK$/);
+  await expect(page.getByTestId('signed-out-message')).toBeVisible();
+
+  const requestsBeforeReauth = grantRequests;
+
+  // 2. Simulate completing a fresh sign-in on /login.
+  await page.evaluate(() => {
+    (window as unknown as { __deskE2eSignIn?: () => void }).__deskE2eSignIn?.();
+  });
+
+  // 3. Returns to /connect?code=BCDF-GHJK, hits 401 again, and stops at the
+  //    verification error state instead of looping back to /login.
+  await expect(page).toHaveURL(/\/connect\?code=BCDF-GHJK$/);
+  await expect(page.getByTestId('auth-error-message')).toContainText(
+    'Sneat Dev Desk could not verify your sign-in',
+  );
+  await expect(page.getByTestId('auth-error-sign-in-button')).toBeVisible();
+  expect(grantRequests).toBeGreaterThan(requestsBeforeReauth);
+
+  // Confirm no automatic redirect loop happens.
+  await expect(page).toHaveURL(/\/connect\?code=BCDF-GHJK$/);
+
+  // 4. Clicking "Sign in again" explicitly signs out and navigates to /login
+  //    with the returnUrl preserved.
+  await page.getByTestId('auth-error-sign-in-button').click();
+  await expect(page).toHaveURL(/\/login\?returnUrl=%2Fconnect%3Fcode%3DBCDF-GHJK$/);
+  await expect(
+    page.getByTestId('signed-out-message').last(),
+  ).toBeVisible();
   expect(pageErrors).toEqual([]);
 });

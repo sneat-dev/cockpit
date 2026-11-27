@@ -14,7 +14,10 @@ import { IonIcon } from '@ionic/angular/ion-icon';
 import { IonText } from '@ionic/angular/ion-text';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
-import { DeskAuthService } from '../auth/desk-auth.service';
+import {
+  DeskAuthService,
+  clearFreshSignIn,
+} from '../auth/desk-auth.service';
 
 @Component({
   selector: 'desk-header',
@@ -127,6 +130,7 @@ export class DeskHeaderComponent {
   protected async onSignOut(): Promise<void> {
     if (this.signingOut()) return;
     this.signingOut.set(true);
+    clearFreshSignIn();
     try {
       await this.auth.signOut();
       await this.router.navigate(['/login'], { replaceUrl: true });

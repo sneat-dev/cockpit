@@ -1,17 +1,22 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+  ActivatedRoute,
   ActivatedRouteSnapshot,
   Router,
   RouterStateSnapshot,
   UrlTree,
+  convertToParamMap,
   provideRouter,
 } from '@angular/router';
+import { DeskLoginPageComponent } from '../login/desk-login-page.component';
 import { deskAuthGuard } from './desk-auth.guard';
 import {
   DeskAuthService,
   DeskAuthStatus,
   DeskAuthUser,
+  clearFreshSignIn,
+  hasFreshSignIn,
   sanitizeReturnUrl,
 } from './desk-auth.service';
 
@@ -60,5 +65,64 @@ describe('desk auth return URL and guard', () => {
     expect(router.serializeUrl(result as UrlTree)).toBe(
       '/login?returnUrl=%2Fconnect%3Fcode%3DBCDF-GHJK',
     );
+  });
+
+  it('marks fresh sign-in in DeskLoginPageComponent before redirecting to returnUrl', async () => {
+    sessionStorage.clear();
+    clearFreshSignIn();
+
+    const statusSignal = signal<DeskAuthStatus>('notAuthenticated');
+    const userSignal = signal<DeskAuthUser | null>(null);
+
+    class ToggleableAuth extends DeskAuthService {
+      override readonly status = statusSignal.asReadonly();
+      override readonly user = userSignal.asReadonly();
+      override async waitForResolution(): Promise<DeskAuthStatus> {
+        return statusSignal();
+      }
+      override async signOut(): Promise<void> {
+        statusSignal.set('notAuthenticated');
+        userSignal.set(null);
+      }
+    }
+
+    await TestBed.configureTestingModule({
+      imports: [DeskLoginPageComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              queryParamMap: convertToParamMap({
+                returnUrl: '/connect?code=BCDF-GHJK',
+              }),
+            },
+          },
+        },
+        { provide: DeskAuthService, useClass: ToggleableAuth },
+      ],
+    }).compileComponents();
+
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(DeskLoginPageComponent);
+    fixture.detectChanges();
+
+    expect(hasFreshSignIn()).toBe(false);
+    expect(navSpy).not.toHaveBeenCalled();
+
+    // User finishes signing in
+    userSignal.set({ uid: 'u1', email: 'dev@sneat.dev' });
+    statusSignal.set('authenticated');
+    fixture.detectChanges();
+
+    expect(hasFreshSignIn()).toBe(true);
+    expect(navSpy).toHaveBeenCalledWith('/connect?code=BCDF-GHJK', {
+      replaceUrl: true,
+    });
+
+    sessionStorage.clear();
   });
 });

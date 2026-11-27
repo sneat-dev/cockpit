@@ -465,6 +465,72 @@
         </ion-card>
       }
 
+      @case ('rejected') {
+        <ion-card data-testid="connect-rejected-card">
+          <ion-item-divider color="danger">
+            <ion-icon
+              name="alert-circle-outline"
+              slot="start"
+              aria-hidden="true"
+              class="ion-margin-end"
+            />
+            <ion-label>Request rejected</ion-label>
+          </ion-item-divider>
+          <ion-card-content>
+            <p class="desk-error-message" role="alert" data-testid="rejected-message">
+              {{ rejectedRequestMessage }}
+            </p>
+            <div class="desk-result-actions">
+              <ion-button
+                color="primary"
+                fill="solid"
+                expand="block"
+                (click)="reloadGrant()"
+                data-testid="rejected-reload-button"
+              >
+                <ion-icon name="refresh-outline" slot="start" aria-hidden="true" />
+                Reload
+              </ion-button>
+              <ion-button fill="outline" expand="block" (click)="enterAnotherCode()">
+                Enter another code
+              </ion-button>
+            </div>
+          </ion-card-content>
+        </ion-card>
+      }
+
+      @case ('auth_error') {
+        <ion-card data-testid="connect-auth-error-card">
+          <ion-item-divider color="danger">
+            <ion-icon
+              name="alert-circle-outline"
+              slot="start"
+              aria-hidden="true"
+              class="ion-margin-end"
+            />
+            <ion-label>Sign-in verification failed</ion-label>
+          </ion-item-divider>
+          <ion-card-content>
+            <p class="desk-error-message" role="alert" data-testid="auth-error-message">
+              {{ authErrorMessage }}
+            </p>
+            <div class="desk-result-actions">
+              <ion-button
+                color="primary"
+                fill="solid"
+                expand="block"
+                [disabled]="reauthenticating()"
+                (click)="signInAgain()"
+                data-testid="auth-error-sign-in-button"
+              >
+                <ion-icon name="log-in-outline" slot="start" aria-hidden="true" />
+                Sign in again
+              </ion-button>
+            </div>
+          </ion-card-content>
+        </ion-card>
+      }
+
       @case ('network_error') {
         <ion-card data-testid="connect-network-error-card">
           <ion-item-divider color="danger">

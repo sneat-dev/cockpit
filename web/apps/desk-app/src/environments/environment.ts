@@ -1,21 +1,16 @@
-import {
-  appEnvironmentConfig,
-  isLocalhost,
-  SHARED_SNEAT_AUTH_DOMAIN,
-} from '@sneat/app';
+import { appEnvironmentConfig, SHARED_SNEAT_AUTH_DOMAIN } from '@sneat/app';
 import { IEnvironmentConfig } from '@sneat/core';
-
-export const PROD_DESK_API_BASE_URL = 'https://desk.sneat.dev/v0/';
 
 /**
  * Resolves the Desk API base URL.
  *
- * Production uses the same-origin Desk API (`https://desk.sneat.dev/v0/`).
- * Localhost uses `/v0/` so Angular's dev proxy (`proxy.conf.cjs`) can forward
- * `/v0/desk/*` to `http://localhost:4300` (or `DESK_API_PROXY_TARGET`).
+ * Uses same-origin `/v0/` in production on `desk.sneat.dev` (where Cloudflare
+ * routes `desk.sneat.dev/v0/desk/*` to the Desk API proxy Worker) and `/v0/`
+ * on localhost (where Angular's dev proxy `proxy.conf.cjs` forwards `/v0/desk/*`
+ * to `http://localhost:4300` or `DESK_API_PROXY_TARGET`).
  */
 export function deskApiBaseUrl(): string {
-  return isLocalhost() ? '/v0/' : PROD_DESK_API_BASE_URL;
+  return '/v0/';
 }
 
 // Reuses the shared Sneat Firebase project (`sneat-eur3-1`) and shared auth

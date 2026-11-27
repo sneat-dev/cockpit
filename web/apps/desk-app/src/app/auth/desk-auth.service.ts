@@ -19,6 +19,7 @@ export abstract class DeskAuthService {
 }
 
 const PENDING_RETURN_URL_KEY = 'desk:auth:returnUrl';
+const FRESH_SIGN_IN_KEY = 'desk:auth:freshSignIn';
 
 /**
  * Validates that a post-sign-in return URL is a same-origin relative path.
@@ -91,4 +92,37 @@ export function consumePendingReturnUrl(): string | undefined {
     }
   }
   return value;
+}
+
+export function markFreshSignIn(): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(FRESH_SIGN_IN_KEY, '1');
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function hasFreshSignIn(): boolean {
+  if (typeof sessionStorage === 'undefined') return false;
+  try {
+    return sessionStorage.getItem(FRESH_SIGN_IN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearFreshSignIn(): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.removeItem(FRESH_SIGN_IN_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function consumeFreshSignIn(): boolean {
+  const fresh = hasFreshSignIn();
+  clearFreshSignIn();
+  return fresh;
 }

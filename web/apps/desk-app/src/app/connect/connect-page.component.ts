@@ -27,6 +27,12 @@ import { IonSelectOption } from '@ionic/angular/ion-select-option';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonText } from '@ionic/angular/ion-text';
 import { firstValueFrom } from 'rxjs';
+import {
+  DeskAuthService,
+  clearFreshSignIn,
+  consumeFreshSignIn,
+  savePendingReturnUrl,
+} from '../auth/desk-auth.service';
 import { DeskHeaderComponent } from '../shared/desk-header.component';
 import {
   DeskConnectApiService,
@@ -40,6 +46,7 @@ import {
   ShareLevel,
   allowedShareLevels,
   clampShareLevel,
+  computeLocalGrantDeadlineMs,
   detailLevelFallbackDescription,
   formatCountdown,
   formatRetryAfter,
@@ -59,6 +66,8 @@ export type ConnectPageStatus =
   | 'denied'
   | 'unknown_code'
   | 'rate_limited'
+  | 'rejected'
+  | 'auth_error'
   | 'network_error';
 
 interface SpaceSelectionState {
@@ -72,6 +81,12 @@ type PendingRetryAction =
 
 export const UNKNOWN_OR_EXPIRED_CODE_MESSAGE =
   'This code is invalid, expired, or has already been used.';
+
+export const REJECTED_REQUEST_MESSAGE =
+  'Desk refused this request; your space membership or the code may have changed.';
+
+export const AUTH_VERIFICATION_ERROR_MESSAGE =
+  'Sneat Dev Desk could not verify your sign-in.';
 
 @Component({
   selector: 'desk-connect-page',
@@ -105,9 +120,12 @@ export class ConnectPageComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly api = inject(DeskConnectApiService);
+  private readonly auth = inject(DeskAuthService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly unknownCodeMessage = UNKNOWN_OR_EXPIRED_CODE_MESSAGE;
+  protected readonly rejectedRequestMessage = REJECTED_REQUEST_MESSAGE;
+  protected readonly authErrorMessage = AUTH_VERIFICATION_ERROR_MESSAGE;
 
   protected readonly status = signal<ConnectPageStatus>('enter_code');
   protected readonly activeCode = signal<string>('');
@@ -115,8 +133,10 @@ export class ConnectPageComponent {
   protected readonly codeTouched = signal<boolean>(false);
 
   protected readonly grant = signal<GrantApprovalView | null>(null);
+  protected readonly grantDeadlineMs = signal<number | null>(null);
   protected readonly decideResult = signal<DecideGrantResult | null>(null);
   protected readonly submitting = signal<'approve' | 'deny' | null>(null);
+  protected readonly reauthenticating = signal<boolean>(false);
   protected readonly retryAfterSeconds = signal<number | null>(null);
   protected readonly nowMs = signal<number>(Date.now());
   protected readonly spaceSelections = signal<
@@ -152,11 +172,9 @@ export class ConnectPageComponent {
   });
 
   protected readonly msRemaining = computed(() => {
-    const g = this.grant();
-    if (!g) return 0;
-    const expiresMs = Date.parse(g.expires_at);
-    if (Number.isNaN(expiresMs)) return 0;
-    return Math.max(0, expiresMs - this.nowMs());
+    const deadlineMs = this.grantDeadlineMs();
+    if (deadlineMs === null) return 0;
+    return Math.max(0, deadlineMs - this.nowMs());
   });
 
   protected readonly isGrantExpired = computed(() => {
@@ -191,8 +209,10 @@ export class ConnectPageComponent {
           // Unknown, expired, used, or malformed URL code: show the single
           // uniform message so the page cannot be used to probe codes.
           this.stopCountdown();
+          this.lookupSeq++;
           this.activeCode.set(rawCode);
           this.grant.set(null);
+          this.grantDeadlineMs.set(null);
           this.status.set('unknown_code');
           return;
         }
@@ -286,6 +306,7 @@ export class ConnectPageComponent {
       return;
     }
 
+    const seq = this.lookupSeq;
     this.submitting.set(approve ? 'approve' : 'deny');
     this.pendingRetry = { kind: 'decide', approve };
 
@@ -304,26 +325,26 @@ export class ConnectPageComponent {
 
     try {
       const result = await firstValueFrom(this.api.decideGrant(request));
+      if (seq !== this.lookupSeq) return;
+      clearFreshSignIn();
       this.stopCountdown();
       this.decideResult.set(result);
       this.pendingRetry = null;
       this.status.set(result.status === 'approved' ? 'approved' : 'denied');
     } catch (err) {
-      this.handleApiError(err);
+      if (seq !== this.lookupSeq) return;
+      this.handleApiError(err, seq);
     } finally {
-      this.submitting.set(null);
+      if (seq === this.lookupSeq) {
+        this.submitting.set(null);
+      }
     }
   }
 
   protected retryLastAction(): void {
     const action = this.pendingRetry;
     if (!action) {
-      const code = this.activeCode();
-      if (code) {
-        void this.loadGrant(code);
-      } else {
-        this.resetToCodeEntry();
-      }
+      this.reloadGrant();
       return;
     }
     if (action.kind === 'load') {
@@ -335,6 +356,21 @@ export class ConnectPageComponent {
     } else if (this.activeCode()) {
       void this.loadGrant(this.activeCode());
     }
+  }
+
+  protected reloadGrant(): void {
+    const code = this.activeCode();
+    if (code) {
+      void this.loadGrant(code);
+    } else {
+      this.resetToCodeEntry();
+    }
+  }
+
+  protected signInAgain(): void {
+    const seq = this.lookupSeq;
+    clearFreshSignIn();
+    void this.signOutAndRedirectToLogin(seq);
   }
 
   protected backToApproval(): void {
@@ -356,6 +392,7 @@ export class ConnectPageComponent {
     this.stopCountdown();
     this.activeCode.set(userCode);
     this.grant.set(null);
+    this.grantDeadlineMs.set(null);
     this.decideResult.set(null);
     this.submitting.set(null);
     this.retryAfterSeconds.set(null);
@@ -363,17 +400,25 @@ export class ConnectPageComponent {
     this.status.set('loading');
 
     try {
-      const view = await firstValueFrom(this.api.getGrant(userCode));
+      const lookup = await firstValueFrom(this.api.getGrant(userCode));
       if (seq !== this.lookupSeq) return;
-      this.nowMs.set(Date.now());
-      this.grant.set(view);
-      this.spaceSelections.set(this.buildInitialSelections(view));
+      clearFreshSignIn();
+      const deadlineMs = computeLocalGrantDeadlineMs(
+        lookup.grant.started_at,
+        lookup.grant.expires_at,
+        lookup.receivedAtMs,
+        lookup.serverDateMs,
+      );
+      this.nowMs.set(lookup.receivedAtMs);
+      this.grantDeadlineMs.set(deadlineMs);
+      this.grant.set(lookup.grant);
+      this.spaceSelections.set(this.buildInitialSelections(lookup.grant));
       this.pendingRetry = null;
       this.status.set('ready');
-      this.startCountdown();
+      this.startCountdown(lookup.receivedAtMs);
     } catch (err) {
       if (seq !== this.lookupSeq) return;
-      this.handleApiError(err);
+      this.handleApiError(err, seq);
     }
   }
 
@@ -390,30 +435,64 @@ export class ConnectPageComponent {
     return map;
   }
 
-  private handleApiError(err: unknown): void {
+  private handleApiError(err: unknown, seq: number): void {
     const classified = classifyDeskApiError(err);
     switch (classified.kind) {
       case 'unknown_code':
+        clearFreshSignIn();
         this.stopCountdown();
         this.status.set('unknown_code');
         break;
       case 'rate_limited':
+        clearFreshSignIn();
         this.retryAfterSeconds.set(classified.retryAfterSeconds);
         this.status.set('rate_limited');
         break;
-      case 'unauthorized': {
-        const code = this.activeCode();
-        const returnUrl = code ? `/connect?code=${code}` : '/connect';
-        void this.router.navigate(['/login'], {
-          queryParams: { returnUrl },
-          replaceUrl: true,
-        });
+      case 'rejected':
+        clearFreshSignIn();
+        this.stopCountdown();
+        this.status.set('rejected');
         break;
-      }
+      case 'unauthorized':
+        void this.handleUnauthorized(seq);
+        break;
       case 'network':
         this.status.set('network_error');
         break;
     }
+  }
+
+  private async handleUnauthorized(seq: number): Promise<void> {
+    this.stopCountdown();
+    if (consumeFreshSignIn()) {
+      if (seq !== this.lookupSeq) return;
+      this.status.set('auth_error');
+      return;
+    }
+    await this.signOutAndRedirectToLogin(seq);
+  }
+
+  private async signOutAndRedirectToLogin(seq: number): Promise<void> {
+    if (this.reauthenticating()) return;
+    this.reauthenticating.set(true);
+    const code = this.activeCode();
+    const returnUrl = code ? `/connect?code=${code}` : '/connect';
+    savePendingReturnUrl(returnUrl);
+    try {
+      await this.auth.signOut();
+    } catch {
+      this.reauthenticating.set(false);
+      if (seq === this.lookupSeq) {
+        this.status.set('auth_error');
+      }
+      return;
+    }
+    this.reauthenticating.set(false);
+    if (seq !== this.lookupSeq) return;
+    await this.router.navigate(['/login'], {
+      queryParams: { returnUrl },
+      replaceUrl: true,
+    });
   }
 
   private resetToCodeEntry(): void {
@@ -423,6 +502,7 @@ export class ConnectPageComponent {
     this.codeInput.set('');
     this.codeTouched.set(false);
     this.grant.set(null);
+    this.grantDeadlineMs.set(null);
     this.decideResult.set(null);
     this.submitting.set(null);
     this.retryAfterSeconds.set(null);
@@ -430,9 +510,12 @@ export class ConnectPageComponent {
     this.status.set('enter_code');
   }
 
-  private startCountdown(): void {
+  private startCountdown(initialNowMs?: number): void {
     this.stopCountdown();
-    this.nowMs.set(Date.now());
+    this.nowMs.set(initialNowMs ?? Date.now());
+    if (this.isGrantExpired()) {
+      return;
+    }
     this.countdownTimer = setInterval(() => {
       this.nowMs.set(Date.now());
       if (this.isGrantExpired()) {

@@ -135,6 +135,48 @@ export function shareLevelLabel(level: ShareLevel): string {
 }
 
 /**
+ * Parses an HTTP `Date` header into milliseconds since epoch, or `null` when
+ * absent or unparseable.
+ */
+export function parseHttpDateMs(
+  headerValue: string | null | undefined,
+): number | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+/**
+ * Computes a local-clock deadline timestamp (in ms since epoch) for a grant
+ * without comparing `expires_at` directly to the browser's wall clock:
+ * - Prefers the HTTP response `Date` header (`serverDateMs`) so elapsed time
+ *   before receipt is accounted for even under arbitrary browser clock skew.
+ * - Falls back to `(expires_at - started_at) + receivedAtMs` when the `Date`
+ *   header is absent or unparseable.
+ */
+export function computeLocalGrantDeadlineMs(
+  startedAt: string,
+  expiresAt: string,
+  receivedAtMs: number,
+  serverDateMs: number | null = null,
+): number | null {
+  const expiresMs = Date.parse(expiresAt);
+  if (Number.isNaN(expiresMs)) {
+    return null;
+  }
+  if (serverDateMs !== null && !Number.isNaN(serverDateMs)) {
+    return receivedAtMs + Math.max(0, expiresMs - serverDateMs);
+  }
+  const startedMs = Date.parse(startedAt);
+  if (Number.isNaN(startedMs)) {
+    return null;
+  }
+  return receivedAtMs + Math.max(0, expiresMs - startedMs);
+}
+
+/**
  * Formats remaining milliseconds until grant expiry as a human-readable countdown.
  */
 export function formatCountdown(msRemaining: number): string {

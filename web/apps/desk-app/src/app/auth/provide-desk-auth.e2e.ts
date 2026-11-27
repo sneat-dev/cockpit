@@ -11,6 +11,7 @@ import { provideSneatIonicShell } from '@sneat/app-ionic';
 import { provideSneatPublicBootstrap } from '@sneat/app-public';
 import { TopMenuService } from '@sneat/core';
 import { provideErrorLogger } from '@sneat/logging';
+import { DESK_API_BASE_URL } from '../connect/desk-connect-api.service';
 import {
   DeskAuthService,
   DeskAuthStatus,
@@ -24,6 +25,10 @@ const E2E_STUB_USER: DeskAuthUser = {
 };
 
 const E2E_STUB_TOKEN = 'e2e-stub-firebase-token';
+
+interface DeskE2eAuthWindow {
+  __deskE2eSignIn?: () => void;
+}
 
 /**
  * E2E-only auth provider swapped in via Angular fileReplacements ONLY for the
@@ -42,6 +47,11 @@ class E2eStubDeskAuthService extends DeskAuthService {
   constructor() {
     super();
     this.tokenBridge.setExplicitToken(E2E_STUB_TOKEN);
+    if (typeof window !== 'undefined') {
+      (window as unknown as DeskE2eAuthWindow).__deskE2eSignIn = () => {
+        this.signIn();
+      };
+    }
   }
 
   override async waitForResolution(): Promise<DeskAuthStatus> {
@@ -53,15 +63,22 @@ class E2eStubDeskAuthService extends DeskAuthService {
     this._user.set(null);
     this.tokenBridge.setExplicitToken(undefined);
   }
+
+  private signIn(): void {
+    this.tokenBridge.setExplicitToken(E2E_STUB_TOKEN);
+    this._user.set(E2E_STUB_USER);
+    this._status.set('authenticated');
+  }
 }
 
 export function provideDeskAuth(): readonly (Provider | EnvironmentProviders)[] {
   return [
     provideZonelessChangeDetection(),
-    provideSneatPublicBootstrap({ apiBaseUrl: '/v0/' }),
+    provideSneatPublicBootstrap(),
     provideSneatIonicShell(),
     provideErrorLogger(),
     TopMenuService,
+    { provide: DESK_API_BASE_URL, useValue: '/v0/' },
     { provide: DeskAuthService, useClass: E2eStubDeskAuthService },
   ];
 }

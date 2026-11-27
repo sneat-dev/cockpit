@@ -18,6 +18,7 @@ import { AuthPanelComponent } from '@sneat/auth-ui';
 import {
   DeskAuthService,
   consumePendingReturnUrl,
+  markFreshSignIn,
   readPendingReturnUrl,
   sanitizeReturnUrl,
   savePendingReturnUrl,
@@ -126,6 +127,7 @@ export class DeskLoginPageComponent {
     effect(() => {
       if (this.auth.status() === 'authenticated' && !this.navigated) {
         this.navigated = true;
+        markFreshSignIn();
         const target = consumePendingReturnUrl() ?? this.returnUrl;
         void this.router.navigateByUrl(target, { replaceUrl: true });
       }
