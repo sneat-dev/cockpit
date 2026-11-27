@@ -247,10 +247,12 @@ latency.
 
 #### REQ: hosting
 
-Ingest MUST run as the `desk` extension of `sneat-co/sneat-go`. It is mounted on the
-`desk.sneat.dev` known host, with an origin secret header checked the same way the workbench
-extension checks its own. Its Go package is `sneat-go/pkg/modules/desk`, beside the workbench
-extension. It depends on `github.com/sneat-dev/wb/api/desk` and on nothing else from `wb`.
+Ingest MUST run as the `desk` extension, built in this repository's `backend/` Go module
+(`github.com/sneat-dev/desk/backend`) and mounted by `sneat-co/sneat-go`. sneat-go only wires it:
+its AGENTS.md forbids domain logic and persistence in the host. The extension mounts on the
+`desk.sneat.dev` known host and checks an origin secret header the same way the workbench
+extension checks its own. It depends on `github.com/sneat-dev/wb/api/desk` and on nothing else
+from `wb`.
 
 ## Acceptance Criteria
 
