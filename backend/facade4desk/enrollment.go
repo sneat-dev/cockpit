@@ -489,6 +489,7 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 			OS:              grant.OS,
 			Arch:            grant.Arch,
 			Detail:          grant.Detail,
+			PendingGrant:    grant.DeviceCodeDigest,
 			SharedSpaceIDs:  finalSpaceIDs,
 			CreatedAt:       now,
 			UpdatedAt:       now,
@@ -636,13 +637,30 @@ func (s *Service) ConnectToken(ctx context.Context, req desk.ConnectTokenRequest
 			}
 
 			// === READ PHASE ===
+			if s.accounts != nil {
+				active, err := s.accounts.IsAccountActive(txCtx, grant.OwnerUserID)
+				if err != nil {
+					return err
+				}
+				if !active {
+					grant.State = dbo4desk.GrantStateConsumed
+					grant.ConsumedAt = now
+					grant.DeleteAfter = now.Add(const4desk.GrantRetentionDuration)
+					if err := dal4desk.SetGrant(txCtx, tx, grant); err != nil {
+						return err
+					}
+					resp = desk.ConnectTokenResponse{Error: desk.GrantExpired}
+					return nil
+				}
+			}
+
 			machine, machineFound, err := dal4desk.GetMachine(txCtx, tx, grant.PersonalSpaceID, grant.MachineKeyID)
 			if err != nil {
 				return err
 			}
 			var prevCred *dbo4desk.CredentialDbo
 			var prevCredFound bool
-			if machineFound && machine.CredentialDigest != "" {
+			if machineFound && machine.PendingGrant == grant.DeviceCodeDigest && machine.CredentialDigest != "" {
 				prevCred, prevCredFound, err = dal4desk.GetCredential(txCtx, tx, machine.CredentialDigest)
 				if err != nil {
 					return err
@@ -655,7 +673,9 @@ func (s *Service) ConnectToken(ctx context.Context, req desk.ConnectTokenRequest
 			grant.ConsumedAt = now
 			grant.DeleteAfter = now.Add(const4desk.GrantRetentionDuration)
 
-			if !machineFound {
+			// If the machine is gone or a newer approval superseded this grant,
+			// consume the grant and answer expired_token without minting or revoking.
+			if !machineFound || machine.PendingGrant != grant.DeviceCodeDigest {
 				if err := dal4desk.SetGrant(txCtx, tx, grant); err != nil {
 					return err
 				}
@@ -686,6 +706,7 @@ func (s *Service) ConnectToken(ctx context.Context, req desk.ConnectTokenRequest
 				return err
 			}
 			machine.CredentialDigest = finalDigest
+			machine.PendingGrant = ""
 			machine.UpdatedAt = now
 			if err := dal4desk.SetMachine(txCtx, tx, grant.PersonalSpaceID, grant.MachineKeyID, machine); err != nil {
 				return err

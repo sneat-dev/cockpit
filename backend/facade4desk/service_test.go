@@ -920,7 +920,7 @@ func TestGrantAndCredentialEdgeCases(t *testing.T) {
 		t.Fatalf("empty personal space err=%v", err)
 	}
 
-	// Approve grant, let it expire past pickup deadline + 24h without pickup -> lazy delete + expired_token + placeholder cred revoked.
+	// Approve grant, let it expire past pickup deadline + 24h without pickup -> lazy delete + expired_token.
 	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: started.UserCode, Approve: true}); err != nil {
 		t.Fatalf("DecideGrant approve: %v", err)
 	}
@@ -1014,13 +1014,26 @@ func TestAccountStatusErrorAndRandFailure(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	acctErr := errors.New("accounts unavailable")
-	svc, _, _, _ := newTestService(t, func(c *facade4desk.Config) {
-		c.Accounts = &fakeAccounts{err: acctErr}
+	acct := &fakeAccounts{inactive: map[string]bool{}}
+	svc, _, clock, _ := newTestService(t, func(c *facade4desk.Config) {
+		c.Accounts = acct
 	})
 	const mid = "e123456789abcdef0123456789abcdef"
 	s, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
 	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s.UserCode, Approve: true})
-	tok, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode})
+	// Transient account error at pickup aborts cleanly without consuming the grant.
+	acct.err = acctErr
+	if _, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode}); !errors.Is(err, acctErr) {
+		t.Fatalf("expected acctErr at pickup, got %v", err)
+	}
+	acct.err = nil
+	tok, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode})
+	if err != nil || tok.Error != "" {
+		t.Fatalf("pickup after transient account error should succeed: resp=%+v err=%v", tok, err)
+	}
+	// Advance past the 10-minute account-status cache TTL before injecting acctErr.
+	clock.Advance(11 * time.Minute)
+	acct.err = acctErr
 	if _, err := svc.AuthenticateMachine(ctx, tok.Credential, desk.ScopeMachineReadSelf); !errors.Is(err, acctErr) {
 		t.Fatalf("expected acctErr, got %v", err)
 	}
@@ -1998,5 +2011,152 @@ func TestCleanupAndPruneBatchAtMost400WritesPerTransaction(t *testing.T) {
 		if n > const4desk.MaxCleanupBatchSize {
 			t.Fatalf("prune batch exceeded 400: %d", n)
 		}
+	}
+}
+
+// Review round 3, item 1: Only the latest approval of a machine can be picked up;
+// picking up a superseded grant consumes it and returns expired_token without
+// minting a credential or revoking a newer credential.
+func TestSupersededGrantPickupReturnsExpiredWithoutRevokingNewerCredential(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("approve A, approve B, pick up B then A leaves B valid", func(t *testing.T) {
+		t.Parallel()
+		svc, db, _, _ := newTestService(t)
+		const mid = "a33456789abcdef0123456789abcdef0"
+		mk := dal4desk.OwnerScopedMachineKey("u1", mid)
+
+		sA, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sA.UserCode, Approve: true}); err != nil {
+			t.Fatalf("approve A: %v", err)
+		}
+		sB, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sB.UserCode, Approve: true}); err != nil {
+			t.Fatalf("approve B: %v", err)
+		}
+
+		tokB, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sB.DeviceCode})
+		if err != nil || tokB.Error != "" || tokB.Credential == "" {
+			t.Fatalf("pickup B: resp=%+v err=%v", tokB, err)
+		}
+		// Successful pickup cleared pending_grant.
+		m, _, _ := dal4desk.GetMachine(ctx, db, "personal_u1", mk)
+		if m.PendingGrant != "" {
+			t.Fatalf("pending_grant should be cleared after pickup, got %q", m.PendingGrant)
+		}
+
+		// Stale grant A gets expired_token, consumes A, mints nothing, and leaves B working.
+		respA, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sA.DeviceCode})
+		if err != nil || respA.Error != desk.GrantExpired || respA.Credential != "" {
+			t.Fatalf("stale pickup A expected expired_token, got %+v err=%v", respA, err)
+		}
+		gA, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), sA.DeviceCode))
+		if gA.State != dbo4desk.GrantStateConsumed {
+			t.Fatalf("stale grant A should be consumed, got %q", gA.State)
+		}
+		if creds, _ := dal4desk.ListCredentialsByOwner(ctx, db, "u1"); len(creds) != 1 {
+			t.Fatalf("stale pickup must not mint any credential, got %d", len(creds))
+		}
+		if _, err := svc.AuthenticateMachine(ctx, tokB.Credential, desk.ScopeMachineReadSelf); err != nil {
+			t.Fatalf("B's credential must still work after stale pickup A: %v", err)
+		}
+	})
+
+	t.Run("approve A, approve B, pick up A then B works", func(t *testing.T) {
+		t.Parallel()
+		svc, db, _, _ := newTestService(t)
+		const mid = "b33456789abcdef0123456789abcdef0"
+
+		sA, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sA.UserCode, Approve: true})
+		sB, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sB.UserCode, Approve: true})
+
+		respA, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sA.DeviceCode})
+		if err != nil || respA.Error != desk.GrantExpired || respA.Credential != "" {
+			t.Fatalf("stale pickup A expected expired_token, got %+v err=%v", respA, err)
+		}
+		if creds, _ := dal4desk.ListCredentialsByOwner(ctx, db, "u1"); len(creds) != 0 {
+			t.Fatalf("stale pickup A must mint nothing, got %d creds", len(creds))
+		}
+
+		// B can still be picked up and works.
+		tokB, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sB.DeviceCode})
+		if err != nil || tokB.Error != "" || tokB.Credential == "" {
+			t.Fatalf("pickup B after rejected A failed: resp=%+v err=%v", tokB, err)
+		}
+		if _, err := svc.AuthenticateMachine(ctx, tokB.Credential, desk.ScopeMachineReadSelf); err != nil {
+			t.Fatalf("B's credential should work: %v", err)
+		}
+	})
+
+	t.Run("approve A, disconnect, approve B, pick up A returns expired_token", func(t *testing.T) {
+		t.Parallel()
+		svc, db, _, _ := newTestService(t)
+		const mid = "c33456789abcdef0123456789abcdef0"
+
+		// Initial connect so we have a credential to disconnect with.
+		s0, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s0.UserCode, Approve: true})
+		tok0, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s0.DeviceCode})
+		auth0, _ := svc.AuthenticateMachine(ctx, tok0.Credential, desk.ScopeMachineReadSelf)
+
+		// Approve A (reconnect), then disconnect machine, then approve B, then try picking up A.
+		sA, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sA.UserCode, Approve: true})
+		if err := svc.DisconnectMachine(ctx, auth0); err != nil {
+			t.Fatalf("DisconnectMachine: %v", err)
+		}
+		sB, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sB.UserCode, Approve: true})
+
+		respA, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sA.DeviceCode})
+		if err != nil || respA.Error != desk.GrantExpired || respA.Credential != "" {
+			t.Fatalf("stale pickup A after disconnect+approve B expected expired_token, got %+v err=%v", respA, err)
+		}
+		// B can still be picked up and works.
+		tokB, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sB.DeviceCode})
+		if err != nil || tokB.Error != "" || tokB.Credential == "" {
+			t.Fatalf("pickup B failed: resp=%+v err=%v", tokB, err)
+		}
+		if _, err := svc.AuthenticateMachine(ctx, tokB.Credential, desk.ScopeMachineReadSelf); err != nil {
+			t.Fatalf("B's credential should work: %v", err)
+		}
+		gA, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), sA.DeviceCode))
+		if gA.State != dbo4desk.GrantStateConsumed {
+			t.Fatalf("grant A should be consumed, got %q", gA.State)
+		}
+	})
+}
+
+// Review round 3, item 2: Token pickup checks the owner's account status; if inactive,
+// it consumes the grant and answers expired_token without minting a credential.
+func TestTokenPickupRefusesInactiveOwnerAccountAndMintsNoCredential(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	acct := &fakeAccounts{inactive: map[string]bool{}}
+	svc, db, _, _ := newTestService(t, func(c *facade4desk.Config) {
+		c.Accounts = acct
+	})
+	const mid = "d33456789abcdef0123456789abcdef0"
+
+	started, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: started.UserCode, Approve: true}); err != nil {
+		t.Fatalf("DecideGrant: %v", err)
+	}
+
+	// Owner's account is disabled/deleted before pickup.
+	acct.inactive["u1"] = true
+	resp, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: started.DeviceCode})
+	if err != nil || resp.Error != desk.GrantExpired || resp.Credential != "" {
+		t.Fatalf("inactive owner pickup expected expired_token, got %+v err=%v", resp, err)
+	}
+	if creds, err := dal4desk.ListCredentialsByOwner(ctx, db, "u1"); err != nil || len(creds) != 0 {
+		t.Fatalf("inactive owner pickup must mint NO credential, got %d err=%v", len(creds), err)
+	}
+	g, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), started.DeviceCode))
+	if g.State != dbo4desk.GrantStateConsumed {
+		t.Fatalf("grant should be consumed on inactive account pickup, got %q", g.State)
 	}
 }

@@ -18,6 +18,7 @@ type MachineDbo struct {
 	Detail           desk.Level `json:"detail" firestore:"detail"`
 	TaskKeyID        string     `json:"task_key_id,omitempty" firestore:"task_key_id,omitempty"`
 	CredentialDigest string     `json:"credential_digest,omitempty" firestore:"credential_digest,omitempty"`
+	PendingGrant     string     `json:"pending_grant,omitempty" firestore:"pending_grant,omitempty"`
 	SharedSpaceIDs   []string   `json:"shared_space_ids,omitempty" firestore:"shared_space_ids,omitempty"`
 	LastHeartbeatAt  time.Time  `json:"last_heartbeat_at,omitempty" firestore:"last_heartbeat_at,omitempty"`
 	LastSnapshotHash string     `json:"last_snapshot_hash,omitempty" firestore:"last_snapshot_hash,omitempty"`
