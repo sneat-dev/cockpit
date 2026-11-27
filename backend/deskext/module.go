@@ -20,6 +20,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo2firestore"
 	"github.com/sneat-co/sneat-go-core/extension"
+	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/desk/backend/api4desk"
 	"github.com/sneat-dev/desk/backend/const4desk"
@@ -36,8 +37,10 @@ var (
 	newFirestoreClient                   = func(ctx context.Context) (*firestore.Client, error) {
 		return firestore.NewClient(ctx, firebasehost.GetFirebaseProjectID())
 	}
-	newFirestoreDB = defaultNewFirestoreDB
-	newDeskService = facade4desk.NewService
+	protectSneatDB       = facade.ProtectSneatDB
+	closeFirestoreClient = (*firestore.Client).Close
+	newFirestoreDB       = defaultNewFirestoreDB
+	newDeskService       = facade4desk.NewService
 )
 
 func defaultNewFirestoreDB(ctx context.Context) (dal.DB, io.Closer, error) {
@@ -45,7 +48,12 @@ func defaultNewFirestoreDB(ctx context.Context) (dal.DB, io.Closer, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return dalgo2firestore.NewDatabase(const4desk.FirestoreDatabaseID, client), client, nil
+	db, err := protectSneatDB(dalgo2firestore.NewDatabase(const4desk.FirestoreDatabaseID, client))
+	if err != nil {
+		_ = closeFirestoreClient(client)
+		return nil, nil, err
+	}
+	return db, client, nil
 }
 
 // MinSchemaVersionFromEnv reads DESK_MIN_SCHEMA_VERSION, defaulting to desk.SchemaVersion.

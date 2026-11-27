@@ -475,7 +475,13 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 		t.Fatalf("missing pepper status=%d want 503", recLocal.Code)
 	}
 
-	// 6. defaultNewFirestoreDB seam & FirebaseViewerResolver nil verify fallback.
+	// 6. defaultNewFirestoreDB seam (client err, protectSneatDB err closes client, success) & FirebaseViewerResolver fallback.
+	origProtect := protectSneatDB
+	origClose := closeFirestoreClient
+	t.Cleanup(func() {
+		protectSneatDB = origProtect
+		closeFirestoreClient = origClose
+	})
 	newFirestoreClient = func(context.Context) (*firestore.Client, error) {
 		return nil, errors.New("client failed")
 	}
@@ -485,6 +491,18 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	newFirestoreClient = func(context.Context) (*firestore.Client, error) {
 		return &firestore.Client{}, nil
 	}
+	closedOnProtectErr := 0
+	closeFirestoreClient = func(*firestore.Client) error {
+		closedOnProtectErr++
+		return nil
+	}
+	protectSneatDB = func(dal.DB) (dal.DB, error) {
+		return nil, errors.New("policy rejected")
+	}
+	if _, _, err := defaultNewFirestoreDB(context.Background()); err == nil || closedOnProtectErr != 1 {
+		t.Fatalf("expected protectSneatDB error and client closed once: err=%v closed=%d", err, closedOnProtectErr)
+	}
+	protectSneatDB = origProtect
 	if db, closer, err := defaultNewFirestoreDB(context.Background()); err != nil || db == nil || closer == nil {
 		t.Fatalf("defaultNewFirestoreDB: db=%v closer=%v err=%v", db, closer, err)
 	}

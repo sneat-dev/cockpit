@@ -26,7 +26,7 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 
 | Collection group | TTL field | Purpose |
 |---|---|---|
-| `desk_grants` | `delete_after` | Deletes expired, denied, or consumed device-authorization grants 24 hours after expiry/consumption. |
+| `desk_grants` | `delete_after` | Deletes expired, denied, or consumed device-authorization grants (`ext/desk/desk_grants/{digest}`) 24 hours after expiry/consumption. |
 | `desk_snapshot_history` | `expire_at` | Deletes historical machine snapshots (`spaces/{personal}/ext/desk/machines/{machine}/desk_snapshot_history/{id}`) after the longest active `snapshot_history_days` window (default 30, max 90 days). |
 
 ## Package Layout
@@ -35,7 +35,7 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 |---|---|
 | `const4desk` | Extension ID, collection names, env vars, headers, and protocol/limit constants |
 | `dbo4desk` | Firestore/dalgo record types and `Validate()` methods |
-| `dal4desk` | dalgo keys (`spaces/{space}/ext/desk/...`, `desk_grants`, `desk_credentials`) and typed access |
+| `dal4desk` | dalgo keys (`spaces/{space}/ext/desk/...`, `ext/desk/desk_grants`, `ext/desk/desk_credentials`) and typed access |
 | `facade4desk` | Ports (`Clock`, `Viewer`, `Spaces`, `AccountStatus`, `Limiter`) and transactional enrollment, approval, credential, snapshot, heartbeat, and pruning services |
 | `api4desk` | HTTP handlers, streaming schema-version gate, size bounds, gzip handling, rate limiting, and sanitized logging |
 | `deskext` | `Extension()`, host/origin-secret checks, retryable lazy Firestore init, pepper parser, Firebase viewer & account status adapters, and Spaces adapter stub |

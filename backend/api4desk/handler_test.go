@@ -24,6 +24,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/firestorepolicy"
 	"github.com/sneat-dev/desk/backend/api4desk"
 	"github.com/sneat-dev/desk/backend/const4desk"
 	"github.com/sneat-dev/desk/backend/dal4desk"
@@ -1484,5 +1485,70 @@ func TestSchemaGateMatchesEncodingJSONRules(t *testing.T) {
 	afterLarge := []byte(`{"envelope":{"pad":"` + largePad + `","arr":[1,2,{"k":"v"}]},"detail":"full","schema_version":99}`)
 	if r, _ := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzipBytes(t, afterLarge)), gzipAuth); r.StatusCode != http.StatusUpgradeRequired {
 		t.Fatalf("schema_version after large envelope status=%d want 426", r.StatusCode)
+	}
+}
+
+// Round 4, item 3: Full approve -> pickup -> snapshot -> heartbeat -> disconnect
+// journey running on firestorepolicy.ProtectRootCollections proves every Desk
+// record lives under an approved Sneat Firestore placement path (ext/desk/... or
+// spaces/{space}/ext/desk/...).
+func TestFullJourneyAllowedByFirestoreRootPlacementPolicy(t *testing.T) {
+	t.Parallel()
+	protectedDB, err := firestorepolicy.ProtectRootCollections(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	if err != nil {
+		t.Fatalf("ProtectRootCollections: %v", err)
+	}
+	env := newTestEnv(t, func(c *facade4desk.Config) {
+		c.DB = protectedDB
+	})
+	ctx := context.Background()
+	const mid = "043456789abcdef0123456789abcdef0"
+
+	// 1. Start + GET grant + approve (writes ext/desk/desk_grants, spaces/.../ext/desk, machine, share, audit).
+	started, tok := env.connectMachine(t, mid, desk.LevelFull, []facade4desk.DecideShare{
+		{SpaceID: "team_eng", Level: desk.ShareFull},
+	})
+	if tok.Credential == "" || started.DeviceCode == "" {
+		t.Fatal("expected issued credential")
+	}
+	auth := map[string]string{"Authorization": "Bearer " + tok.Credential}
+	gzipAuth := map[string]string{"Authorization": "Bearer " + tok.Credential, "Content-Encoding": "gzip"}
+
+	// 2. Publish snapshot (writes snapshots/latest and desk_snapshot_history/{id}).
+	snapBytes, _ := json.Marshal(desk.SnapshotRequest{
+		SchemaVersion: 1,
+		Detail:        desk.LevelFull,
+		ObservedAt:    env.clock.Now(),
+		Hash:          shaHash([]byte("policy-snap")),
+		Envelope:      json.RawMessage(`{"fleet":{"repositories":[{"id":"r1"}]}}`),
+	})
+	if r, body := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzipBytes(t, snapBytes)), gzipAuth); r.StatusCode != http.StatusOK {
+		t.Fatalf("snapshot under policy status=%d body=%s", r.StatusCode, body)
+	}
+
+	// 3. Heartbeat (updates machine under spaces/.../ext/desk/machines).
+	if r, body := env.doJSON(t, http.MethodPost, desk.PathHeartbeat, desk.HeartbeatRequest{
+		SchemaVersion: 1, ObservedAt: env.clock.Now(), WBVersion: "0.211.0",
+	}, auth); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("heartbeat under policy status=%d body=%s", r.StatusCode, body)
+	}
+
+	// 4. GET /machines/self.
+	if r, body := env.doRaw(t, http.MethodGet, desk.PathMachineSelf, nil, auth); r.StatusCode != http.StatusOK {
+		t.Fatalf("self under policy status=%d body=%s", r.StatusCode, body)
+	}
+
+	// 5. Cleanup expired grants & prune history under policy.
+	env.clock.Advance(40 * 24 * time.Hour)
+	if pruned, err := env.svc.PruneSnapshotHistory(ctx, "alice", "personal_alice", mid); err != nil || pruned != 1 {
+		t.Fatalf("PruneSnapshotHistory under policy: pruned=%d err=%v", pruned, err)
+	}
+	if deleted, err := env.svc.CleanupExpiredGrants(ctx); err != nil || deleted != 1 {
+		t.Fatalf("CleanupExpiredGrants under policy: deleted=%d err=%v", deleted, err)
+	}
+
+	// 6. Disconnect (revokes ext/desk/desk_credentials, deletes machine/snapshots/shares, writes audit).
+	if r, body := env.doRaw(t, http.MethodDelete, desk.PathMachineSelf, nil, auth); r.StatusCode != http.StatusNoContent {
+		t.Fatalf("disconnect under policy status=%d body=%s", r.StatusCode, body)
 	}
 }

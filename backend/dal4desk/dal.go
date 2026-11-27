@@ -48,13 +48,13 @@ func DeleteGrant(ctx context.Context, deleter dal.Deleter, deviceCodeDigest stri
 	return deleter.Delete(ctx, NewGrantKey(deviceCodeDigest))
 }
 
-// FindGrantByUserCodeDigest queries desk_grants by user_code_digest.
+// FindGrantByUserCodeDigest queries ext/desk/desk_grants by user_code_digest.
 func FindGrantByUserCodeDigest(ctx context.Context, qe dal.QueryExecutor, userCodeDigest string) (*dbo4desk.GrantDbo, bool, error) {
 	query := dal.NewQueryBuilder(dal.From(GrantsCollectionRef())).
 		WhereField("user_code_digest", dal.Equal, userCodeDigest).
 		Limit(1).
 		SelectIntoRecord(func() record.Record {
-			return record.NewRecordWithIncompleteKey(GrantsCollectionRef().Name(), reflect.String, new(dbo4desk.GrantDbo))
+			return record.NewRecordWithData(record.NewIncompleteKey(GrantsCollectionRef().Name(), reflect.String, NewGlobalExtensionKey()), new(dbo4desk.GrantDbo))
 		})
 	reader, err := qe.ExecuteQueryToRecordsReader(ctx, query)
 	if err != nil {
@@ -129,7 +129,7 @@ func ListCredentialsByOwner(ctx context.Context, qe dal.QueryExecutor, ownerUser
 	query := dal.NewQueryBuilder(dal.From(CredentialsCollectionRef())).
 		WhereField("owner_user_id", dal.Equal, ownerUserID).
 		SelectIntoRecord(func() record.Record {
-			return record.NewRecordWithIncompleteKey(CredentialsCollectionRef().Name(), reflect.String, new(dbo4desk.CredentialDbo))
+			return record.NewRecordWithData(record.NewIncompleteKey(CredentialsCollectionRef().Name(), reflect.String, NewGlobalExtensionKey()), new(dbo4desk.CredentialDbo))
 		})
 	reader, err := qe.ExecuteQueryToRecordsReader(ctx, query)
 	if err != nil {
@@ -194,7 +194,7 @@ func ListAuditEvents(ctx context.Context, qe dal.QueryExecutor, spaceID string) 
 	ref := AuditCollectionRef(spaceID)
 	query := dal.NewQueryBuilder(dal.From(ref)).
 		SelectIntoRecord(func() record.Record {
-			return record.NewRecordWithIncompleteKey(ref.Name(), reflect.String, new(dbo4desk.AuditEventDbo))
+			return record.NewRecordWithData(record.NewIncompleteKey(ref.Name(), reflect.String, NewSpaceModuleKey(spaceID)), new(dbo4desk.AuditEventDbo))
 		})
 	reader, err := qe.ExecuteQueryToRecordsReader(ctx, query)
 	if err != nil {

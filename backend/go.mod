@@ -11,7 +11,7 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.4
 	github.com/dal-go/record v0.1.5
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261119134019-b4557946578d
-	github.com/sneat-co/sneat-go-core v0.81.7
+	github.com/sneat-co/sneat-go-core v0.84.1-0.20261127213929-bfe6838b8997
 	github.com/sneat-co/sneat-go-host v0.23.0
 	github.com/sneat-dev/wb v0.210.5-0.20261127204331-61b7a1132db1
 	google.golang.org/api v0.317.0

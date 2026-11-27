@@ -47,10 +47,10 @@ func TestKeyPathsAndOwnerScoping(t *testing.T) {
 	if got := dal4desk.NewAuditEventKey("team-1", "ev1").String(); got != "spaces/team-1/ext/desk/audit/ev1" {
 		t.Fatalf("audit key=%q", got)
 	}
-	if got := dal4desk.NewGrantKey("gd1").String(); got != "desk_grants/gd1" {
+	if got := dal4desk.NewGrantKey("gd1").String(); got != "ext/desk/desk_grants/gd1" {
 		t.Fatalf("grant key=%q", got)
 	}
-	if got := dal4desk.NewCredentialKey("cd1").String(); got != "desk_credentials/cd1" {
+	if got := dal4desk.NewCredentialKey("cd1").String(); got != "ext/desk/desk_credentials/cd1" {
 		t.Fatalf("credential key=%q", got)
 	}
 }

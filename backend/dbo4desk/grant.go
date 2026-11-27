@@ -25,7 +25,7 @@ func (s GrantState) Valid() bool {
 	return false
 }
 
-// GrantDbo is stored at desk_grants/{device_code_digest}.
+// GrantDbo is stored at ext/desk/desk_grants/{device_code_digest}.
 // Neither device_code, user_code, nor any machine credential is ever stored here.
 type GrantDbo struct {
 	DeviceCodeDigest string          `json:"device_code_digest" firestore:"device_code_digest"`

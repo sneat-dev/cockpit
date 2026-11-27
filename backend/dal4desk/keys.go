@@ -18,6 +18,11 @@ func OwnerScopedMachineKey(ownerUserID, machineID string) string {
 	return hex.EncodeToString(sum[:16]) + "_" + machineID
 }
 
+// NewGlobalExtensionKey returns ext/desk, the extension's global placement root.
+func NewGlobalExtensionKey() *record.Key {
+	return record.NewKeyWithID(const4desk.ExtCollection, string(const4desk.ExtensionID))
+}
+
 // NewSpaceModuleKey returns spaces/{spaceID}/ext/desk.
 func NewSpaceModuleKey(spaceID string) *record.Key {
 	spaceKey := record.NewKeyWithID(const4desk.SpacesCollection, spaceID)
@@ -49,24 +54,24 @@ func NewAuditEventKey(spaceID, eventID string) *record.Key {
 	return record.NewKeyWithParentAndID(NewSpaceModuleKey(spaceID), const4desk.AuditCollection, eventID)
 }
 
-// NewGrantKey returns desk_grants/{deviceCodeDigest}.
+// NewGrantKey returns ext/desk/desk_grants/{deviceCodeDigest}.
 func NewGrantKey(deviceCodeDigest string) *record.Key {
-	return record.NewKeyWithID(const4desk.GrantsCollection, deviceCodeDigest)
+	return record.NewKeyWithParentAndID(NewGlobalExtensionKey(), const4desk.GrantsCollection, deviceCodeDigest)
 }
 
-// NewCredentialKey returns desk_credentials/{credentialDigest}.
+// NewCredentialKey returns ext/desk/desk_credentials/{credentialDigest}.
 func NewCredentialKey(credentialDigest string) *record.Key {
-	return record.NewKeyWithID(const4desk.CredentialsCollection, credentialDigest)
+	return record.NewKeyWithParentAndID(NewGlobalExtensionKey(), const4desk.CredentialsCollection, credentialDigest)
 }
 
-// GrantsCollectionRef returns the root desk_grants collection reference.
+// GrantsCollectionRef returns the ext/desk/desk_grants collection reference.
 func GrantsCollectionRef() dal.CollectionRef {
-	return dal.NewRootCollectionRef(const4desk.GrantsCollection, "")
+	return dal.NewCollectionRef(const4desk.GrantsCollection, "", NewGlobalExtensionKey())
 }
 
-// CredentialsCollectionRef returns the root desk_credentials collection reference.
+// CredentialsCollectionRef returns the ext/desk/desk_credentials collection reference.
 func CredentialsCollectionRef() dal.CollectionRef {
-	return dal.NewRootCollectionRef(const4desk.CredentialsCollection, "")
+	return dal.NewCollectionRef(const4desk.CredentialsCollection, "", NewGlobalExtensionKey())
 }
 
 // SnapshotHistoryCollectionRef returns the history subcollection under a machine.

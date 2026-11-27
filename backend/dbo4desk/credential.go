@@ -17,7 +17,7 @@ const (
 	RevokedReasonAccountDisabled RevokedReason = "account_disabled"
 )
 
-// CredentialDbo is stored at desk_credentials/{credential_digest}.
+// CredentialDbo is stored at ext/desk/desk_credentials/{credential_digest}.
 // The plaintext credential is never stored.
 type CredentialDbo struct {
 	Digest          string        `json:"digest" firestore:"digest"`
