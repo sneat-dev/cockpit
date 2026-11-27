@@ -195,9 +195,10 @@ It answers `204`, and `404` once the machine is already gone.
    `desk.MaxDecodedSnapshotBytes`, with `413`;
 2. decode and validate the `desk.SnapshotRequest`;
 3. refuse a `detail` above the machine's recorded detail level, with `422`;
-4. at `repositories` detail, refuse an envelope that carries any field outside the
-   repositories-level set (task, branch, and pull request names; worktree paths; free text),
-   with `422` (desk-spaces#req:snapshot-stored-once);
+4. at `repositories` detail, refuse an envelope that carries a field the level withholds,
+   with `422`. The check is `desk.CheckLevel` in `api/desk`, the same definition the daemon's
+   reduction is tested against, so Desk carries no copy of the list
+   (desk-spaces#req:snapshot-stored-once);
 5. refuse a `task_key_id` that differs from the machine's recorded one, with `422`, unless the
    machine has none yet, in which case it is recorded;
 6. answer `200` with the existing receipt, writing nothing, when `hash` equals the latest
@@ -302,10 +303,7 @@ credential, device code, user code, or envelope field.
 
 ## Open Questions
 
-- The `repositories`-level field allow-list in REQ:snapshot-acceptance step 4 duplicates the
-  reduction in `wb`'s `internal/deskpublish`. Should `api/desk` export a checker, so both sides
-  share one definition? The current lean is yes, as `desk.CheckLevel(envelope, level)`, added in
-  `wb` before Ingest is built.
+None at this time.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

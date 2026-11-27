@@ -53,15 +53,16 @@ Reuse existing code rather than parallel implementations:
 
 Three facts shape the order:
 
-- `api/desk` reaches `wb` main only when wb PRs #1013 and #1015 merge. Until then, task 2
-  depends on a pseudo-version of the `desk-api-contract` branch, and moves to a tagged release
+- `api/desk` reaches `wb` main only when wb PRs #1013, #1015 and #1020 merge. Until then, task 2
+  depends on a pseudo-version of the `desk-check-level` branch, and moves to a tagged release
   before this plan's PR leaves Draft.
 - Machine traffic carries a Desk credential, not a Firebase token, so it cannot go through
   `apicore`'s user verification. Ingest gets its own bearer resolver (task 4), as workbench
   has.
-- The level check in desk-ingest#req:snapshot-acceptance step 4 should share one definition
-  with the daemon's reduction (desk-ingest's open question). Task 1 adds that checker to
-  `api/desk` in `wb` first, so the server never carries a copy of the allow-list.
+- The level check in desk-ingest#req:snapshot-acceptance step 4 shares one definition with the
+  daemon's reduction. Task 1 adds that checker to `api/desk` in `wb` first
+  ([wb#1020](https://github.com/sneat-dev/wb/pull/1020)), so the server never carries a copy of
+  the list.
 
 Tests run against the Firestore emulator and an `httptest` server. New code keeps the coverage
 bar `sneat-go` already enforces.
