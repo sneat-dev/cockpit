@@ -5,7 +5,9 @@ package deskext
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -35,14 +37,15 @@ var (
 		return firestore.NewClient(ctx, firebasehost.GetFirebaseProjectID())
 	}
 	newFirestoreDB = defaultNewFirestoreDB
+	newDeskService = facade4desk.NewService
 )
 
-func defaultNewFirestoreDB(ctx context.Context) (dal.DB, error) {
+func defaultNewFirestoreDB(ctx context.Context) (dal.DB, io.Closer, error) {
 	client, err := newFirestoreClient(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return dalgo2firestore.NewDatabase(const4desk.FirestoreDatabaseID, client), nil
+	return dalgo2firestore.NewDatabase(const4desk.FirestoreDatabaseID, client), client, nil
 }
 
 // MinSchemaVersionFromEnv reads DESK_MIN_SCHEMA_VERSION, defaulting to desk.SchemaVersion.
@@ -148,14 +151,24 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		return unavailable
 	}
 
+	// Validate configuration before opening a Firestore client so bad config
+	// never leaks a client across retries.
 	pepper := MachineCredentialPepperFromEnv(defaultEnvLookup)
-	minSchema := MinSchemaVersionFromEnv(defaultEnvLookup)
-	db, err := newFirestoreDB(ctx)
-	if err != nil || db == nil {
+	if len(pepper) < sha256.Size {
 		lastInitFailure = now
 		return unavailable
 	}
-	svc, err := facade4desk.NewService(facade4desk.Config{
+	minSchema := MinSchemaVersionFromEnv(defaultEnvLookup)
+
+	db, closer, err := newFirestoreDB(ctx)
+	if err != nil || db == nil {
+		if closer != nil {
+			_ = closer.Close()
+		}
+		lastInitFailure = now
+		return unavailable
+	}
+	svc, err := newDeskService(facade4desk.Config{
 		DB:               db,
 		Pepper:           pepper,
 		Clock:            defaultClock,
@@ -164,6 +177,9 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		MinSchemaVersion: minSchema,
 	})
 	if err != nil {
+		if closer != nil {
+			_ = closer.Close()
+		}
 		lastInitFailure = now
 		return unavailable
 	}

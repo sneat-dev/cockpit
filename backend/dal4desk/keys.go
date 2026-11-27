@@ -34,7 +34,7 @@ func NewLatestSnapshotKey(personalSpaceID, machineKeyID string) *record.Key {
 	return record.NewKeyWithParentAndID(NewMachineKey(personalSpaceID, machineKeyID), const4desk.SnapshotsCollection, const4desk.LatestSnapshotID)
 }
 
-// NewSnapshotHistoryKey returns spaces/{personalSpaceID}/ext/desk/machines/{machineKeyID}/history/{historyID}.
+// NewSnapshotHistoryKey returns spaces/{personalSpaceID}/ext/desk/machines/{machineKeyID}/desk_snapshot_history/{historyID}.
 func NewSnapshotHistoryKey(personalSpaceID, machineKeyID, historyID string) *record.Key {
 	return record.NewKeyWithParentAndID(NewMachineKey(personalSpaceID, machineKeyID), const4desk.SnapshotHistoryCollection, historyID)
 }

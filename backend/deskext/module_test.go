@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/desk/backend/api4desk"
 	"github.com/sneat-dev/desk/backend/const4desk"
+	"github.com/sneat-dev/desk/backend/facade4desk"
 	"github.com/sneat-dev/wb/api/desk"
 	"google.golang.org/api/option"
 )
@@ -367,6 +369,7 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	origClock := defaultClock
 	origClient := newFirestoreClient
 	origVerify := defaultFirebaseVerify
+	origSvc := newDeskService
 	t.Cleanup(func() {
 		defaultHandlerMu.Lock()
 		defaultHandler = nil
@@ -377,6 +380,7 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 		defaultClock = origClock
 		newFirestoreClient = origClient
 		defaultFirebaseVerify = origVerify
+		newDeskService = origSvc
 	})
 
 	clk := &fakeClock{now: time.Date(2026, 11, 27, 16, 0, 0, 0, time.UTC)}
@@ -396,12 +400,12 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	}
 
 	dbCalls := 0
-	newFirestoreDB = func(context.Context) (dal.DB, error) {
+	newFirestoreDB = func(context.Context) (dal.DB, io.Closer, error) {
 		dbCalls++
 		if dbCalls == 1 {
-			return nil, errors.New("transient firestore outage")
+			return nil, nil, errors.New("transient firestore outage")
 		}
-		return dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil
+		return dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil, nil
 	}
 	defaultHandlerMu.Lock()
 	defaultHandler = nil
@@ -475,14 +479,14 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	newFirestoreClient = func(context.Context) (*firestore.Client, error) {
 		return nil, errors.New("client failed")
 	}
-	if _, err := defaultNewFirestoreDB(context.Background()); err == nil {
+	if _, _, err := defaultNewFirestoreDB(context.Background()); err == nil {
 		t.Fatal("expected error from defaultNewFirestoreDB")
 	}
 	newFirestoreClient = func(context.Context) (*firestore.Client, error) {
 		return &firestore.Client{}, nil
 	}
-	if db, err := defaultNewFirestoreDB(context.Background()); err != nil || db == nil {
-		t.Fatalf("defaultNewFirestoreDB: db=%v err=%v", db, err)
+	if db, closer, err := defaultNewFirestoreDB(context.Background()); err != nil || db == nil || closer == nil {
+		t.Fatalf("defaultNewFirestoreDB: db=%v closer=%v err=%v", db, closer, err)
 	}
 
 	defaultFirebaseVerify = func(context.Context, firebasehost.TokenStrProvider, bool) (*auth.Token, error) {
@@ -492,5 +496,100 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 	fbReq.Header.Set("Authorization", "Bearer tok")
 	if info, err := (FirebaseViewerResolver{}).Viewer(fbReq); err != nil || info.UserID != "fallback-user" {
 		t.Fatalf("fallback viewer: info=%+v err=%v", info, err)
+	}
+}
+
+type trackingCloser struct {
+	closed int
+}
+
+func (c *trackingCloser) Close() error {
+	c.closed++
+	return nil
+}
+
+// Item A: Invalid config never creates a Firestore client; service construction
+// failure closes the newly opened Firestore client instead of leaking it.
+func TestFirestoreClientNotCreatedOnInvalidConfigAndClosedOnServiceError(t *testing.T) {
+	origEnv := defaultEnvLookup
+	origDB := newFirestoreDB
+	origClock := defaultClock
+	origSvc := newDeskService
+	t.Cleanup(func() {
+		defaultHandlerMu.Lock()
+		defaultHandler = nil
+		lastInitFailure = time.Time{}
+		defaultHandlerMu.Unlock()
+		defaultEnvLookup = origEnv
+		newFirestoreDB = origDB
+		defaultClock = origClock
+		newDeskService = origSvc
+	})
+
+	clk := &fakeClock{now: time.Date(2026, 11, 27, 17, 0, 0, 0, time.UTC)}
+	defaultClock = clk
+
+	// 1. Missing pepper must fail before creating any Firestore client.
+	defaultHandlerMu.Lock()
+	defaultHandler = nil
+	lastInitFailure = time.Time{}
+	defaultHandlerMu.Unlock()
+	defaultEnvLookup = func(k string) string {
+		if k == const4desk.EnvAllowLocalHosts {
+			return "true"
+		}
+		return ""
+	}
+	dbCreated := 0
+	newFirestoreDB = func(context.Context) (dal.DB, io.Closer, error) {
+		dbCreated++
+		return dalgo2memory.New(dalgo2memory.FirestoreProfile()), &trackingCloser{}, nil
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://localhost/v0/desk/connect/start", nil)
+	rec := httptest.NewRecorder()
+	serve(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("missing pepper status=%d want 503", rec.Code)
+	}
+	if dbCreated != 0 {
+		t.Fatalf("Firestore client must not be created when pepper is invalid, created=%d", dbCreated)
+	}
+
+	// 2. When DB returns a closer with nil DB or error, closer is closed.
+	clk.Advance(10 * time.Second)
+	pepper := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))
+	defaultEnvLookup = func(k string) string {
+		switch k {
+		case const4desk.EnvAllowLocalHosts:
+			return "true"
+		case const4desk.EnvMachineCredentialPepper:
+			return pepper
+		default:
+			return ""
+		}
+	}
+	closer1 := &trackingCloser{}
+	newFirestoreDB = func(context.Context) (dal.DB, io.Closer, error) {
+		return nil, closer1, errors.New("partial init")
+	}
+	rec = httptest.NewRecorder()
+	serve(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || closer1.closed != 1 {
+		t.Fatalf("expected 503 and closer closed once: code=%d closed=%d", rec.Code, closer1.closed)
+	}
+
+	// 3. When service build fails after DB client is created, closer is closed!
+	clk.Advance(10 * time.Second)
+	closer2 := &trackingCloser{}
+	newFirestoreDB = func(context.Context) (dal.DB, io.Closer, error) {
+		return dalgo2memory.New(dalgo2memory.FirestoreProfile()), closer2, nil
+	}
+	newDeskService = func(facade4desk.Config) (*facade4desk.Service, error) {
+		return nil, errors.New("service init failed")
+	}
+	rec = httptest.NewRecorder()
+	serve(rec, req)
+	if rec.Code != http.StatusServiceUnavailable || closer2.closed != 1 {
+		t.Fatalf("expected 503 and client closed on service error: code=%d closed=%d", rec.Code, closer2.closed)
 	}
 }

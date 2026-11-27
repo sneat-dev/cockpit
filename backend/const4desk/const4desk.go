@@ -40,7 +40,7 @@ const (
 	MachinesCollection        = "machines"
 	SharesCollection          = "shares"
 	SnapshotsCollection       = "snapshots"
-	SnapshotHistoryCollection = "history"
+	SnapshotHistoryCollection = "desk_snapshot_history"
 	AuditCollection           = "audit"
 	LatestSnapshotID          = "latest"
 )
@@ -65,6 +65,9 @@ const (
 	MaxStoredEnvelopeBytes = 900 << 10
 	AccountStatusCacheTTL  = 10 * time.Minute
 	InitRetryInterval      = 5 * time.Second
+	// MaxCleanupBatchSize bounds the number of deletes per Firestore transaction
+	// (safely under Firestore's 500-operation transaction limit).
+	MaxCleanupBatchSize = 400
 )
 
 // Rate limit constants (desk-ingest#req:rate-limits).

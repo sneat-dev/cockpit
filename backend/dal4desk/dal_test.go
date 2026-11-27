@@ -38,7 +38,7 @@ func TestKeyPathsAndOwnerScoping(t *testing.T) {
 	if got := dal4desk.NewLatestSnapshotKey("p1", k1).String(); got != "spaces/p1/ext/desk/machines/"+k1+"/snapshots/latest" {
 		t.Fatalf("latest snapshot key=%q", got)
 	}
-	if got := dal4desk.NewSnapshotHistoryKey("p1", k1, "h1").String(); got != "spaces/p1/ext/desk/machines/"+k1+"/history/h1" {
+	if got := dal4desk.NewSnapshotHistoryKey("p1", k1, "h1").String(); got != "spaces/p1/ext/desk/machines/"+k1+"/desk_snapshot_history/h1" {
 		t.Fatalf("history key=%q", got)
 	}
 	if got := dal4desk.NewShareKey("team-1", k1).String(); got != "spaces/team-1/ext/desk/shares/"+k1 {
@@ -171,12 +171,6 @@ func TestDALRoundTripCRUDAndQueries(t *testing.T) {
 	if keys, err := dal4desk.ListGrantsDeleteBefore(ctx, db, now.Add(25*time.Hour)); err != nil || len(keys) != 1 {
 		t.Fatalf("ListGrantsDeleteBefore: keys=%v err=%v", keys, err)
 	}
-	if grants, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, db, now.Add(25*time.Hour)); err != nil || len(grants) != 1 {
-		t.Fatalf("ListGrantsRecordsDeleteBefore: grants=%v err=%v", grants, err)
-	}
-	if grants, err := dal4desk.ListExpiredApprovedGrants(ctx, db, now.Add(25*time.Hour)); err != nil || len(grants) != 0 {
-		t.Fatalf("ListExpiredApprovedGrants: grants=%v err=%v", grants, err)
-	}
 	if m, found, err := dal4desk.GetMachine(ctx, db, "p1", mk); err != nil || !found || m.Name != "box" {
 		t.Fatalf("GetMachine: m=%+v found=%v err=%v", m, found, err)
 	}
@@ -270,12 +264,6 @@ func TestDALPropagatesErrors(t *testing.T) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 	if _, err := dal4desk.ListGrantsDeleteBefore(ctx, failingSession{nextErr: boom}, time.Now()); !errors.Is(err, boom) {
-		t.Fatalf("expected boom, got %v", err)
-	}
-	if _, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, failingSession{queryErr: boom}, time.Now()); !errors.Is(err, boom) {
-		t.Fatalf("expected boom, got %v", err)
-	}
-	if _, err := dal4desk.ListGrantsRecordsDeleteBefore(ctx, failingSession{nextErr: boom}, time.Now()); !errors.Is(err, boom) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 	if _, err := dal4desk.ListCredentialsByOwner(ctx, failingSession{queryErr: boom}, "u1"); !errors.Is(err, boom) {

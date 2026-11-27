@@ -388,12 +388,13 @@ func (s *Service) removeMachine(
 }
 
 // PruneSnapshotHistory removes history entries older than the longest snapshot_history_days
-// among the machine's personal space and every space with an active share
+// among the machine's personal space and every space with an active share, batching at most
+// const4desk.MaxCleanupBatchSize (400) deletes per transaction
 // (desk-spaces#req:snapshot-stored-once, plan task-6).
 func (s *Service) PruneSnapshotHistory(ctx context.Context, ownerUserID, personalSpaceID, machineID string) (int, error) {
 	machineKeyID := dal4desk.OwnerScopedMachineKey(ownerUserID, machineID)
-	var pruned int
-	err := s.db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	var keys []*record.Key
+	err := s.db.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		machine, found, err := dal4desk.GetMachine(txCtx, tx, personalSpaceID, machineKeyID)
 		if err != nil || !found {
 			return err
@@ -403,19 +404,11 @@ func (s *Service) PruneSnapshotHistory(ctx context.Context, ownerUserID, persona
 			return err
 		}
 		cutoff := s.clock.Now().UTC().AddDate(0, 0, -maxDays)
-		var keys []*record.Key
 		keys, err = dal4desk.ListSnapshotHistoryKeysBefore(txCtx, tx, personalSpaceID, machineKeyID, cutoff)
-		if err != nil {
-			return err
-		}
-		if len(keys) == 0 {
-			return nil
-		}
-		if err := tx.DeleteMulti(txCtx, keys); err != nil {
-			return err
-		}
-		pruned = len(keys)
-		return nil
+		return err
 	})
-	return pruned, err
+	if err != nil || len(keys) == 0 {
+		return 0, err
+	}
+	return deleteKeysInBatches(ctx, s.db, keys)
 }

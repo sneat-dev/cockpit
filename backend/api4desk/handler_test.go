@@ -1431,3 +1431,58 @@ func TestStreamingSchemaGatePeeksWithoutFullBodyParse(t *testing.T) {
 		t.Fatalf("oversized heartbeat status=%d want 413", r.StatusCode)
 	}
 }
+
+// Item C: peekSchemaVersion scans all top-level keys, matches case-insensitively,
+// keeps the last match, ignores nested keys, and finds schema_version after a large envelope.
+func TestSchemaGateMatchesEncodingJSONRules(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	const mid = "f23456789abcdef0123456789abcdef0"
+	_, tok := env.connectMachine(t, mid, desk.LevelFull, nil)
+	gzipAuth := map[string]string{"Authorization": "Bearer " + tok.Credential, "Content-Encoding": "gzip"}
+
+	// 1. Duplicate top-level key: last match wins (1 then 99 -> 426; 99 then 1 -> passes gate).
+	dupTo99 := []byte(`{"schema_version":1,"schema_version":99}`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(dupTo99), nil); r.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("duplicate key (1 then 99) status=%d want 426", r.StatusCode)
+	}
+	dupTo1 := []byte(`{"schema_version":99,"schema_version":1}`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(dupTo1), nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("duplicate key (99 then 1) should pass schema gate to 422, got %d", r.StatusCode)
+	}
+
+	// 2. Mixed-case top-level key matched case-insensitively like encoding/json.
+	mixedCase := []byte(`{"ScHeMa_VeRsIoN":99}`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(mixedCase), nil); r.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("mixed-case key status=%d want 426", r.StatusCode)
+	}
+	// Last mixed-case key with composite value overwrites earlier 99 -> falls through to 422.
+	mixedOverwriteObj := []byte(`{"schema_version":99,"SCHEMA_VERSION":{"nested":1}}`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(mixedOverwriteObj), nil); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("object overwrite status=%d want 422", r.StatusCode)
+	}
+	// Broken composite under schema_version -> 400 invalid_json.
+	brokenObj := []byte(`{"schema_version":{"unterminated":1`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(brokenObj), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("broken composite schema_version status=%d want 400", r.StatusCode)
+	}
+	// Missing closing '}' after schema_version -> 400 invalid_json.
+	unclosedObj := []byte(`{"schema_version":1`)
+	if r, _ := env.doRaw(t, http.MethodPost, desk.PathConnectStart, bytes.NewReader(unclosedObj), nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unclosed object status=%d want 400", r.StatusCode)
+	}
+
+	// 3. Nested "schema_version": 99 appearing BEFORE top-level "schema_version": 1 is ignored -> 200!
+	nestedEnv := `{"schema_version":99,"fleet":{"repositories":[{"id":"r1"}]}}`
+	nestedSnap := []byte(`{"envelope":` + nestedEnv + `,"detail":"full","observed_at":"2026-11-27T14:00:00Z","hash":"` + shaHash([]byte(nestedEnv)) + `","schema_version":1}`)
+	if r, body := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzipBytes(t, nestedSnap)), gzipAuth); r.StatusCode != http.StatusOK {
+		t.Fatalf("nested schema_version before top-level 1 status=%d body=%s want 200", r.StatusCode, body)
+	}
+
+	// 4. Top-level "schema_version": 99 appearing AFTER a large (>128 KiB) envelope -> 426!
+	largePad := strings.Repeat("x", 128<<10)
+	afterLarge := []byte(`{"envelope":{"pad":"` + largePad + `","arr":[1,2,{"k":"v"}]},"detail":"full","schema_version":99}`)
+	if r, _ := env.doRaw(t, http.MethodPut, desk.PathSnapshot, bytes.NewReader(gzipBytes(t, afterLarge)), gzipAuth); r.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("schema_version after large envelope status=%d want 426", r.StatusCode)
+	}
+}

@@ -396,9 +396,9 @@ func TestEnrollmentApprovalReconnectAndAudit(t *testing.T) {
 			t.Fatalf("team_alpha share should be lowered to repositories, got %q", sh.Level)
 		}
 	}
-	// Old credential is already revoked immediately after approval.
-	if _, err := svc.AuthenticateMachine(ctx, tok1.Credential, desk.ScopeMachineReadSelf); !errors.Is(err, facade4desk.ErrUnauthorized) {
-		t.Fatalf("old credential must be unauthorized, got %v", err)
+	// Old credential remains valid until the reconnect grant is picked up!
+	if _, err := svc.AuthenticateMachine(ctx, tok1.Credential, desk.ScopeMachineReadSelf); err != nil {
+		t.Fatalf("old credential must remain valid before token pickup, got %v", err)
 	}
 	// Audit events recorded share_lowered in team_alpha and machine_reconnected in personal_u1.
 	teamAudits, err := dal4desk.ListAuditEvents(ctx, db, "team_alpha")
@@ -426,6 +426,10 @@ func TestEnrollmentApprovalReconnectAndAudit(t *testing.T) {
 	tok2, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: started2.DeviceCode})
 	if err != nil || tok2.Error != "" {
 		t.Fatalf("ConnectToken u1 reconnect: %+v err=%v", tok2, err)
+	}
+	// After token pickup, old credential is revoked in the same transaction.
+	if _, err := svc.AuthenticateMachine(ctx, tok1.Credential, desk.ScopeMachineReadSelf); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("old credential must be unauthorized after token pickup, got %v", err)
 	}
 	auth1, err := svc.AuthenticateMachine(ctx, tok2.Credential, desk.ScopeMachineReadSelf)
 	if err != nil || auth1.OwnerUserID != "u1" {
@@ -1024,15 +1028,18 @@ func TestAccountStatusErrorAndRandFailure(t *testing.T) {
 		t.Fatalf("expected acctErr on delete, got %v", err)
 	}
 
-	// Rand failure on ConnectStart, ConnectToken, DecideGrant.
-	svcBadRand, _, _, _ := newTestService(t, func(c *facade4desk.Config) { c.Rand = errReader{} })
+	// Rand failure on ConnectStart, ConnectToken, DecideGrant (audit event ID generation).
+	svcBadRand, badRandDB, _, _ := newTestService(t, func(c *facade4desk.Config) { c.Rand = errReader{} })
 	if _, err := svcBadRand.ConnectStart(ctx, startReq(mid, desk.LevelFull, "")); err == nil {
 		t.Fatal("expected rand error on ConnectStart")
 	}
 	if _, err := svcBadRand.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: "valid_code"}); err == nil {
 		t.Fatal("expected rand error on ConnectToken")
 	}
-	if _, err := svcBadRand.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: "BCDF-GHJK", Approve: true}); err == nil {
+	// Seed a pending grant on badRandDB so DecideGrant reaches audit ID generation and fails on rand.
+	svcSeedForBadRand, _, _, _ := newTestService(t, func(c *facade4desk.Config) { c.DB = badRandDB })
+	seededGrant, _ := svcSeedForBadRand.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+	if _, err := svcBadRand.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: seededGrant.UserCode, Approve: true}); err == nil {
 		t.Fatal("expected rand error on DecideGrant")
 	}
 	// Rand fails only on UserCode (after 32 bytes for DeviceCode).
@@ -1285,23 +1292,21 @@ func TestStorageErrorPropagationAcrossTransactions(t *testing.T) {
 		}
 	})
 
-	exerciseFaults("CleanupExpiredGrants", 8, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
+	exerciseFaults("CleanupExpiredGrants", 5, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
 		svc, db, clk, _ := newTestService(t)
 		_, _ = svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
-		sApp, _ := svc.ConnectStart(ctx, startReq("a23456789abcdef0123456789abcdef0", desk.LevelFull, ""))
-		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sApp.UserCode, Approve: true})
-		clk.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
+		clk.Advance(25 * time.Hour)
 		return db, clk, func(s *facade4desk.Service) error {
 			_, err := s.CleanupExpiredGrants(ctx)
 			return err
 		}
 	})
 
-	exerciseFaults("ConnectTokenLapsedApproved", 8, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
+	exerciseFaults("ConnectTokenLapsedApproved", 5, func() (dal.DB, *fakeClock, func(*facade4desk.Service) error) {
 		svc, db, clk, _ := newTestService(t)
 		sApp, _ := svc.ConnectStart(ctx, startReq("b23456789abcdef0123456789abcdef0", desk.LevelFull, ""))
 		_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: sApp.UserCode, Approve: true})
-		clk.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
+		clk.Advance(25*time.Hour + time.Duration(desk.MaxGrantSeconds)*time.Second)
 		return db, clk, func(s *facade4desk.Service) error {
 			_, err := s.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: sApp.DeviceCode})
 			return err
@@ -1418,16 +1423,19 @@ func TestStorageErrorPropagationAcrossTransactions(t *testing.T) {
 	})
 }
 
-// Fix #2: Approval just before ExpiresAt stays consumable until DecidedAt + MaxGrantSeconds,
-// and an unconsumed approved grant revokes its placeholder credential on poll and in CleanupExpiredGrants.
-func TestApprovedGrantSurvivesInitialExpiryAndRevokesLapsedPlaceholder(t *testing.T) {
+// Item B: Approval writes no credential and does not revoke the old credential on reconnect;
+// the first /connect/token pickup mints and rotates in one transaction, and an unpicked-up
+// approved grant leaves no orphan credential and keeps the old credential valid.
+func TestApprovalWritesNoCredentialAndRotationHappensAtPickup(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	svc, db, clock, _ := newTestService(t)
 	const mid = "123456789abcdef0123456789abcdef0"
+	mk := dal4desk.OwnerScopedMachineKey("u1", mid)
 
-	// 1. Approve 5 seconds before initial ExpiresAt; poll 15s later (past ExpiresAt, within DecidedAt+MaxGrantSeconds) -> succeeds once.
-	s1, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, ""))
+	// 1. First approval writes machine & grant, writes ZERO credentials, and stays consumable
+	// past initial ExpiresAt until DecidedAt + MaxGrantSeconds.
+	s1, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
 	if err != nil {
 		t.Fatalf("ConnectStart 1: %v", err)
 	}
@@ -1435,62 +1443,57 @@ func TestApprovedGrantSurvivesInitialExpiryAndRevokesLapsedPlaceholder(t *testin
 	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s1.UserCode, Approve: true}); err != nil {
 		t.Fatalf("DecideGrant 1: %v", err)
 	}
-	clock.Advance(15 * time.Second) // now is 10s past original ExpiresAt, but only 15s past DecidedAt!
+	if creds, err := dal4desk.ListCredentialsByOwner(ctx, db, "u1"); err != nil || len(creds) != 0 {
+		t.Fatalf("approval must write NO credential record: got %d err=%v", len(creds), err)
+	}
+	mBefore, found, err := dal4desk.GetMachine(ctx, db, "personal_u1", mk)
+	if err != nil || !found || mBefore.CredentialDigest != "" {
+		t.Fatalf("machine before first pickup should have empty CredentialDigest: m=%+v found=%v err=%v", mBefore, found, err)
+	}
+
+	// Pickup 15s later (10s past original ExpiresAt, within DecidedAt + MaxGrantSeconds).
+	clock.Advance(15 * time.Second)
 	tok1, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s1.DeviceCode})
 	if err != nil || tok1.Error != "" || tok1.Credential == "" {
-		t.Fatalf("approved grant should stay consumable past ExpiresAt until DecidedAt+MaxGrantSeconds: resp=%+v err=%v", tok1, err)
+		t.Fatalf("approved grant should stay consumable until DecidedAt+MaxGrantSeconds: resp=%+v err=%v", tok1, err)
 	}
-	// One-time consumption still enforced.
 	if tokAgain, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s1.DeviceCode}); err != nil || tokAgain.Error != desk.GrantExpired {
 		t.Fatalf("second poll must return expired_token: resp=%+v err=%v", tokAgain, err)
 	}
 
-	// 2. Approved grant whose DecidedAt + MaxGrantSeconds lapses unconsumed revokes placeholder credential on next poll.
-	s2, _ := svc.ConnectStart(ctx, startReq("223456789abcdef0123456789abcdef0", desk.LevelRepositories, ""))
+	// 2. Reconnect approved but NEVER picked up: old credential stays valid and no orphan credential exists!
+	s2, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, ""))
 	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s2.UserCode, Approve: true}); err != nil {
-		t.Fatalf("DecideGrant 2: %v", err)
+		t.Fatalf("DecideGrant reconnect (unconsumed): %v", err)
 	}
-	g2, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), s2.DeviceCode))
-	placeholderDigest2 := g2.PendingCredentialDigest
+	if creds, err := dal4desk.ListCredentialsByOwner(ctx, db, "u1"); err != nil || len(creds) != 1 {
+		t.Fatalf("reconnect approval must not create a second credential before pickup: got %d err=%v", len(creds), err)
+	}
+	if _, err := svc.AuthenticateMachine(ctx, tok1.Credential, desk.ScopeMachineReadSelf); err != nil {
+		t.Fatalf("old credential must keep working before pickup: %v", err)
+	}
 	clock.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
-	resp2, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s2.DeviceCode})
-	if err != nil || resp2.Error != desk.GrantExpired {
-		t.Fatalf("lapsed approved poll: resp=%+v err=%v", resp2, err)
+	if resp2, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s2.DeviceCode}); err != nil || resp2.Error != desk.GrantExpired {
+		t.Fatalf("lapsed reconnect poll expected expired_token, got %+v err=%v", resp2, err)
 	}
-	c2, found2, err := dal4desk.GetCredential(ctx, db, placeholderDigest2)
-	if err != nil || !found2 || !c2.Revoked || c2.RevokedReason != dbo4desk.RevokedReasonExpired {
-		t.Fatalf("placeholder credential must be revoked on lapsed poll: cred=%+v found=%v err=%v", c2, found2, err)
+	if _, err := svc.AuthenticateMachine(ctx, tok1.Credential, desk.ScopeMachineReadSelf); err != nil {
+		t.Fatalf("old credential must STILL work after unconsumed reconnect lapses: %v", err)
 	}
 
-	// 3. Approved grant that lapses without ever being polled has its placeholder credential revoked by CleanupExpiredGrants.
-	s3, _ := svc.ConnectStart(ctx, startReq("323456789abcdef0123456789abcdef0", desk.LevelRepositories, ""))
+	// 3. Reconnect approved AND picked up: atomically mints new credential and revokes old one!
+	s3, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, ""))
 	if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s3.UserCode, Approve: true}); err != nil {
-		t.Fatalf("DecideGrant 3: %v", err)
+		t.Fatalf("DecideGrant reconnect 3: %v", err)
 	}
-	g3, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), s3.DeviceCode))
-	placeholderDigest3 := g3.PendingCredentialDigest
-	clock.Advance(time.Duration(desk.MaxGrantSeconds)*time.Second + time.Second)
-	if _, err := svc.CleanupExpiredGrants(ctx); err != nil {
-		t.Fatalf("CleanupExpiredGrants: %v", err)
+	tok3, err := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s3.DeviceCode})
+	if err != nil || tok3.Error != "" || tok3.Credential == "" {
+		t.Fatalf("ConnectToken reconnect 3: resp=%+v err=%v", tok3, err)
 	}
-	c3, found3, err := dal4desk.GetCredential(ctx, db, placeholderDigest3)
-	if err != nil || !found3 || !c3.Revoked || c3.RevokedReason != dbo4desk.RevokedReasonExpired {
-		t.Fatalf("CleanupExpiredGrants must revoke lapsed placeholder credential: cred=%+v found=%v err=%v", c3, found3, err)
+	if _, err := svc.AuthenticateMachine(ctx, tok1.Credential, desk.ScopeMachineReadSelf); !errors.Is(err, facade4desk.ErrUnauthorized) {
+		t.Fatalf("old credential must be revoked after pickup, got %v", err)
 	}
-
-	// 4. Approved grant left past DeleteAfter (24h after pickup deadline) is both revoked and deleted in CleanupExpiredGrants.
-	s4, _ := svc.ConnectStart(ctx, startReq("423456789abcdef0123456789abcdef0", desk.LevelRepositories, ""))
-	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s4.UserCode, Approve: true})
-	g4, _, _ := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), s4.DeviceCode))
-	placeholderDigest4 := g4.PendingCredentialDigest
-	clock.Advance(25*time.Hour + time.Duration(desk.MaxGrantSeconds)*time.Second)
-	deleted, err := svc.CleanupExpiredGrants(ctx)
-	if err != nil || deleted < 1 {
-		t.Fatalf("CleanupExpiredGrants after 24h: deleted=%d err=%v", deleted, err)
-	}
-	c4, found4, _ := dal4desk.GetCredential(ctx, db, placeholderDigest4)
-	if !found4 || !c4.Revoked || c4.RevokedReason != dbo4desk.RevokedReasonExpired {
-		t.Fatalf("placeholder credential must be revoked on delete cleanup: cred=%+v found=%v", c4, found4)
+	if _, err := svc.AuthenticateMachine(ctx, tok3.Credential, desk.ScopeMachineReadSelf); err != nil {
+		t.Fatalf("new credential must be valid after pickup: %v", err)
 	}
 }
 
@@ -1732,5 +1735,268 @@ func TestDisconnectRefusedWhenReconnectCommitsAfterAuth(t *testing.T) {
 	// Nil auth check on PublishValidatedSnapshot.
 	if _, err := svc.PublishValidatedSnapshot(ctx, nil, desk.SnapshotRequest{}); !errors.Is(err, facade4desk.ErrUnauthorized) {
 		t.Fatalf("nil auth PublishValidatedSnapshot expected ErrUnauthorized, got %v", err)
+	}
+}
+
+// Item D: O(1) LRU limiter evicts the least-recently-used key when at cap,
+// preserving recently-used keys and their consumed quota.
+func TestTokenBucketLimiterLRUEvictionPreservesRecentlyUsedKeys(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := newFakeClock(time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	lim := facade4desk.NewTokenBucketLimiterWithCap(clock, 3)
+
+	// Exhaust k1's 4/min heartbeat quota, then insert k2 and k3.
+	for range 4 {
+		if ok, _, _ := lim.Allow(ctx, facade4desk.LimitHeartbeat, "k1"); !ok {
+			t.Fatal("k1 initial allow should succeed")
+		}
+	}
+	_, _, _ = lim.Allow(ctx, facade4desk.LimitHeartbeat, "k2")
+	_, _, _ = lim.Allow(ctx, facade4desk.LimitHeartbeat, "k3")
+
+	// Touch k1 (rate-limited, still moves k1 to MRU front): LRU order is now [k1, k3, k2].
+	if ok, _, _ := lim.Allow(ctx, facade4desk.LimitHeartbeat, "k1"); ok {
+		t.Fatal("k1 5th call should be denied")
+	}
+	// Inserting k4 must evict k2 (tail), NOT k1 (front).
+	if ok, _, _ := lim.Allow(ctx, facade4desk.LimitHeartbeat, "k4"); !ok {
+		t.Fatal("k4 allow should succeed")
+	}
+	if lim.Len() != 3 {
+		t.Fatalf("Len=%d want 3", lim.Len())
+	}
+	// k1 must still remember it is rate-limited!
+	if ok, _, _ := lim.Allow(ctx, facade4desk.LimitHeartbeat, "k1"); ok {
+		t.Fatal("k1 should have been preserved at MRU front and still be rate-limited")
+	}
+}
+
+type blockingAccounts struct {
+	mu      sync.Mutex
+	active  bool
+	entered chan struct{}
+	release chan struct{}
+	calls   int
+}
+
+func (b *blockingAccounts) IsAccountActive(_ context.Context, _ string) (bool, error) {
+	b.mu.Lock()
+	b.calls++
+	callNum := b.calls
+	res := b.active
+	b.mu.Unlock()
+	if callNum == 1 {
+		close(b.entered)
+		<-b.release
+	}
+	return res, nil
+}
+
+// Item E: Generation counter prevents an in-flight lookup started before Invalidate
+// from writing back a stale result; cap evicts the oldest entry even when every entry is fresh.
+func TestAccountCacheRejectsStaleInFlightWriteAndEnforcesFreshCap(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := newFakeClock(time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+
+	// 1. Stale in-flight write-back prevention.
+	backend := &blockingAccounts{
+		active:  true,
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	cache := facade4desk.NewCachedAccountStatusWithCap(backend, clock, 10*time.Minute, 10)
+
+	done := make(chan bool, 1)
+	go func() {
+		active, err := cache.IsAccountActive(ctx, "u1")
+		if err != nil {
+			t.Errorf("in-flight IsAccountActive err=%v", err)
+		}
+		done <- active
+	}()
+
+	<-backend.entered
+	// Account is disabled and invalidated while lookup 1 is still in flight!
+	backend.mu.Lock()
+	backend.active = false
+	backend.mu.Unlock()
+	cache.Invalidate("u1")
+	close(backend.release)
+
+	if first := <-done; !first {
+		t.Fatalf("first in-flight call returned %v want true", first)
+	}
+	if cache.Len() != 0 {
+		t.Fatalf("stale lookup must not write back to cache: Len=%d want 0", cache.Len())
+	}
+	// Next call must NOT see stale true; it queries backend and returns false!
+	active, err := cache.IsAccountActive(ctx, "u1")
+	if err != nil || active {
+		t.Fatalf("post-invalidate lookup expected active=false, got active=%v err=%v", active, err)
+	}
+
+	// 2. Cap is strictly enforced even when every entry is still fresh (oldest evicted).
+	counter := &countingAccounts{inactive: map[string]bool{}}
+	freshCap := facade4desk.NewCachedAccountStatusWithCap(counter, clock, 10*time.Minute, 3)
+	for _, uid := range []string{"a", "b", "c", "d", "e"} {
+		if _, err := freshCap.IsAccountActive(ctx, uid); err != nil {
+			t.Fatalf("IsAccountActive(%s): %v", uid, err)
+		}
+		if freshCap.Len() > 3 {
+			t.Fatalf("cache exceeded fresh cap: Len=%d > 3", freshCap.Len())
+		}
+	}
+	if freshCap.Len() != 3 {
+		t.Fatalf("Len=%d want 3", freshCap.Len())
+	}
+	// Newest 3 ("c", "d", "e") must hit cache (0 additional calls); oldest "a" was evicted (1 call).
+	callsBefore := counter.calls
+	for _, uid := range []string{"c", "d", "e"} {
+		_, _ = freshCap.IsAccountActive(ctx, uid)
+	}
+	if counter.calls != callsBefore {
+		t.Fatalf("expected c, d, e to be cached, extra calls=%d", counter.calls-callsBefore)
+	}
+	_, _ = freshCap.IsAccountActive(ctx, "a")
+	if counter.calls != callsBefore+1 {
+		t.Fatalf("expected evicted oldest key 'a' to miss cache")
+	}
+	// Concurrent lookups for the same key without invalidation update the existing cache entry cleanly.
+	b2 := &blockingAccounts{
+		active:  true,
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	concCache := facade4desk.NewCachedAccountStatusWithCap(b2, clock, 10*time.Minute, 10)
+	concDone := make(chan bool, 1)
+	go func() {
+		a, _ := concCache.IsAccountActive(ctx, "same-u")
+		concDone <- a
+	}()
+	<-b2.entered
+	// Second concurrent lookup finishes and writes "same-u" while first is still blocked.
+	if a, err := concCache.IsAccountActive(ctx, "same-u"); err != nil || !a {
+		t.Fatalf("second concurrent lookup: a=%v err=%v", a, err)
+	}
+	close(b2.release)
+	if a := <-concDone; !a {
+		t.Fatalf("first concurrent lookup returned %v", a)
+	}
+	freshCap.Invalidate("a")
+}
+
+type batchRecordingDB struct {
+	dal.DB
+	mu           sync.Mutex
+	deleteCounts []int
+}
+
+func (b *batchRecordingDB) RunReadwriteTransaction(ctx context.Context, fn dal.RWTxWorker, opts ...dal.TransactionOption) error {
+	return b.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		return fn(txCtx, &batchRecordingTx{ReadwriteTransaction: tx, parent: b})
+	}, opts...)
+}
+
+type batchRecordingTx struct {
+	dal.ReadwriteTransaction
+	parent *batchRecordingDB
+}
+
+func (tx *batchRecordingTx) DeleteMulti(ctx context.Context, keys []*record.Key) error {
+	tx.parent.mu.Lock()
+	tx.parent.deleteCounts = append(tx.parent.deleteCounts, len(keys))
+	tx.parent.mu.Unlock()
+	return tx.ReadwriteTransaction.DeleteMulti(ctx, keys)
+}
+
+// Item F: CleanupExpiredGrants and PruneSnapshotHistory batch deletes at most 400 per transaction.
+func TestCleanupAndPruneBatchAtMost400WritesPerTransaction(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rawDB := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	recDB := &batchRecordingDB{DB: rawDB}
+	svc, _, clock, _ := newTestService(t, func(c *facade4desk.Config) {
+		c.DB = recDB
+	})
+	const mid = "823456789abcdef0123456789abcdef0"
+	const totalItems = 850
+	now := clock.Now()
+
+	// Seed 850 expired grants directly.
+	for i := range totalItems {
+		digest := facade4desk.Digest(testPepper(), "grant-"+string(rune(i/256))+string(rune(i%256))+testHash(string(rune(i))))
+		err := rawDB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return dal4desk.SetGrant(txCtx, tx, &dbo4desk.GrantDbo{
+				DeviceCodeDigest: digest,
+				UserCodeDigest:   digest,
+				Machine:          desk.MachineRef{ID: mid, Name: "box"},
+				WBVersion:        "0.211.0",
+				OS:               "linux",
+				Arch:             "amd64",
+				Detail:           desk.LevelFull,
+				State:            dbo4desk.GrantStateConsumed,
+				StartedAt:        now.Add(-48 * time.Hour),
+				ExpiresAt:        now.Add(-47 * time.Hour),
+				IntervalSeconds:  5,
+				DeleteAfter:      now.Add(-time.Hour),
+			})
+		})
+		if err != nil {
+			t.Fatalf("seed grant %d: %v", i, err)
+		}
+	}
+
+	deleted, err := svc.CleanupExpiredGrants(ctx)
+	if err != nil || deleted != totalItems {
+		t.Fatalf("CleanupExpiredGrants: deleted=%d want %d err=%v", deleted, totalItems, err)
+	}
+	if len(recDB.deleteCounts) != 3 {
+		t.Fatalf("expected 3 batched transactions (400+400+50), got %v", recDB.deleteCounts)
+	}
+	for _, n := range recDB.deleteCounts {
+		if n > const4desk.MaxCleanupBatchSize {
+			t.Fatalf("cleanup batch exceeded 400: %d", n)
+		}
+	}
+
+	// Seed machine + 850 old snapshot history entries, then prune.
+	recDB.deleteCounts = nil
+	s, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s.UserCode, Approve: true})
+	_, _ = svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode})
+	mk := dal4desk.OwnerScopedMachineKey("u1", mid)
+
+	oldSnap := &dbo4desk.SnapshotDbo{
+		SchemaVersion: 1,
+		Detail:        desk.LevelFull,
+		ObservedAt:    now.AddDate(0, 0, -40),
+		AcceptedAt:    now.AddDate(0, 0, -40),
+		ExpireAt:      now.AddDate(0, 0, -10),
+		Hash:          testHash("old"),
+		EnvelopeGzip:  []byte{0x1f, 0x8b, 0x08, 0x00},
+	}
+	for i := range totalItems {
+		histID := "h_" + string(rune('a'+i/676)) + string(rune('a'+(i/26)%26)) + string(rune('a'+i%26))
+		err := rawDB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return dal4desk.SetSnapshotHistory(txCtx, tx, "personal_u1", mk, histID, oldSnap)
+		})
+		if err != nil {
+			t.Fatalf("seed history %d: %v", i, err)
+		}
+	}
+
+	pruned, err := svc.PruneSnapshotHistory(ctx, "u1", "personal_u1", mid)
+	if err != nil || pruned != totalItems {
+		t.Fatalf("PruneSnapshotHistory: pruned=%d want %d err=%v", pruned, totalItems, err)
+	}
+	if len(recDB.deleteCounts) != 3 {
+		t.Fatalf("expected 3 batched prune transactions (400+400+50), got %v", recDB.deleteCounts)
+	}
+	for _, n := range recDB.deleteCounts {
+		if n > const4desk.MaxCleanupBatchSize {
+			t.Fatalf("prune batch exceeded 400: %d", n)
+		}
 	}
 }

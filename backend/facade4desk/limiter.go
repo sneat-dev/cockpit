@@ -1,6 +1,7 @@
 package facade4desk
 
 import (
+	"container/list"
 	"context"
 	"math"
 	"sync"
@@ -9,8 +10,8 @@ import (
 	"github.com/sneat-dev/desk/backend/const4desk"
 )
 
-// TokenBucketLimiter is a bounded, self-evicting in-process token-bucket rate
-// limiter implementing Limiter.
+// TokenBucketLimiter is an O(1) LRU-backed, self-evicting in-process
+// token-bucket rate limiter implementing Limiter.
 //
 // NOTE: A cross-instance limiter (Firestore sharded counters, Memorystore, or a
 // Cloud Armor policy on desk.sneat.dev) is an open question in
@@ -21,8 +22,8 @@ type TokenBucketLimiter struct {
 	clock      Clock
 	maxEntries int
 	mu         sync.Mutex
-	state      map[string]*bucketState
-	lastSweep  time.Time
+	entries    map[string]*list.Element
+	lru        *list.List // front = most recently used, back = least recently used
 }
 
 type bucketPolicy struct {
@@ -37,6 +38,7 @@ func (p bucketPolicy) refillPeriod() time.Duration {
 }
 
 type bucketState struct {
+	key        string
 	policy     bucketPolicy
 	tokens     float64
 	lastRefill time.Time
@@ -61,8 +63,8 @@ func NewTokenBucketLimiterWithCap(clock Clock, maxEntries int) *TokenBucketLimit
 	return &TokenBucketLimiter{
 		clock:      clock,
 		maxEntries: maxEntries,
-		state:      make(map[string]*bucketState),
-		lastSweep:  clock.Now().UTC(),
+		entries:    make(map[string]*list.Element),
+		lru:        list.New(),
 	}
 }
 
@@ -70,7 +72,7 @@ func NewTokenBucketLimiterWithCap(clock Clock, maxEntries int) *TokenBucketLimit
 func (l *TokenBucketLimiter) Len() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.state)
+	return l.lru.Len()
 }
 
 func policyForBucket(bucket LimitBucket) (bucketPolicy, bool) {
@@ -110,15 +112,6 @@ func policyForBucket(bucket LimitBucket) (bucketPolicy, bool) {
 	}
 }
 
-func (l *TokenBucketLimiter) evictIdleLocked(now time.Time) {
-	for k, st := range l.state {
-		if isIdleBucket(st, now) {
-			delete(l.state, k)
-		}
-	}
-	l.lastSweep = now
-}
-
 func isIdleBucket(st *bucketState, now time.Time) bool {
 	idleFor := now.Sub(st.lastSeen)
 	if idleFor <= st.policy.refillPeriod() || idleFor <= st.policy.window {
@@ -129,24 +122,24 @@ func isIdleBucket(st *bucketState, now time.Time) bool {
 	return refilled >= float64(st.policy.burst)
 }
 
-func (l *TokenBucketLimiter) evictOldestLocked() {
-	var oldestKey string
-	var oldestTime time.Time
-	first := true
-	for k, st := range l.state {
-		if first || st.lastSeen.Before(oldestTime) {
-			oldestKey = k
-			oldestTime = st.lastSeen
-			first = false
+func (l *TokenBucketLimiter) evictIdleTailLocked(now time.Time) {
+	for {
+		tail := l.lru.Back()
+		if tail == nil {
+			return
 		}
-	}
-	if !first {
-		delete(l.state, oldestKey)
+		st := tail.Value.(*bucketState)
+		if !isIdleBucket(st, now) {
+			return
+		}
+		l.lru.Remove(tail)
+		delete(l.entries, st.key)
 	}
 }
 
-// Allow checks both the burst token bucket and the rolling window quota for (bucket, key),
-// evicting idle entries and bounding total entries to maxEntries.
+// Allow checks both the burst token bucket and the rolling window quota for
+// (bucket, key) in O(1) time using an LRU map+list, lazily evicting idle
+// buckets from the LRU tail and capping total entries at maxEntries.
 func (l *TokenBucketLimiter) Allow(_ context.Context, bucket LimitBucket, key string) (bool, time.Duration, error) {
 	policy, ok := policyForBucket(bucket)
 	if !ok {
@@ -158,25 +151,27 @@ func (l *TokenBucketLimiter) Allow(_ context.Context, bucket LimitBucket, key st
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if now.Sub(l.lastSweep) >= time.Minute {
-		l.evictIdleLocked(now)
-	}
+	l.evictIdleTailLocked(now)
 
-	st := l.state[mapKey]
-	if st == nil {
-		if len(l.state) >= l.maxEntries {
-			l.evictIdleLocked(now)
-		}
-		if len(l.state) >= l.maxEntries {
-			l.evictOldestLocked()
+	var st *bucketState
+	if elem, exists := l.entries[mapKey]; exists {
+		l.lru.MoveToFront(elem)
+		st = elem.Value.(*bucketState)
+	} else {
+		if l.lru.Len() >= l.maxEntries {
+			tail := l.lru.Back()
+			old := tail.Value.(*bucketState)
+			l.lru.Remove(tail)
+			delete(l.entries, old.key)
 		}
 		st = &bucketState{
+			key:        mapKey,
 			policy:     policy,
 			tokens:     float64(policy.burst),
 			lastRefill: now,
 			lastSeen:   now,
 		}
-		l.state[mapKey] = st
+		l.entries[mapKey] = l.lru.PushFront(st)
 	}
 	st.lastSeen = now
 

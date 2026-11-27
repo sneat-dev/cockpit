@@ -79,46 +79,6 @@ func ListGrantsDeleteBefore(ctx context.Context, qe dal.QueryExecutor, cutoff ti
 	return readAllKeys(ctx, qe, query)
 }
 
-// ListGrantsRecordsDeleteBefore returns grant records whose delete_after <= cutoff.
-func ListGrantsRecordsDeleteBefore(ctx context.Context, qe dal.QueryExecutor, cutoff time.Time) ([]*dbo4desk.GrantDbo, error) {
-	query := dal.NewQueryBuilder(dal.From(GrantsCollectionRef())).
-		WhereField("delete_after", dal.LessOrEqual, cutoff.UTC()).
-		SelectIntoRecord(func() record.Record {
-			return record.NewRecordWithIncompleteKey(GrantsCollectionRef().Name(), reflect.String, new(dbo4desk.GrantDbo))
-		})
-	return readAllGrants(ctx, qe, query)
-}
-
-// ListExpiredApprovedGrants returns approved grants whose pickup_expires_at <= cutoff.
-func ListExpiredApprovedGrants(ctx context.Context, qe dal.QueryExecutor, cutoff time.Time) ([]*dbo4desk.GrantDbo, error) {
-	query := dal.NewQueryBuilder(dal.From(GrantsCollectionRef())).
-		WhereField("state", dal.Equal, string(dbo4desk.GrantStateApproved)).
-		WhereField("pickup_expires_at", dal.LessOrEqual, cutoff.UTC()).
-		SelectIntoRecord(func() record.Record {
-			return record.NewRecordWithIncompleteKey(GrantsCollectionRef().Name(), reflect.String, new(dbo4desk.GrantDbo))
-		})
-	return readAllGrants(ctx, qe, query)
-}
-
-func readAllGrants(ctx context.Context, qe dal.QueryExecutor, query dal.StructuredQuery) ([]*dbo4desk.GrantDbo, error) {
-	reader, err := qe.ExecuteQueryToRecordsReader(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = reader.Close() }()
-	var grants []*dbo4desk.GrantDbo
-	for {
-		rec, err := reader.Next()
-		if err != nil {
-			if errors.Is(err, dal.ErrNoMoreRecords) {
-				return grants, nil
-			}
-			return nil, err
-		}
-		grants = append(grants, rec.Data().(*dbo4desk.GrantDbo))
-	}
-}
-
 // GetMachine reads spaces/{personalSpaceID}/ext/desk/machines/{machineKeyID}.
 func GetMachine(ctx context.Context, getter dal.Getter, personalSpaceID, machineKeyID string) (*dbo4desk.MachineDbo, bool, error) {
 	return getOptional[dbo4desk.MachineDbo](ctx, getter, NewMachineKey(personalSpaceID, machineKeyID))

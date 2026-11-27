@@ -438,9 +438,9 @@ func (h *Handler) checkRateLimit(w http.ResponseWriter, r *http.Request, meta *r
 	return true
 }
 
-// checkSchemaGate peeks at the top-level "schema_version" integer using a
-// streaming JSON decoder so it stops immediately after reading "schema_version"
-// without scanning or unmarshaling an 8 MiB snapshot envelope.
+// checkSchemaGate scans all top-level keys using a streaming JSON decoder,
+// matching "schema_version" case-insensitively and keeping the LAST match to
+// agree with encoding/json, without allocating or unmarshaling nested values.
 func (h *Handler) checkSchemaGate(w http.ResponseWriter, meta *requestMeta, body []byte) bool {
 	version, found, syntaxErr := peekSchemaVersion(body)
 	if syntaxErr {
@@ -477,27 +477,72 @@ func peekSchemaVersion(body []byte) (version int, found bool, syntaxErr bool) {
 			return 0, false, true
 		}
 		key, _ := keyTok.(string)
-		if key == "schema_version" {
+		if strings.EqualFold(key, "schema_version") {
 			valTok, err := dec.Token()
 			if err != nil {
 				return 0, false, true
 			}
+			if d, isDelim := valTok.(json.Delim); isDelim {
+				if err := skipCompositeRemainder(dec, d); err != nil {
+					return 0, false, true
+				}
+				found = false
+				continue
+			}
 			num, ok := valTok.(json.Number)
 			if !ok {
-				return 0, false, false
+				found = false
+				continue
 			}
 			parsed, err := strconv.Atoi(num.String())
 			if err != nil {
-				return 0, false, false
+				found = false
+				continue
 			}
-			return parsed, true, false
+			version = parsed
+			found = true
+			continue
 		}
-		var skip json.RawMessage
-		if err := dec.Decode(&skip); err != nil {
+		if err := skipJSONValue(dec); err != nil {
 			return 0, false, true
 		}
 	}
-	return 0, false, false
+	// Consume the closing '}' so malformed trailing tokens inside the object are caught.
+	if _, err := dec.Token(); err != nil {
+		return 0, false, true
+	}
+	return version, found, false
+}
+
+func skipJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := tok.(json.Delim); ok {
+		return skipCompositeRemainder(dec, d)
+	}
+	return nil
+}
+
+func skipCompositeRemainder(dec *json.Decoder, open json.Delim) error {
+	depth := 1
+	for depth > 0 {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, ok := tok.(json.Delim); ok {
+			switch d {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+		}
+	}
+	_ = open
+	return nil
 }
 
 func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, err error) {

@@ -134,12 +134,12 @@ func TestMachineValidation(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "valid", mutate: func(*dbo4desk.MachineDbo) {}},
+		{name: "valid before first token pickup (empty credential digest)", mutate: func(m *dbo4desk.MachineDbo) { m.CredentialDigest = "" }},
 		{name: "nil", nilRec: true, wantErr: true},
 		{name: "missing owner", mutate: func(m *dbo4desk.MachineDbo) { m.OwnerUserID = "" }, wantErr: true},
 		{name: "invalid machine ref", mutate: func(m *dbo4desk.MachineDbo) { m.MachineID = "bad" }, wantErr: true},
 		{name: "missing arch", mutate: func(m *dbo4desk.MachineDbo) { m.Arch = "" }, wantErr: true},
 		{name: "invalid detail", mutate: func(m *dbo4desk.MachineDbo) { m.Detail = "summary" }, wantErr: true},
-		{name: "missing credential digest", mutate: func(m *dbo4desk.MachineDbo) { m.CredentialDigest = "" }, wantErr: true},
 		{name: "missing timestamps", mutate: func(m *dbo4desk.MachineDbo) { m.UpdatedAt = time.Time{} }, wantErr: true},
 	}
 	for _, tc := range cases {

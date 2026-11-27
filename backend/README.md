@@ -27,7 +27,7 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 | Collection group | TTL field | Purpose |
 |---|---|---|
 | `desk_grants` | `delete_after` | Deletes expired, denied, or consumed device-authorization grants 24 hours after expiry/consumption. |
-| `history` | `expire_at` | Deletes historical machine snapshots (`spaces/{personal}/ext/desk/machines/{machine}/history/{id}`) after the longest active `snapshot_history_days` window (default 30, max 90 days). |
+| `desk_snapshot_history` | `expire_at` | Deletes historical machine snapshots (`spaces/{personal}/ext/desk/machines/{machine}/desk_snapshot_history/{id}`) after the longest active `snapshot_history_days` window (default 30, max 90 days). |
 
 ## Package Layout
 
