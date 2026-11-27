@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sneat-dev/desk/backend/const4desk"
-	"github.com/sneat-dev/desk/backend/facade4desk"
+	"github.com/sneat-co/desk/backend/const4desk"
+	"github.com/sneat-co/desk/backend/facade4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 

@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Desk Ingest
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 **Decision:** [WB 0005](https://github.com/sneat-dev/wb/blob/main/spec/decisions/0005-sneat-dev-desk.md)
@@ -273,7 +273,7 @@ latency.
 #### REQ: hosting
 
 Ingest MUST run as the `desk` extension, built in this repository's `backend/` Go module
-(`github.com/sneat-dev/desk/backend`) and mounted by `sneat-co/sneat-go`. sneat-go only wires it:
+(`github.com/sneat-co/desk/backend`) and mounted by `sneat-co/sneat-go`. sneat-go only wires it:
 its AGENTS.md forbids domain logic and persistence in the host. The extension mounts on the
 `desk.sneat.dev` known host and checks an origin secret header the same way the workbench
 extension checks its own. Local development hosts skip the origin secret only when

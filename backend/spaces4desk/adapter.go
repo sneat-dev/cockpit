@@ -14,6 +14,9 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/desk/backend/dal4desk"
+	"github.com/sneat-co/desk/backend/dbo4desk"
+	"github.com/sneat-co/desk/backend/facade4desk"
 	"github.com/sneat-co/sneat-core-modules/auth/contract4authority"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
@@ -24,9 +27,6 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
-	"github.com/sneat-dev/desk/backend/dal4desk"
-	"github.com/sneat-dev/desk/backend/dbo4desk"
-	"github.com/sneat-dev/desk/backend/facade4desk"
 )
 
 // ErrPersonalSpaceRequiresAuthorityAdmission is returned when a user enrolled

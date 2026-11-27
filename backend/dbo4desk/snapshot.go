@@ -3,7 +3,7 @@ package dbo4desk
 import (
 	"time"
 
-	"github.com/sneat-dev/desk/backend/const4desk"
+	"github.com/sneat-co/desk/backend/const4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 

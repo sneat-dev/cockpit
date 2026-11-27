@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/sneat-co/desk/backend/const4desk"
 	"github.com/sneat-co/sneat-go-core/coretypes"
-	"github.com/sneat-dev/desk/backend/const4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 

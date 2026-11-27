@@ -13,7 +13,7 @@ status: Draft
 ## Summary
 
 Build the private Desk server as the `desk` extension, in this repository's `backend/` Go module
-(`github.com/sneat-dev/desk/backend`). `sneat-co/sneat-go` mounts it and only wires it, as its
+(`github.com/sneat-co/desk/backend`). `sneat-co/sneat-go` mounts it and only wires it, as its
 AGENTS.md requires of every module:
 
 - [desk-ingest](../../features/desk-ingest/README.md) in full: enrollment, the approval page's
@@ -176,8 +176,7 @@ the approval API with a test user. Then check, in turn:
 ## Open Questions
 
 - Where the module lives is settled by sneat-go's AGENTS.md (wire and configure only): it is
-  `backend/` here. Still open: sneat-go's CI needs read access to the private `sneat-dev`
-  org (`GOPRIVATE` and a token) to build against it.
+  `backend/` in this repository, which moved to `sneat-co` so sneat-go's CI can already read it.
 - Rate-limit counters in Firestore cost writes. Is there an existing Sneat limiter (Memorystore,
   or a Cloud Armor policy on the host) that task 7 should use instead?
 

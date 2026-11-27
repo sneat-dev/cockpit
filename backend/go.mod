@@ -1,4 +1,4 @@
-module github.com/sneat-dev/desk/backend
+module github.com/sneat-co/desk/backend
 
 go 1.27.2
 

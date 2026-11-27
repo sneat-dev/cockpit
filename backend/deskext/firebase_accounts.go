@@ -6,8 +6,8 @@ import (
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
+	"github.com/sneat-co/desk/backend/facade4desk"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
-	"github.com/sneat-dev/desk/backend/facade4desk"
 )
 
 // FirebaseUserGetter fetches a Firebase Auth user record by UID.

@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"firebase.google.com/go/v4/auth"
+	"github.com/sneat-co/desk/backend/facade4desk"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
-	"github.com/sneat-dev/desk/backend/facade4desk"
 )
 
 // ErrViewerAuthentication is returned on any Firebase viewer authentication failure

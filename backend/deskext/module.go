@@ -19,13 +19,13 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo2firestore"
+	"github.com/sneat-co/desk/backend/api4desk"
+	"github.com/sneat-co/desk/backend/const4desk"
+	"github.com/sneat-co/desk/backend/facade4desk"
+	"github.com/sneat-co/desk/backend/spaces4desk"
 	"github.com/sneat-co/sneat-go-core/extension"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
-	"github.com/sneat-dev/desk/backend/api4desk"
-	"github.com/sneat-dev/desk/backend/const4desk"
-	"github.com/sneat-dev/desk/backend/facade4desk"
-	"github.com/sneat-dev/desk/backend/spaces4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 

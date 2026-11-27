@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"strings"
 
-	"github.com/sneat-dev/desk/backend/const4desk"
+	"github.com/sneat-co/desk/backend/const4desk"
 )
 
 // MachineCredentialPepperFromEnv decodes DESK_MACHINE_CREDENTIAL_PEPPER

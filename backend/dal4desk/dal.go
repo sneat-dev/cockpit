@@ -8,7 +8,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	"github.com/sneat-dev/desk/backend/dbo4desk"
+	"github.com/sneat-co/desk/backend/dbo4desk"
 )
 
 func getOptional[T any](ctx context.Context, getter dal.Getter, key *record.Key) (*T, bool, error) {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sneat-dev/desk/backend/const4desk"
+	"github.com/sneat-co/desk/backend/const4desk"
 )
 
 // TokenBucketLimiter is an O(1) LRU-backed, self-evicting in-process

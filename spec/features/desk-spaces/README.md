@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Desk Spaces
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-spaces?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-spaces?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-spaces?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-spaces?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 **Decision:** [WB 0005](https://github.com/sneat-dev/wb/blob/main/spec/decisions/0005-sneat-dev-desk.md)

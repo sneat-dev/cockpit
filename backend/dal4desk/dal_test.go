@@ -11,8 +11,8 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo/recordset"
 	"github.com/dal-go/record"
-	"github.com/sneat-dev/desk/backend/dal4desk"
-	"github.com/sneat-dev/desk/backend/dbo4desk"
+	"github.com/sneat-co/desk/backend/dal4desk"
+	"github.com/sneat-co/desk/backend/dbo4desk"
 	"github.com/sneat-dev/wb/api/desk"
 )
 

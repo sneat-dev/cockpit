@@ -1,4 +1,4 @@
-# Sneat Dev Desk Backend (`github.com/sneat-dev/desk/backend`)
+# Sneat Dev Desk Backend (`github.com/sneat-co/desk/backend`)
 
 This Go module implements the `desk` extension for Sneat Dev Desk (`spec/features/desk-ingest` and the Ingest-owned records of `spec/features/desk-spaces`). `sneat-co/sneat-go` mounts `deskext.Extension()` and only wires host configuration.
 

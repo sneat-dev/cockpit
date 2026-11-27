@@ -7,7 +7,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	"github.com/sneat-dev/desk/backend/const4desk"
+	"github.com/sneat-co/desk/backend/const4desk"
 )
 
 // OwnerScopedMachineKey returns the deterministic Firestore document ID for a
