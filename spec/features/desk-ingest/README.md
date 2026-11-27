@@ -146,8 +146,10 @@ be approved or denied once. Denying marks it denied and stores nothing else.
 
 On the first poll after approval, in one transaction, Desk MUST mint the credential, write its
 digest record, revoke the machine's previous credential on a reconnect, update the machine
-record's credential digest, and consume the grant. The credential is returned once, and any
-further poll answers `expired_token`.
+record's credential digest, and consume the grant. Only the latest approval of a machine can
+be picked up; if a later approval supersedes a grant, polling the earlier grant consumes it
+and answers `expired_token` without touching the machine or its credential. The credential is
+returned once, and any further poll answers `expired_token`.
 
 An approved grant stays consumable for `desk.MaxGrantSeconds` after the decision, even past
 its `expires_in`, so an approval in the last seconds of a grant still reaches the machine. An
