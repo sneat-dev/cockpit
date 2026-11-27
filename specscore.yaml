@@ -11,3 +11,5 @@ gates:
         reviewers:
             - name: human-approval
               type: human
+
+plans_repo: sneat-dev/desk

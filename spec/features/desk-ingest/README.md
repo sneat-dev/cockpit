@@ -1,0 +1,311 @@
+---
+format: https://specscore.md/feature-specification
+status: Draft
+---
+
+# Feature: Desk Ingest
+
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=request-change) |
+**Status:** Draft
+**Source Ideas:** —
+**Decision:** [WB 0005](https://github.com/sneat-dev/wb/blob/main/spec/decisions/0005-sneat-dev-desk.md)
+
+## Summary
+
+Desk Ingest is the server half of the public
+[desk-connect](https://github.com/sneat-dev/wb/blob/main/spec/features/desk-connect/README.md)
+contract. It serves the routes in `github.com/sneat-dev/wb/api/desk`:
+
+| Route | Method | Who calls |
+|---|---|---|
+| `/v0/desk/connect/start` | `POST` | `wb desk connect` (no credential) |
+| `/v0/desk/connect/token` | `POST` | `wb desk connect`, polling (no credential) |
+| `/v0/desk/machines/self` | `GET`, `DELETE` | `wb desk status`, `wb desk disconnect` |
+| `/v0/desk/machines/self/snapshot` | `PUT` | the daemon publisher, `wb desk push` |
+| `/v0/desk/machines/self/heartbeat` | `POST` | the daemon publisher |
+
+It also serves the signed-in **approval page** at `desk.sneat.dev/connect`. There, a person sees
+what is connecting, chooses its space, and approves or denies it.
+
+Ingest owns enrollment, machine credentials, and the validation and storage of snapshots and
+heartbeats. Where a machine and its snapshots live, and who may read them, is
+[desk-spaces](../desk-spaces/README.md). What the pages show is
+[desk-fleet-view](../desk-fleet-view/README.md).
+
+## Problem
+
+A WB daemon publishes from machines Desk cannot see, over networks Desk does not control. Ingest
+must:
+
+- let a person connect a machine without copying a secret by hand;
+- refuse anything a machine was not approved to send;
+- keep a leaked credential useful for as little, for as short a time, as possible;
+- never let one machine's traffic slow or break another's.
+
+It must do so with the contract types the open-source daemon already uses, so the two cannot
+drift apart.
+
+## Behavior
+
+### Contract
+
+#### REQ: contract-from-api-desk
+
+Ingest MUST decode every request and encode every response with the types and `Validate`
+methods of `github.com/sneat-dev/wb/api/desk`, and with `desk.Decode` and its bounds. A request
+that fails `Validate` is answered `422` with no body text beyond a stable error code. Ingest
+defines no request or response shape of its own for these routes.
+
+#### REQ: schema-version-gate
+
+Ingest MUST accept the `schema_version` values it supports, from a configured minimum up to
+`desk.SchemaVersion`. A request with a version outside that range is answered `426` with a
+`desk.SchemaUnsupported` body naming the minimum
+(desk-connect#req:wire-contract-versioned).
+
+#### REQ: status-codes
+
+Ingest MUST answer failures only with these statuses, which the daemon maps to its typed errors
+(desk-connect#req:revocation-is-respected):
+
+| Status | When |
+|---|---|
+| `400` | the body is not JSON, or not gzip where gzip is required |
+| `401` | the credential is missing, unknown, revoked, or lacks the route's scope |
+| `404` | `DELETE /machines/self` for a machine that no longer exists |
+| `413` | the body exceeds a `desk.Max*` bound |
+| `422` | the body is valid JSON but fails `Validate`, or exceeds the machine's level |
+| `426` | REQ:schema-version-gate |
+| `429` | REQ:rate-limits, with `Retry-After` in seconds |
+
+Ingest never answers `403` on these routes: the daemon would read it as unreachable and retry,
+which is right for a proxy refusal but wrong for an authorisation failure.
+
+### Enrollment
+
+#### REQ: device-authorization
+
+`POST /connect/start` MUST create a pending grant and answer a `desk.ConnectStartResponse`, in
+the manner of RFC 8628:
+
+- the `device_code` is at least 32 random bytes, encoded URL-safe; only its peppered digest is
+  stored;
+- the `user_code` is eight characters from an alphabet without look-alikes (no `0`, `O`, `1`,
+  `I`, `L`), shown as `XXXX-XXXX`;
+- `verification_uri` is `https://desk.sneat.dev/connect`, and `verification_uri_complete`
+  carries the user code;
+- `expires_in` is at most `desk.MaxGrantSeconds`, and `interval` is 5 seconds.
+
+The grant stores the request's machine id and name, WB version, operating system, architecture,
+detail level, and space hint, as the daemon sent them (desk-connect#req:device-code-enrollment).
+
+#### REQ: approval-page
+
+The approval page MUST require a signed-in Sneat user, look the grant up by user code, and show
+(desk-connect#req:approval-shows-what-is-connecting):
+
+- the machine name and id, WB version, operating system, and architecture;
+- the detail level, with one sentence on what it sends and what it withholds;
+- the time the grant was started and the time it expires;
+- the person's personal space, always selected, and the `team` and `company` spaces where they
+  hold `contributor` or above, none selected unless the grant's space hint names one
+  (desk-connect#req:space-chosen-at-approval);
+- for each selected shared space, the share level, preselected to the lower of the space's
+  `requested_level` and the machine's detail level.
+
+Approve and Deny are the only actions. A user code that is unknown, expired, or already used
+shows one message for all three, so the page cannot be used to probe codes.
+
+#### REQ: approval-is-one-time
+
+Approving MUST, in one transaction:
+
+- ensure the person's personal space and its Desk module record
+  (desk-spaces#req:personal-space-ensured);
+- create or update the machine record in the personal space
+  (desk-spaces#req:machine-owned-in-personal-space);
+- create a share for each selected shared space, `pending` where that space requires
+  confirmation, else `active` (desk-spaces#req:share-record);
+- issue the machine credential (REQ:machine-credential);
+- mark the grant approved, bound to the person and the machine;
+- append the audit events (desk-spaces#req:audit-log).
+
+A grant can be approved or denied once. Denying marks it denied and stores nothing else.
+
+#### REQ: token-polling
+
+`POST /connect/token` MUST answer, for the device code's grant:
+
+- `authorization_pending` while it awaits a decision;
+- `slow_down` when polled faster than `interval`, and add 5 seconds to the interval the grant
+  enforces from then on;
+- `access_denied` once denied;
+- `expired_token` once expired, or when the device code is unknown;
+- once approved, a `desk.ConnectTokenResponse` with the credential, the machine, the personal
+  space id, the shares, and exactly `desk.Scopes()`.
+
+The credential is returned once. The grant is then consumed, and any further poll answers
+`expired_token`. Grants are deleted 24 hours after they expire or are consumed.
+
+#### REQ: reconnect-rotates
+
+Approving a grant for a machine id that the same person has already connected MUST revoke that
+machine's previous credential in the same transaction, keep the machine record and its shares,
+and update the record's facts and detail level (desk-connect#req:reconnect-rotates). When the
+detail level is lowered, every share above it is lowered with it and audited. A machine id that
+another person has connected is a different machine: machine ids are scoped to their owner.
+
+### Credentials
+
+#### REQ: machine-credential
+
+A machine credential MUST:
+
+- be at least 32 random bytes with a fixed prefix (`sdd_`), so leaks are recognisable to secret
+  scanners;
+- be stored only as an HMAC-SHA256 digest under a server pepper held in Secret Manager, never in
+  Firestore and never in logs;
+- be stored apart from the machine record, with the owner, the machine, the scopes, the time it
+  was issued, and the time it was last used (recorded at most once an hour);
+- carry exactly `desk.Scopes()` (desk-connect#req:credential-scopes).
+
+A credential authorises only requests about its own machine. Each route checks its scope:
+`desk_snapshot:publish` for the snapshot, `desk_heartbeat:write` for the heartbeat, and
+`desk_machine:read_self` for `GET` and `DELETE /machines/self`.
+
+#### REQ: revocation
+
+A credential MUST stop working, answering `401` from the next request on, when:
+
+- the machine is disconnected (`DELETE /machines/self`) or deleted in Desk;
+- the machine is reconnected (REQ:reconnect-rotates);
+- the owner's Sneat account is deleted or disabled.
+
+`DELETE /machines/self` revokes the credential and deletes the machine record, its snapshots,
+and its shares (desk-spaces#req:snapshot-stored-once, desk-connect#req:disconnect-revokes).
+It answers `204`, and `404` once the machine is already gone.
+
+### Snapshots and heartbeats
+
+#### REQ: snapshot-acceptance
+
+`PUT /machines/self/snapshot` MUST:
+
+1. refuse a compressed body over `desk.MaxCompressedSnapshotBytes`, and stop decompressing at
+   `desk.MaxDecodedSnapshotBytes`, with `413`;
+2. decode and validate the `desk.SnapshotRequest`;
+3. refuse a `detail` above the machine's recorded detail level, with `422`;
+4. at `repositories` detail, refuse an envelope that carries any field outside the
+   repositories-level set (task, branch, and pull request names; worktree paths; free text),
+   with `422` (desk-spaces#req:snapshot-stored-once);
+5. refuse a `task_key_id` that differs from the machine's recorded one, with `422`, unless the
+   machine has none yet, in which case it is recorded;
+6. answer `200` with the existing receipt, writing nothing, when `hash` equals the latest
+   accepted hash;
+7. otherwise store the snapshot as the latest, append it to history, update the machine record's
+   hash and time, and answer a `desk.SnapshotReceipt`.
+
+Ingest stores the envelope as the machine sent it. It never adds, joins, or infers anything the
+machine withheld.
+
+#### REQ: heartbeat-acceptance
+
+`POST /machines/self/heartbeat` MUST validate the `desk.HeartbeatRequest` and update only the
+machine record's last heartbeat time and WB version, then answer `204`. A heartbeat never
+writes snapshot history. Ingest writes the heartbeat time at most once a minute per machine,
+and answers `204` without writing in between.
+
+#### REQ: machine-self
+
+`GET /machines/self` MUST answer a `desk.MachineSelf` from the machine record and its shares,
+with each share's current state.
+
+### Operations
+
+#### REQ: rate-limits
+
+Ingest MUST limit, per credential:
+
+- snapshots to 12 an hour, with bursts of 3;
+- heartbeats to 4 a minute;
+
+and, per client address:
+
+- `POST /connect/start` to 10 an hour;
+- `POST /connect/token` to the grant's interval (REQ:token-polling).
+
+Over a limit it answers `429` with `Retry-After`. The daemon's own cadence (a snapshot only on
+change and at most once per minimum interval, a heartbeat every few minutes) never reaches these
+limits (desk-connect#req:publishing-never-blocks-local-work).
+
+#### REQ: no-content-in-logs
+
+Ingest MUST NOT log request bodies, credentials, device codes, user codes, or envelope content.
+A log line about a request names the route, the status, the machine id's digest, and the
+latency.
+
+#### REQ: hosting
+
+Ingest MUST run as the `desk` extension of `sneat-co/sneat-go`. It is mounted on the
+`desk.sneat.dev` known host, with an origin secret header checked the same way the workbench
+extension checks its own. Its Go package is `sneat-go/pkg/modules/desk`, beside the workbench
+extension. It depends on `github.com/sneat-dev/wb/api/desk` and on nothing else from `wb`.
+
+## Acceptance Criteria
+
+### AC: connect-end-to-end
+
+**Requirements:** desk-ingest#req:device-authorization, desk-ingest#req:approval-page, desk-ingest#req:approval-is-one-time, desk-ingest#req:token-polling, desk-ingest#req:machine-credential
+
+A daemon starts a grant, and the person approves it on the page with one team space selected.
+The next poll returns a credential with exactly the three scopes, the personal space, and one
+share at the preselected level. A second poll answers `expired_token`. Firestore holds the
+credential's digest and nothing from which the credential can be recovered.
+
+### AC: denied-and-expired
+
+**Requirements:** desk-ingest#req:token-polling, desk-ingest#req:approval-page
+
+A denied grant polls `access_denied` and stores no machine. An unapproved grant polls
+`expired_token` after `expires_in`. Unknown, expired, and used user codes show the same page
+message.
+
+### AC: reconnect-and-disconnect
+
+**Requirements:** desk-ingest#req:reconnect-rotates, desk-ingest#req:revocation
+
+Reconnecting a machine makes its old credential answer `401` and keeps its shares.
+Disconnecting it makes the new credential answer `401`, deletes its snapshots and shares, and a
+second `DELETE` answers `404`.
+
+### AC: level-enforced-on-ingest
+
+**Requirements:** desk-ingest#req:snapshot-acceptance, desk-ingest#req:contract-from-api-desk
+
+A machine connected at `repositories` is refused, with `422`, a snapshot declared `full` and a
+`repositories` snapshot that carries a task name. A repeated hash writes nothing.
+
+### AC: bounded-and-limited
+
+**Requirements:** desk-ingest#req:snapshot-acceptance, desk-ingest#req:rate-limits, desk-ingest#req:status-codes, desk-ingest#req:schema-version-gate
+
+A body over either size bound answers `413` without being stored. A schema version above the
+server's answers `426` with the minimum. A thirteenth snapshot within an hour answers `429`
+with `Retry-After`. No route answers `403`.
+
+### AC: nothing-secret-logged
+
+**Requirements:** desk-ingest#req:no-content-in-logs, desk-ingest#req:machine-credential
+
+A full connect, publish, heartbeat, and disconnect journey run with logs captured contains no
+credential, device code, user code, or envelope field.
+
+## Open Questions
+
+- The `repositories`-level field allow-list in REQ:snapshot-acceptance step 4 duplicates the
+  reduction in `wb`'s `internal/deskpublish`. Should `api/desk` export a checker, so both sides
+  share one definition? The current lean is yes, as `desk.CheckLevel(envelope, level)`, added in
+  `wb` before Ingest is built.
+
+---
+*This document follows the https://specscore.md/feature-specification*
