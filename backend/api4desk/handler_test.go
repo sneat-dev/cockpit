@@ -1561,3 +1561,110 @@ func TestFullJourneyAllowedByFirestoreRootPlacementPolicy(t *testing.T) {
 		t.Fatalf("disconnect under policy status=%d body=%s", r.StatusCode, body)
 	}
 }
+
+func TestConnectDecideRefusesShareLevelExceedingMachineDetail(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	ctx := context.Background()
+	const mid = "143456789abcdef0123456789abcdef0"
+	mk := dal4desk.OwnerScopedMachineKey("alice", mid)
+	headers := map[string]string{"X-Test-User": "alice"}
+
+	startGrant := func(detail desk.Level) desk.ConnectStartResponse {
+		t.Helper()
+		resp, raw := env.doJSON(t, http.MethodPost, desk.PathConnectStart, desk.ConnectStartRequest{
+			SchemaVersion: desk.SchemaVersion,
+			Machine:       desk.MachineRef{ID: mid, Name: "devbox"},
+			WBVersion:     "0.211.0",
+			OS:            "linux",
+			Arch:          "amd64",
+			Detail:        detail,
+			SpaceHint:     "team_eng",
+		}, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("connect/start(%s) status=%d body=%s", detail, resp.StatusCode, raw)
+		}
+		var started desk.ConnectStartResponse
+		if err := desk.Decode(bytes.NewReader(raw), desk.MaxResponseBytes, &started); err != nil {
+			t.Fatalf("decode ConnectStartResponse: %v", err)
+		}
+		return started
+	}
+
+	// 1. Machine at repositories refuses full and unknown share levels with 422 invalid_payload and writes nothing.
+	started := startGrant(desk.LevelRepositories)
+	for _, badLevel := range []desk.ShareLevel{desk.ShareFull, desk.ShareLevel("bogus"), desk.ShareLevel("")} {
+		resp, body := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{
+			UserCode: started.UserCode,
+			Approve:  true,
+			Shares:   []facade4desk.DecideShare{{SpaceID: "team_eng", Level: badLevel}},
+		}, headers)
+		if resp.StatusCode != http.StatusUnprocessableEntity || string(body) != `{"error":"invalid_payload"}` {
+			t.Fatalf("level %q: status=%d body=%s want 422 invalid_payload", badLevel, resp.StatusCode, body)
+		}
+		if _, found, err := dal4desk.GetMachine(ctx, env.db, "personal_alice", mk); err != nil || found {
+			t.Fatalf("level %q: machine must not be written: found=%v err=%v", badLevel, found, err)
+		}
+		if _, found, err := dal4desk.GetShare(ctx, env.db, "team_eng", mk); err != nil || found {
+			t.Fatalf("level %q: share must not be written: found=%v err=%v", badLevel, found, err)
+		}
+	}
+
+	// 2. Same grant still succeeds with summary and repositories shares.
+	okResp, okBody := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{
+		UserCode: started.UserCode,
+		Approve:  true,
+		Shares: []facade4desk.DecideShare{
+			{SpaceID: "team_eng", Level: desk.ShareRepositories},
+			{SpaceID: "company_acme", Level: desk.ShareSummary},
+		},
+	}, headers)
+	if okResp.StatusCode != http.StatusOK {
+		t.Fatalf("valid decide status=%d body=%s want 200", okResp.StatusCode, okBody)
+	}
+	var decided facade4desk.DecideGrantResult
+	if err := json.Unmarshal(okBody, &decided); err != nil || decided.Status != "approved" || len(decided.Shares) != 2 {
+		t.Fatalf("unexpected decide result: %s err=%v", okBody, err)
+	}
+
+	// 3. Reconnect at full allows full share; subsequent reconnect at repositories refuses full request
+	//    and lowers the existing full share when approved without overriding shares.
+	startedFull := startGrant(desk.LevelFull)
+	fullResp, fullBody := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{
+		UserCode: startedFull.UserCode,
+		Approve:  true,
+		Shares:   []facade4desk.DecideShare{{SpaceID: "team_eng", Level: desk.ShareFull}},
+	}, headers)
+	if fullResp.StatusCode != http.StatusOK {
+		t.Fatalf("full decide status=%d body=%s want 200", fullResp.StatusCode, fullBody)
+	}
+
+	startedLower := startGrant(desk.LevelRepositories)
+	refusedResp, refusedBody := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{
+		UserCode: startedLower.UserCode,
+		Approve:  true,
+		Shares:   []facade4desk.DecideShare{{SpaceID: "team_eng", Level: desk.ShareFull}},
+	}, headers)
+	if refusedResp.StatusCode != http.StatusUnprocessableEntity || string(refusedBody) != `{"error":"invalid_payload"}` {
+		t.Fatalf("reconnect full share on repositories: status=%d body=%s want 422 invalid_payload", refusedResp.StatusCode, refusedBody)
+	}
+
+	lowerResp, lowerBody := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{
+		UserCode: startedLower.UserCode,
+		Approve:  true,
+	}, headers)
+	if lowerResp.StatusCode != http.StatusOK {
+		t.Fatalf("reconnect lower decide status=%d body=%s want 200", lowerResp.StatusCode, lowerBody)
+	}
+	var lowered facade4desk.DecideGrantResult
+	if err := json.Unmarshal(lowerBody, &lowered); err != nil {
+		t.Fatalf("unmarshal lowered result: %v", err)
+	}
+	gotLevels := map[string]desk.ShareLevel{}
+	for _, sh := range lowered.Shares {
+		gotLevels[sh.SpaceID] = sh.Level
+	}
+	if gotLevels["team_eng"] != desk.ShareRepositories || gotLevels["company_acme"] != desk.ShareSummary {
+		t.Fatalf("unexpected lowered share levels: %+v", gotLevels)
+	}
+}

@@ -2505,3 +2505,261 @@ func TestReconnectReChecksExistingSharesMembership(t *testing.T) {
 		}
 	})
 }
+
+func TestDecideGrantEnforcesShareLevelCap(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("repositories machine refuses full and unknown levels before any write, allows summary and repositories", func(t *testing.T) {
+		t.Parallel()
+		svc, db, _, _ := newTestService(t)
+		const mid = "f13456789abcdef0123456789abcdef0"
+		mk := dal4desk.OwnerScopedMachineKey("u1", mid)
+
+		started, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, "team_alpha"))
+		if err != nil {
+			t.Fatalf("ConnectStart: %v", err)
+		}
+
+		// Refuses share level exceeding machine detail level (single and mixed valid+invalid).
+		badRequests := []struct {
+			name   string
+			shares []facade4desk.DecideShare
+		}{
+			{
+				name:   "full exceeds repositories",
+				shares: []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareFull}},
+			},
+			{
+				name: "mixed summary and full refuses whole approval",
+				shares: []facade4desk.DecideShare{
+					{SpaceID: "corp_beta", Level: desk.ShareSummary},
+					{SpaceID: "team_alpha", Level: desk.ShareFull},
+				},
+			},
+			{
+				name:   "unknown share level",
+				shares: []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareLevel("everything")}},
+			},
+			{
+				name:   "empty share level",
+				shares: []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareLevel("")}},
+			},
+		}
+		for _, tc := range badRequests {
+			if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+				UserCode: started.UserCode,
+				Approve:  true,
+				Shares:   tc.shares,
+			}); !errors.Is(err, facade4desk.ErrInvalidInput) {
+				t.Fatalf("%s: expected ErrInvalidInput, got %v", tc.name, err)
+			}
+
+			// Verify zero writes: grant stays pending, no machine, shares, module, or audits written.
+			g, found, err := dal4desk.GetGrant(ctx, db, facade4desk.Digest(testPepper(), started.DeviceCode))
+			if err != nil || !found || g.State != dbo4desk.GrantStatePending {
+				t.Fatalf("%s: expected grant pending, got found=%v state=%q err=%v", tc.name, found, g.State, err)
+			}
+			if _, mFound, err := dal4desk.GetMachine(ctx, db, "personal_u1", mk); err != nil || mFound {
+				t.Fatalf("%s: expected no machine written, found=%v err=%v", tc.name, mFound, err)
+			}
+			for _, sid := range []string{"team_alpha", "corp_beta"} {
+				if _, shFound, err := dal4desk.GetShare(ctx, db, sid, mk); err != nil || shFound {
+					t.Fatalf("%s: expected no share written for %s, found=%v err=%v", tc.name, sid, shFound, err)
+				}
+			}
+			if _, modFound, err := dal4desk.GetSpaceModule(ctx, db, "personal_u1"); err != nil || modFound {
+				t.Fatalf("%s: expected no personal space module written, found=%v err=%v", tc.name, modFound, err)
+			}
+			for _, sid := range []string{"personal_u1", "team_alpha", "corp_beta"} {
+				if audits, err := dal4desk.ListAuditEvents(ctx, db, sid); err != nil || len(audits) != 0 {
+					t.Fatalf("%s: expected no audits in %s, got %+v err=%v", tc.name, sid, audits, err)
+				}
+			}
+		}
+
+		// The same pending grant can now be approved with summary and repositories shares.
+		res, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: started.UserCode,
+			Approve:  true,
+			Shares: []facade4desk.DecideShare{
+				{SpaceID: "team_alpha", Level: desk.ShareRepositories},
+				{SpaceID: "corp_beta", Level: desk.ShareSummary},
+			},
+		})
+		if err != nil {
+			t.Fatalf("DecideGrant valid levels: %v", err)
+		}
+		if res.Status != "approved" || len(res.Shares) != 2 {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	})
+
+	t.Run("full machine allows summary, repositories, and full, refuses unknown level", func(t *testing.T) {
+		t.Parallel()
+		svc, _, _, _ := newTestService(t)
+		const mid = "f23456789abcdef0123456789abcdef0"
+
+		started, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if err != nil {
+			t.Fatalf("ConnectStart: %v", err)
+		}
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: started.UserCode,
+			Approve:  true,
+			Shares:   []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareLevel("FULL")}},
+		}); !errors.Is(err, facade4desk.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for unknown level, got %v", err)
+		}
+
+		res, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: started.UserCode,
+			Approve:  true,
+			Shares: []facade4desk.DecideShare{
+				{SpaceID: "team_alpha", Level: desk.ShareFull},
+				{SpaceID: "corp_beta", Level: desk.ShareSummary},
+			},
+		})
+		if err != nil {
+			t.Fatalf("DecideGrant full machine: %v", err)
+		}
+		if res.Status != "approved" || len(res.Shares) != 2 {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	})
+
+	t.Run("reconnect lowering machine level refuses full share request and lowers existing full shares", func(t *testing.T) {
+		t.Parallel()
+		svc, db, _, _ := newTestService(t)
+		const mid = "f33456789abcdef0123456789abcdef0"
+		mk := dal4desk.OwnerScopedMachineKey("u1", mid)
+
+		// Initial connect at full with team_alpha=full and corp_beta=summary.
+		s1, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if err != nil {
+			t.Fatalf("ConnectStart 1: %v", err)
+		}
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s1.UserCode,
+			Approve:  true,
+			Shares: []facade4desk.DecideShare{
+				{SpaceID: "team_alpha", Level: desk.ShareFull},
+				{SpaceID: "corp_beta", Level: desk.ShareSummary},
+			},
+		}); err != nil {
+			t.Fatalf("DecideGrant 1: %v", err)
+		}
+
+		// Reconnect at repositories: requesting full share must be refused before any write.
+		s2, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelRepositories, ""))
+		if err != nil {
+			t.Fatalf("ConnectStart 2: %v", err)
+		}
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+			Shares:   []facade4desk.DecideShare{{SpaceID: "team_alpha", Level: desk.ShareFull}},
+		}); !errors.Is(err, facade4desk.ErrInvalidInput) {
+			t.Fatalf("reconnect requesting full on repositories expected ErrInvalidInput, got %v", err)
+		}
+		// Existing machine and share remain untouched and grant remains pending.
+		mBefore, _, _ := dal4desk.GetMachine(ctx, db, "personal_u1", mk)
+		if mBefore.Detail != desk.LevelFull {
+			t.Fatalf("machine detail mutated on refused reconnect: %q", mBefore.Detail)
+		}
+		shBefore, _, _ := dal4desk.GetShare(ctx, db, "team_alpha", mk)
+		if shBefore.Level != desk.ShareFull {
+			t.Fatalf("team_alpha share mutated on refused reconnect: %q", shBefore.Level)
+		}
+
+		// Approving reconnect without overriding shares lowers team_alpha (full -> repositories)
+		// and keeps corp_beta at summary.
+		res, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+		})
+		if err != nil {
+			t.Fatalf("DecideGrant reconnect: %v", err)
+		}
+		levels := map[string]desk.ShareLevel{}
+		for _, sh := range res.Shares {
+			levels[sh.SpaceID] = sh.Level
+		}
+		if levels["team_alpha"] != desk.ShareRepositories || levels["corp_beta"] != desk.ShareSummary {
+			t.Fatalf("unexpected share levels after reconnect: %+v", levels)
+		}
+		shAlpha, _, _ := dal4desk.GetShare(ctx, db, "team_alpha", mk)
+		if shAlpha.Level != desk.ShareRepositories {
+			t.Fatalf("stored team_alpha share level=%q want repositories", shAlpha.Level)
+		}
+		shBeta, _, _ := dal4desk.GetShare(ctx, db, "corp_beta", mk)
+		if shBeta.Level != desk.ShareSummary {
+			t.Fatalf("stored corp_beta share level=%q want summary", shBeta.Level)
+		}
+		auditsAlpha, _ := dal4desk.ListAuditEvents(ctx, db, "team_alpha")
+		sawLowered := false
+		for _, ev := range auditsAlpha {
+			if ev.Action == dbo4desk.AuditShareLowered && ev.LevelBefore == "full" && ev.LevelAfter == "repositories" {
+				sawLowered = true
+			}
+		}
+		if !sawLowered {
+			t.Fatalf("expected share_lowered audit in team_alpha, got %+v", auditsAlpha)
+		}
+		auditsBeta, _ := dal4desk.ListAuditEvents(ctx, db, "corp_beta")
+		for _, ev := range auditsBeta {
+			if ev.Action == dbo4desk.AuditShareLowered {
+				t.Fatalf("unexpected share_lowered audit for summary share in corp_beta: %+v", ev)
+			}
+		}
+	})
+
+	t.Run("unknown stored machine detail level on grant is refused before any write", func(t *testing.T) {
+		t.Parallel()
+		svc, db, clock, _ := newTestService(t)
+		const mid = "f43456789abcdef0123456789abcdef0"
+		now := clock.Now()
+		userCode := "BCDF-GHJK"
+		deviceCode := "corrupt-detail-device-code"
+		type unvalidatedGrant struct {
+			DeviceCodeDigest string              `json:"device_code_digest" firestore:"device_code_digest"`
+			UserCodeDigest   string              `json:"user_code_digest" firestore:"user_code_digest"`
+			Machine          desk.MachineRef     `json:"machine" firestore:"machine"`
+			WBVersion        string              `json:"wb_version" firestore:"wb_version"`
+			OS               string              `json:"os" firestore:"os"`
+			Arch             string              `json:"arch" firestore:"arch"`
+			Detail           desk.Level          `json:"detail" firestore:"detail"`
+			State            dbo4desk.GrantState `json:"state" firestore:"state"`
+			StartedAt        time.Time           `json:"started_at" firestore:"started_at"`
+			ExpiresAt        time.Time           `json:"expires_at" firestore:"expires_at"`
+			IntervalSeconds  int                 `json:"interval_seconds" firestore:"interval_seconds"`
+			DeleteAfter      time.Time           `json:"delete_after" firestore:"delete_after"`
+		}
+		corruptGrant := &unvalidatedGrant{
+			DeviceCodeDigest: facade4desk.Digest(testPepper(), deviceCode),
+			UserCodeDigest:   facade4desk.Digest(testPepper(), userCode),
+			Machine:          desk.MachineRef{ID: mid, Name: "corrupt"},
+			WBVersion:        "0.211.0",
+			OS:               "linux",
+			Arch:             "amd64",
+			Detail:           desk.Level("unknown"),
+			State:            dbo4desk.GrantStatePending,
+			StartedAt:        now,
+			ExpiresAt:        now.Add(10 * time.Minute),
+			IntervalSeconds:  5,
+			DeleteAfter:      now.Add(24 * time.Hour),
+		}
+		err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Set(txCtx, record.NewRecordWithData(dal4desk.NewGrantKey(corruptGrant.DeviceCodeDigest), corruptGrant))
+		})
+		if err != nil {
+			t.Fatalf("seed corrupt grant: %v", err)
+		}
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: userCode,
+			Approve:  true,
+		}); !errors.Is(err, facade4desk.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for unknown grant detail, got %v", err)
+		}
+	})
+}

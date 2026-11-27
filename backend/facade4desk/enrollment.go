@@ -73,10 +73,14 @@ func DetailDescription(level desk.Level) string {
 }
 
 func levelRank(level desk.Level) int {
-	if level == desk.LevelFull {
+	switch level {
+	case desk.LevelRepositories:
+		return 2
+	case desk.LevelFull:
 		return 3
+	default:
+		return 0
 	}
-	return 2
 }
 
 func shareLevelRank(level desk.ShareLevel) int {
@@ -90,6 +94,12 @@ func shareLevelRank(level desk.ShareLevel) int {
 	default:
 		return 0
 	}
+}
+
+func shareLevelAllowed(share desk.ShareLevel, machine desk.Level) bool {
+	shareRank := shareLevelRank(share)
+	machineRank := levelRank(machine)
+	return shareRank > 0 && machineRank > 0 && shareRank <= machineRank
 }
 
 func shareLevelForMachine(level desk.Level) desk.ShareLevel {
@@ -331,6 +341,14 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 		if !found || grant.State != dbo4desk.GrantStatePending || !now.Before(grant.ExpiresAt) {
 			return ErrUnknownCode
 		}
+		if levelRank(grant.Detail) == 0 {
+			return fmt.Errorf("%w: invalid machine detail level %q", ErrInvalidInput, grant.Detail)
+		}
+		for _, sh := range req.Shares {
+			if !shareLevelAllowed(sh.Level, grant.Detail) {
+				return fmt.Errorf("%w: share level %q exceeds machine detail level %q", ErrInvalidInput, sh.Level, grant.Detail)
+			}
+		}
 		machineKeyID := dal4desk.OwnerScopedMachineKey(userID, grant.Machine.ID)
 
 		_, personalModuleExists, err := dal4desk.GetSpaceModule(txCtx, tx, personalSpaceID)
@@ -490,8 +508,7 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 				}
 				continue
 			}
-			if isReconnect && levelRank(grant.Detail) < levelRank(existingMachine.Detail) &&
-				shareLevelRank(prevShare.Level) > levelRank(grant.Detail) {
+			if isReconnect && shareLevelRank(prevShare.Level) > levelRank(grant.Detail) {
 				oldLevel := prevShare.Level
 				prevShare.Level = shareLevelForMachine(grant.Detail)
 				prevShare.UpdatedAt = now
