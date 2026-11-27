@@ -126,12 +126,11 @@ Approving MUST, in one transaction:
   (desk-spaces#req:machine-owned-in-personal-space);
 - create a share for each selected shared space, `pending` where that space requires
   confirmation, else `active` (desk-spaces#req:share-record);
-- reserve the machine credential (REQ:machine-credential): the credential record is written
-  with a placeholder digest, because Desk keeps no secret it could later return;
 - mark the grant approved, bound to the person and the machine;
 - append the audit events (desk-spaces#req:audit-log).
 
-A grant can be approved or denied once. Denying marks it denied and stores nothing else.
+Approving writes no credential record and does not revoke an existing credential. A grant can
+be approved or denied once. Denying marks it denied and stores nothing else.
 
 #### REQ: token-polling
 
@@ -145,23 +144,26 @@ A grant can be approved or denied once. Denying marks it denied and stores nothi
 - once approved, a `desk.ConnectTokenResponse` with the credential, the machine, the personal
   space id, the shares, and exactly `desk.Scopes()`.
 
-The credential is minted on the first poll after approval, which replaces the placeholder
-digest with the credential's own digest in the same transaction. It is returned once. The grant
-is then consumed, and any further poll answers `expired_token`.
+On the first poll after approval, in one transaction, Desk MUST mint the credential, write its
+digest record, revoke the machine's previous credential on a reconnect, update the machine
+record's credential digest, and consume the grant. The credential is returned once, and any
+further poll answers `expired_token`.
 
 An approved grant stays consumable for `desk.MaxGrantSeconds` after the decision, even past
-its `expires_in`, so an approval in the last seconds of a grant still reaches the machine. If
-that window lapses unconsumed, the placeholder credential is revoked. Grants carry a
+its `expires_in`, so an approval in the last seconds of a grant still reaches the machine. An
+approved grant that is never picked up leaves no credential behind. Grants carry a
 `delete_after` time 24 hours after they expire or are consumed, and a Firestore TTL policy
 deletes them.
 
 #### REQ: reconnect-rotates
 
-Approving a grant for a machine id that the same person has already connected MUST revoke that
-machine's previous credential in the same transaction, keep the machine record and its shares,
-and update the record's facts and detail level (desk-connect#req:reconnect-rotates). When the
-detail level is lowered, every share above it is lowered with it and audited. A machine id that
-another person has connected is a different machine: machine ids are scoped to their owner.
+Approving a grant for a machine id that the same person has already connected MUST keep the
+machine record and its shares and update the record's facts and detail level
+(desk-connect#req:reconnect-rotates). When the detail level is lowered, every share above it is
+lowered with it and audited. Rotating the credential happens at token pickup, in one
+transaction: the previous credential is revoked and replaced with the newly minted one. An
+approval that is never picked up leaves the old credential valid. A machine id that another
+person has connected is a different machine: machine ids are scoped to their owner.
 
 ### Credentials
 
