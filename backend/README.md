@@ -59,3 +59,19 @@ Sneat's `const4contactus` roles are mapped to Desk's five-step role ladder (`own
 - **Personal space creation host requirement:** `spaces4desk.Adapter.EnsurePersonalSpace` delegates to `facade4spaceus.CreateSpace`, which requires the host (`sneat-go`) to have registered `contactus`'s `ContactusSpaceContributor` at startup (done by `contactus.Extension()`). If unregistered, personal space creation fails closed.
 - **Personal space creation and authority admission:** Users enrolled in Sneat's authority system (`ext/auth/authorityPrincipals/{uid}`) require a verified native authority admission on the context to create a new space. Because Desk handlers only hold a plain user ID, `EnsurePersonalSpace` fails closed with `spaces4desk: personal space requires authority admission; create it in Sneat first` when such a user has no personal space yet.
 - **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential, per-user, and per-IP quotas in process (self-evicting idle entries and capped at 100k entries). Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.
+
+## End-to-End Journey Test (`//go:build e2e`)
+
+`journey/journey_e2e_test.go` exercises the full Desk journey against a real `wb` CLI and daemon (`wb desk connect` → approval via `GET /v0/desk/connect/grant` and `POST /v0/desk/connect/decide` → daemon startup & automatic `repositories`-detail publish → `wb desk status` → `wb desk push` with throughput → `wb desk disconnect` and `401` on the revoked credential).
+
+It is guarded by `//go:build e2e` so the default `go test ./...` stays fast and hermetic.
+
+```sh
+cd backend
+go test -tags e2e -count=1 -run Journey -v ./...
+```
+
+Notes:
+- **Storage:** Instead of running the Firestore emulator, the test runs an in-memory `dalgo2memory` (`FirestoreProfile`) database wrapped with `firestorepolicy.ProtectRootCollections` behind the real `facade4desk`/`api4desk`/`deskext` HTTP stack on a loopback `httptest` server (with local hosts allowed, matching `DESK_ALLOW_LOCAL_HOSTS=true`).
+- **`wb` binary:** Built automatically into a temporary directory from the exact `github.com/sneat-dev/wb` module version pinned in `go.mod` (located via `go list -m -f '{{.Dir}}' github.com/sneat-dev/wb`).
+- **Isolation:** The daemon and CLI run with isolated `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `WB_PROJECTS_ROOT`, loopback listen port, and a tiny temporary git fleet; no network beyond localhost is used, and all child processes are stopped and cleaned up in `t.Cleanup`.
