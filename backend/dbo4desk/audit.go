@@ -15,6 +15,10 @@ const (
 	AuditShareRevoked        AuditAction = "share_revoked"
 )
 
+// AuditReasonMembershipLost records that an existing share was revoked during
+// reconnect because the user no longer holds contributor+ membership in the space.
+const AuditReasonMembershipLost = "membership_lost"
+
 // Valid reports whether action is a known AuditAction.
 func (a AuditAction) Valid() bool {
 	switch a {
@@ -43,6 +47,7 @@ type AuditEventDbo struct {
 	LevelBefore string      `json:"level_before,omitempty" firestore:"level_before,omitempty"`
 	LevelAfter  string      `json:"level_after,omitempty" firestore:"level_after,omitempty"`
 	ShareState  string      `json:"share_state,omitempty" firestore:"share_state,omitempty"`
+	Reason      string      `json:"reason,omitempty" firestore:"reason,omitempty"`
 }
 
 // Validate checks the audit event record.

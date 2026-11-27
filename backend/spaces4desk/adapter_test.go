@@ -823,6 +823,154 @@ func TestDecideGrantRefusesConcurrentDemotionInTransaction(t *testing.T) {
 	}
 }
 
+func TestReconnectWithRealContactusRevokesLostSharesAndKeepsIntact(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	protectedDB, err := firestorepolicy.ProtectRootCollections(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	if err != nil {
+		t.Fatalf("ProtectRootCollections: %v", err)
+	}
+	now := time.Date(2026, 11, 27, 16, 0, 0, 0, time.UTC)
+
+	seedUser(t, protectedDB, "carol", newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{
+		"personal_carol": {
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypePersonal, Title: "Carol", Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleOwner},
+		},
+		"team_demoted": {
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypeTeam, Title: "Demoted Team", Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleContributor},
+		},
+		"team_archived": {
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypeTeam, Title: "Archived Contact Team", Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleContributor},
+		},
+		"team_removed": {
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypeTeam, Title: "Removed Team", Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleContributor},
+		},
+		"team_intact": {
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypeTeam, Title: "Intact Team", Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleContributor},
+		},
+	}))
+	seedSpaceWithStatus(t, protectedDB, "personal_carol", coretypes.SpaceTypePersonal, "Carol", dbmodels.StatusActive, []string{"carol"}, now)
+	for _, sid := range []string{"team_demoted", "team_archived", "team_removed", "team_intact"} {
+		seedSpaceWithStatus(t, protectedDB, sid, coretypes.SpaceTypeTeam, sid, dbmodels.StatusActive, []string{"carol"}, now)
+		seedContactusMembership(t, protectedDB, sid, "c_"+sid, "carol",
+			[]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleContributor},
+			[]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleContributor},
+			dbmodels.StatusActive, true, true, now)
+	}
+
+	adapter, err := spaces4desk.NewAdapter(protectedDB)
+	if err != nil {
+		t.Fatalf("NewAdapter: %v", err)
+	}
+	svc, err := facade4desk.NewService(facade4desk.Config{
+		DB:     protectedDB,
+		Pepper: bytes.Repeat([]byte{0x55}, 32),
+		Spaces: adapter,
+	})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	const mid = "073456789abcdef0123456789abcdef0"
+	s1, err := svc.ConnectStart(ctx, desk.ConnectStartRequest{
+		SchemaVersion: desk.SchemaVersion,
+		Machine:       desk.MachineRef{ID: mid, Name: "workstation"},
+		WBVersion:     "0.211.0",
+		OS:            "linux",
+		Arch:          "amd64",
+		Detail:        desk.LevelFull,
+	})
+	if err != nil {
+		t.Fatalf("ConnectStart initial: %v", err)
+	}
+	if _, err := svc.DecideGrant(ctx, "carol", facade4desk.DecideGrantRequest{
+		UserCode: s1.UserCode,
+		Approve:  true,
+		Shares: []facade4desk.DecideShare{
+			{SpaceID: "team_demoted", Level: desk.ShareFull},
+			{SpaceID: "team_archived", Level: desk.ShareRepositories},
+			{SpaceID: "team_removed", Level: desk.ShareSummary},
+			{SpaceID: "team_intact", Level: desk.ShareRepositories},
+		},
+	}); err != nil {
+		t.Fatalf("DecideGrant initial: %v", err)
+	}
+
+	// Mutate authoritative contactus records (leaving stale users/carol.spaces untouched):
+	// 1. Demote carol in team_demoted to spectator.
+	seedContactusMembership(t, protectedDB, "team_demoted", "c_team_demoted", "carol",
+		[]string{const4contactus.SpaceMemberRoleSpectator},
+		[]string{const4contactus.SpaceMemberRoleSpectator},
+		dbmodels.StatusActive, true, true, now)
+	// 2. Archive carol's contact in team_archived (and remove brief from ext/contactus as SetContactsStatus does).
+	seedContactusMembership(t, protectedDB, "team_archived", "", "carol",
+		nil, nil, dbmodels.StatusArchived, true, false, now)
+	if err := protectedDB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		c := dal4contactus.NewContactEntryWithData("team_archived", "c_team_archived",
+			newValidContactDbo("carol", dbmodels.StatusArchived, []string{const4contactus.SpaceMemberRoleContributor}, now))
+		return tx.Set(txCtx, c.Record)
+	}); err != nil {
+		t.Fatalf("archive contact: %v", err)
+	}
+	// 3. Remove carol from team_removed (removed from UserIDs and Contacts).
+	seedContactusMembership(t, protectedDB, "team_removed", "", "carol",
+		nil, nil, dbmodels.StatusDeleted, false, false, now)
+	// 4. team_intact remains contributor + active.
+
+	// Reconnect without re-requesting any shares.
+	s2, err := svc.ConnectStart(ctx, desk.ConnectStartRequest{
+		SchemaVersion: desk.SchemaVersion,
+		Machine:       desk.MachineRef{ID: mid, Name: "workstation"},
+		WBVersion:     "0.211.0",
+		OS:            "linux",
+		Arch:          "amd64",
+		Detail:        desk.LevelFull,
+	})
+	if err != nil {
+		t.Fatalf("ConnectStart reconnect: %v", err)
+	}
+	decided, err := svc.DecideGrant(ctx, "carol", facade4desk.DecideGrantRequest{
+		UserCode: s2.UserCode,
+		Approve:  true,
+	})
+	if err != nil {
+		t.Fatalf("DecideGrant reconnect: %v", err)
+	}
+	if len(decided.Shares) != 1 || decided.Shares[0].SpaceID != "team_intact" || decided.Shares[0].State != desk.ShareActive {
+		t.Fatalf("expected only team_intact kept on reconnect, got %+v", decided.Shares)
+	}
+
+	mk := dal4desk.OwnerScopedMachineKey("carol", mid)
+	for _, sid := range []string{"team_demoted", "team_archived", "team_removed"} {
+		sh, ok, err := dal4desk.GetShare(ctx, protectedDB, sid, mk)
+		if err != nil || !ok || sh.State != dbo4desk.ShareStateRevoked {
+			t.Fatalf("expected %s share revoked, got ok=%v sh=%+v err=%v", sid, ok, sh, err)
+		}
+		audits, err := dal4desk.ListAuditEvents(ctx, protectedDB, sid)
+		if err != nil {
+			t.Fatalf("ListAuditEvents(%s): %v", sid, err)
+		}
+		var foundRevoke bool
+		for _, ev := range audits {
+			if ev.Action == dbo4desk.AuditShareRevoked && ev.Reason == dbo4desk.AuditReasonMembershipLost {
+				foundRevoke = true
+			}
+		}
+		if !foundRevoke {
+			t.Fatalf("expected AuditShareRevoked(reason=%q) in %s, got %+v", dbo4desk.AuditReasonMembershipLost, sid, audits)
+		}
+	}
+	shIntact, ok, err := dal4desk.GetShare(ctx, protectedDB, "team_intact", mk)
+	if err != nil || !ok || shIntact.State != dbo4desk.ShareStateActive {
+		t.Fatalf("expected team_intact active, got ok=%v sh=%+v err=%v", ok, shIntact, err)
+	}
+}
+
 type failingGetDB struct {
 	dal.DB
 	failOnKey string

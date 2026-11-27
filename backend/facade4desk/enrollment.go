@@ -360,16 +360,9 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 
 		spaceModules := make(map[string]*dbo4desk.SpaceModuleDbo, len(spaceIDs))
 		existingShares := make(map[string]*dbo4desk.ShareDbo, len(spaceIDs))
+		eligibleInTx := make(map[string]bool, len(spaceIDs))
 		for _, sid := range spaceIDs {
-			if _, isRequested := requestedShares[sid]; isRequested {
-				role, spaceType, err := s.spaces.MemberRoleTx(txCtx, tx, userID, sid)
-				if err != nil {
-					return err
-				}
-				if !IsEligibleSpace(SpaceSummary{SpaceID: sid, SpaceType: spaceType, Role: role}) {
-					return fmt.Errorf("%w: space %q is not eligible", ErrInvalidSpace, sid)
-				}
-			}
+			_, isRequested := requestedShares[sid]
 			mod, modFound, err := dal4desk.GetSpaceModule(txCtx, tx, sid)
 			if err != nil {
 				return err
@@ -384,6 +377,19 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 			if shFound {
 				existingShares[sid] = sh
 			}
+			// Re-verify authoritative membership inside the approval transaction for
+			// every requested share and every existing non-revoked share on reconnect.
+			if isRequested || (shFound && sh.State != dbo4desk.ShareStateRevoked) {
+				role, spaceType, err := s.spaces.MemberRoleTx(txCtx, tx, userID, sid)
+				if err != nil {
+					return err
+				}
+				eligible := IsEligibleSpace(SpaceSummary{SpaceID: sid, SpaceType: spaceType, Role: role})
+				if isRequested && !eligible {
+					return fmt.Errorf("%w: space %q is not eligible", ErrInvalidSpace, sid)
+				}
+				eligibleInTx[sid] = eligible
+			}
 		}
 
 		// === WRITE PHASE ===
@@ -397,7 +403,7 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 		}
 
 		var audits []*dbo4desk.AuditEventDbo
-		newAudit := func(spaceID string, action dbo4desk.AuditAction, before, after, shareState string) error {
+		newAudit := func(spaceID string, action dbo4desk.AuditAction, before, after, shareState, reason string) error {
 			id, idErr := GenerateID(s.rand)
 			if idErr != nil {
 				return idErr
@@ -413,6 +419,7 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 				LevelBefore: before,
 				LevelAfter:  after,
 				ShareState:  shareState,
+				Reason:      reason,
 			})
 			return nil
 		}
@@ -453,7 +460,7 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 				if prevShare != nil && prevShare.State != dbo4desk.ShareStateRevoked {
 					before = string(prevShare.Level)
 				}
-				if err := newAudit(sid, dbo4desk.AuditShareCreated, before, string(reqLevel), string(state)); err != nil {
+				if err := newAudit(sid, dbo4desk.AuditShareCreated, before, string(reqLevel), string(state), ""); err != nil {
 					return err
 				}
 				finalShares = append(finalShares, desk.Share{
@@ -465,8 +472,22 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 				continue
 			}
 
-			// Reconnect keeps existing non-revoked shares; lower any share above a lowered machine level.
+			// Reconnect re-checks existing non-revoked shares; revoke any whose space
+			// no longer qualifies without refusing the approval, and lower any kept
+			// share above a lowered machine level.
 			if prevShare == nil || prevShare.State == dbo4desk.ShareStateRevoked {
+				continue
+			}
+			if !eligibleInTx[sid] {
+				oldLevel := prevShare.Level
+				prevShare.State = dbo4desk.ShareStateRevoked
+				prevShare.UpdatedAt = now
+				if err := dal4desk.SetShare(txCtx, tx, prevShare); err != nil {
+					return err
+				}
+				if err := newAudit(sid, dbo4desk.AuditShareRevoked, string(oldLevel), "", string(dbo4desk.ShareStateRevoked), dbo4desk.AuditReasonMembershipLost); err != nil {
+					return err
+				}
 				continue
 			}
 			if isReconnect && levelRank(grant.Detail) < levelRank(existingMachine.Detail) &&
@@ -477,7 +498,7 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 				if err := dal4desk.SetShare(txCtx, tx, prevShare); err != nil {
 					return err
 				}
-				if err := newAudit(sid, dbo4desk.AuditShareLowered, string(oldLevel), string(prevShare.Level), string(prevShare.State)); err != nil {
+				if err := newAudit(sid, dbo4desk.AuditShareLowered, string(oldLevel), string(prevShare.Level), string(prevShare.State), ""); err != nil {
 					return err
 				}
 			}
@@ -510,11 +531,11 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 			machine.LastSnapshotHash = existingMachine.LastSnapshotHash
 			machine.LastSnapshotAt = existingMachine.LastSnapshotAt
 			machine.CreatedAt = existingMachine.CreatedAt
-			if err := newAudit(personalSpaceID, dbo4desk.AuditMachineReconnected, string(existingMachine.Detail), string(grant.Detail), ""); err != nil {
+			if err := newAudit(personalSpaceID, dbo4desk.AuditMachineReconnected, string(existingMachine.Detail), string(grant.Detail), "", ""); err != nil {
 				return err
 			}
 		} else {
-			if err := newAudit(personalSpaceID, dbo4desk.AuditMachineConnected, "", string(grant.Detail), ""); err != nil {
+			if err := newAudit(personalSpaceID, dbo4desk.AuditMachineConnected, "", string(grant.Detail), "", ""); err != nil {
 				return err
 			}
 		}

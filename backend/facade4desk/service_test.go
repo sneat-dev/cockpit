@@ -2241,3 +2241,267 @@ func TestDecideGrantReChecksMembershipInsideApprovalTransaction(t *testing.T) {
 		}
 	})
 }
+
+func TestReconnectReChecksExistingSharesMembership(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	seedInitial := func(t *testing.T, mid string) (*facade4desk.Service, dal.DB, *fakeSpaces) {
+		t.Helper()
+		svc, db, _, spaces := newTestService(t)
+		spaces.spaces["u1"] = []facade4desk.SpaceSummary{
+			{SpaceID: "team_a", SpaceType: coretypes.SpaceTypeTeam, Title: "Team A", Role: const4contactus.SpaceMemberRoleContributor},
+			{SpaceID: "team_b", SpaceType: coretypes.SpaceTypeTeam, Title: "Team B", Role: const4contactus.SpaceMemberRoleAdmin},
+		}
+		s1, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if err != nil {
+			t.Fatalf("ConnectStart initial: %v", err)
+		}
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s1.UserCode,
+			Approve:  true,
+			Shares: []facade4desk.DecideShare{
+				{SpaceID: "team_a", Level: desk.ShareFull},
+				{SpaceID: "team_b", Level: desk.ShareRepositories},
+			},
+		}); err != nil {
+			t.Fatalf("DecideGrant initial: %v", err)
+		}
+		return svc, db, spaces
+	}
+
+	t.Run("reconnect after demotion revokes existing share and audits membership_lost while keeping intact shares", func(t *testing.T) {
+		t.Parallel()
+		const mid = "e13456789abcdef0123456789abcdef0"
+		svc, db, spaces := seedInitial(t, mid)
+
+		// Demote user in team_a to spectator; team_b remains admin.
+		spaces.spaces["u1"] = []facade4desk.SpaceSummary{
+			{SpaceID: "team_a", SpaceType: coretypes.SpaceTypeTeam, Title: "Team A", Role: const4contactus.SpaceMemberRoleSpectator},
+			{SpaceID: "team_b", SpaceType: coretypes.SpaceTypeTeam, Title: "Team B", Role: const4contactus.SpaceMemberRoleAdmin},
+		}
+
+		s2, err := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if err != nil {
+			t.Fatalf("ConnectStart reconnect: %v", err)
+		}
+		res, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+		})
+		if err != nil {
+			t.Fatalf("DecideGrant reconnect should succeed and revoke lost share: %v", err)
+		}
+		if len(res.Shares) != 1 || res.Shares[0].SpaceID != "team_b" || res.Shares[0].State != desk.ShareActive {
+			t.Fatalf("expected only team_b share kept, got %+v", res.Shares)
+		}
+		mk := dal4desk.OwnerScopedMachineKey("u1", mid)
+		shA, foundA, err := dal4desk.GetShare(ctx, db, "team_a", mk)
+		if err != nil || !foundA || shA.State != dbo4desk.ShareStateRevoked {
+			t.Fatalf("expected team_a share revoked, got found=%v share=%+v err=%v", foundA, shA, err)
+		}
+		shB, foundB, err := dal4desk.GetShare(ctx, db, "team_b", mk)
+		if err != nil || !foundB || shB.State != dbo4desk.ShareStateActive {
+			t.Fatalf("expected team_b share still active, got found=%v share=%+v err=%v", foundB, shB, err)
+		}
+		m, foundM, err := dal4desk.GetMachine(ctx, db, "personal_u1", mk)
+		if err != nil || !foundM || len(m.SharedSpaceIDs) != 1 || m.SharedSpaceIDs[0] != "team_b" {
+			t.Fatalf("expected machine SharedSpaceIDs=[team_b], got %+v err=%v", m, err)
+		}
+		audits, err := dal4desk.ListAuditEvents(ctx, db, "team_a")
+		if err != nil {
+			t.Fatalf("ListAuditEvents(team_a): %v", err)
+		}
+		var foundRevoke bool
+		for _, ev := range audits {
+			if ev.Action == dbo4desk.AuditShareRevoked && ev.Reason == dbo4desk.AuditReasonMembershipLost &&
+				ev.LevelBefore == string(desk.ShareFull) && ev.ShareState == string(dbo4desk.ShareStateRevoked) {
+				foundRevoke = true
+			}
+		}
+		if !foundRevoke {
+			t.Fatalf("expected AuditShareRevoked with reason=%q in team_a audits, got %+v", dbo4desk.AuditReasonMembershipLost, audits)
+		}
+	})
+
+	t.Run("reconnect after archival or removal revokes existing share and audits membership_lost", func(t *testing.T) {
+		t.Parallel()
+		const mid = "e23456789abcdef0123456789abcdef0"
+		svc, db, spaces := seedInitial(t, mid)
+
+		// User removed/archived from both spaces.
+		spaces.spaces["u1"] = nil
+
+		s2, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		res, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+		})
+		if err != nil {
+			t.Fatalf("DecideGrant reconnect: %v", err)
+		}
+		if len(res.Shares) != 0 {
+			t.Fatalf("expected 0 shares kept after removal, got %+v", res.Shares)
+		}
+		mk := dal4desk.OwnerScopedMachineKey("u1", mid)
+		for _, sid := range []string{"team_a", "team_b"} {
+			sh, ok, err := dal4desk.GetShare(ctx, db, sid, mk)
+			if err != nil || !ok || sh.State != dbo4desk.ShareStateRevoked {
+				t.Fatalf("expected %s share revoked, got ok=%v sh=%+v err=%v", sid, ok, sh, err)
+			}
+			audits, err := dal4desk.ListAuditEvents(ctx, db, sid)
+			if err != nil {
+				t.Fatalf("ListAuditEvents(%s): %v", sid, err)
+			}
+			var foundRevoke bool
+			for _, ev := range audits {
+				if ev.Action == dbo4desk.AuditShareRevoked && ev.Reason == dbo4desk.AuditReasonMembershipLost {
+					foundRevoke = true
+				}
+			}
+			if !foundRevoke {
+				t.Fatalf("expected membership_lost audit in %s, got %+v", sid, audits)
+			}
+		}
+	})
+
+	t.Run("reconnect with membership intact keeps existing shares without revocation audit", func(t *testing.T) {
+		t.Parallel()
+		const mid = "e33456789abcdef0123456789abcdef0"
+		svc, db, _ := seedInitial(t, mid)
+
+		s2, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		res, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+		})
+		if err != nil {
+			t.Fatalf("DecideGrant reconnect: %v", err)
+		}
+		if len(res.Shares) != 2 {
+			t.Fatalf("expected 2 shares kept, got %+v", res.Shares)
+		}
+		for _, sid := range []string{"team_a", "team_b"} {
+			audits, err := dal4desk.ListAuditEvents(ctx, db, sid)
+			if err != nil {
+				t.Fatalf("ListAuditEvents(%s): %v", sid, err)
+			}
+			for _, ev := range audits {
+				if ev.Action == dbo4desk.AuditShareRevoked {
+					t.Fatalf("unexpected revoke audit in %s when membership intact: %+v", sid, ev)
+				}
+			}
+		}
+	})
+
+	t.Run("reconnect requesting an ineligible space still refuses the whole approval", func(t *testing.T) {
+		t.Parallel()
+		const mid = "e43456789abcdef0123456789abcdef0"
+		svc, _, spaces := seedInitial(t, mid)
+		spaces.memberRoleTxFn = func(_ context.Context, _ dal.ReadwriteTransaction, _, sid string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+			if sid == "team_a" {
+				return const4contactus.SpaceMemberRoleSpectator, coretypes.SpaceTypeTeam, nil
+			}
+			return const4contactus.SpaceMemberRoleAdmin, coretypes.SpaceTypeTeam, nil
+		}
+		s2, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+			Shares:   []facade4desk.DecideShare{{SpaceID: "team_a", Level: desk.ShareRepositories}},
+		}); !errors.Is(err, facade4desk.ErrInvalidSpace) {
+			t.Fatalf("expected ErrInvalidSpace when requested space fails re-check, got %v", err)
+		}
+	})
+
+	t.Run("reconnect aborts cleanly on membership read, share write, or audit id error during revocation", func(t *testing.T) {
+		t.Parallel()
+		const mid = "e53456789abcdef0123456789abcdef0"
+		boom := errors.New("tx fault")
+
+		// 1. MemberRoleTx error on an existing (unrequested) share.
+		svc, _, spaces := seedInitial(t, mid)
+		spaces.memberRoleTxFn = func(_ context.Context, _ dal.ReadwriteTransaction, _, _ string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+			return "", "", boom
+		}
+		s2, _ := svc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+		if _, err := svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+			UserCode: s2.UserCode,
+			Approve:  true,
+		}); !errors.Is(err, boom) {
+			t.Fatalf("expected boom from existing share MemberRoleTx, got %v", err)
+		}
+
+		// 2. Share write failure and audit ID failure during reconnect revocation roll back cleanly.
+		for _, useErrRand := range []bool{false, true} {
+			rawDB := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+			fdb := &faultDB{DB: rawDB, err: boom}
+			sp := &fakeSpaces{
+				personal: map[string]string{"u1": "personal_u1"},
+				spaces: map[string][]facade4desk.SpaceSummary{
+					"u1": {{SpaceID: "team_a", SpaceType: coretypes.SpaceTypeTeam, Title: "Team A", Role: const4contactus.SpaceMemberRoleContributor}},
+				},
+			}
+			initSvc, err := facade4desk.NewService(facade4desk.Config{
+				DB:     rawDB,
+				Pepper: testPepper(),
+				Spaces: sp,
+			})
+			if err != nil {
+				t.Fatalf("NewService: %v", err)
+			}
+			sInit, _ := initSvc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+			if _, err := initSvc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+				UserCode: sInit.UserCode,
+				Approve:  true,
+				Shares:   []facade4desk.DecideShare{{SpaceID: "team_a", Level: desk.ShareFull}},
+			}); err != nil {
+				t.Fatalf("initial DecideGrant: %v", err)
+			}
+			// Demote user so reconnect tries to revoke team_a.
+			sp.spaces["u1"] = nil
+			sReconn, _ := initSvc.ConnectStart(ctx, startReq(mid, desk.LevelFull, ""))
+
+			if useErrRand {
+				randSvc, _ := facade4desk.NewService(facade4desk.Config{
+					DB:     rawDB,
+					Pepper: testPepper(),
+					Spaces: sp,
+					Rand:   errReader{},
+				})
+				if _, err := randSvc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+					UserCode: sReconn.UserCode,
+					Approve:  true,
+				}); err == nil {
+					t.Fatal("expected rand failure during revoke audit")
+				}
+				continue
+			}
+
+			faultSvc, _ := facade4desk.NewService(facade4desk.Config{
+				DB:     fdb,
+				Pepper: testPepper(),
+				Spaces: sp,
+			})
+			// Step failAt through the transaction until SetShare fails.
+			var sawBoom bool
+			for step := 1; step <= 12; step++ {
+				fdb.mu.Lock()
+				fdb.count = 0
+				fdb.failAt = step
+				fdb.mu.Unlock()
+				if _, err := faultSvc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{
+					UserCode: sReconn.UserCode,
+					Approve:  true,
+				}); errors.Is(err, boom) {
+					sawBoom = true
+				} else if err == nil {
+					break
+				}
+			}
+			if !sawBoom {
+				t.Fatal("expected faultDB to inject boom during reconnect revocation")
+			}
+		}
+	})
+}
