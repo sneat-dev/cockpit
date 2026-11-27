@@ -1,0 +1,76 @@
+// Package facade4desk implements Desk enrollment, approval, credential
+// lifecycle, snapshot ingest, heartbeat handling, and rate limiting.
+package facade4desk
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-dev/wb/api/desk"
+)
+
+// Clock supplies the current UTC time.
+type Clock interface {
+	Now() time.Time
+}
+
+// RealClock uses the system wall clock.
+type RealClock struct{}
+
+// Now returns the current UTC time.
+func (RealClock) Now() time.Time { return time.Now().UTC() }
+
+// ViewerInfo identifies the signed-in Sneat user for approval routes.
+type ViewerInfo struct {
+	Authenticated bool
+	UserID        string
+}
+
+// Viewer extracts the signed-in user identity from an HTTP request.
+type Viewer interface {
+	Viewer(r *http.Request) (ViewerInfo, error)
+}
+
+// SpaceSummary describes a space a user belongs to, with their role and Desk settings.
+type SpaceSummary struct {
+	SpaceID                  string
+	SpaceType                coretypes.SpaceType
+	Title                    string
+	Role                     const4contactus.SpaceMemberRole
+	RequireShareConfirmation bool
+	RequestedLevel           desk.ShareLevel
+	SnapshotHistoryDays      int
+}
+
+// Spaces integrates Desk with Sneat space membership and personal space lifecycle.
+type Spaces interface {
+	// PersonalSpaceID returns the user's personal space ID, or "" if not yet created.
+	PersonalSpaceID(ctx context.Context, userID string) (string, error)
+	// EnsurePersonalSpace returns the user's personal space ID, creating it if needed.
+	EnsurePersonalSpace(ctx context.Context, userID string) (string, error)
+	// UserSpaces returns the spaces the user is a member of with roles and Desk settings.
+	UserSpaces(ctx context.Context, userID string) ([]SpaceSummary, error)
+}
+
+// AccountStatus reports whether a Sneat user account is still active.
+// If nil on Service, account status is assumed active unless credentials are revoked.
+type AccountStatus interface {
+	IsAccountActive(ctx context.Context, userID string) (bool, error)
+}
+
+// LimitBucket identifies a rate-limited Desk operation.
+type LimitBucket string
+
+const (
+	LimitSnapshot     LimitBucket = "snapshot"
+	LimitHeartbeat    LimitBucket = "heartbeat"
+	LimitConnectStart LimitBucket = "connect_start"
+)
+
+// Limiter decides whether a request for (bucket, key) is within rate limits.
+type Limiter interface {
+	Allow(ctx context.Context, bucket LimitBucket, key string) (allowed bool, retryAfter time.Duration, err error)
+}

@@ -1,0 +1,15 @@
+package facade4desk
+
+import "errors"
+
+// Domain sentinel errors mapped by api4desk to spec status codes.
+var (
+	ErrNotConfigured        = errors.New("desk: service not configured")
+	ErrUnauthorized         = errors.New("desk: unauthorized")
+	ErrNotFound             = errors.New("desk: not found")
+	ErrUnknownCode          = errors.New("desk: unknown_code")
+	ErrInvalidInput         = errors.New("desk: invalid input")
+	ErrInvalidSpace         = errors.New("desk: invalid space")
+	ErrDetailExceedsMachine = errors.New("desk: detail exceeds machine level")
+	ErrTaskKeyMismatch      = errors.New("desk: task_key_id mismatch")
+)
