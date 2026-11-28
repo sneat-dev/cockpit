@@ -1,0 +1,21 @@
+# Compiled output
+dist
+tmp
+out-tsc
+
+# Dependencies
+node_modules
+
+# Misc
+coverage
+.angular
+.nx/cache
+.nx/workspace-data
+.nx/polygraph
+.nx/self-healing
+.playwright-mcp
+playwright-report
+test-results
+vite.config.*.timestamp*
+vitest.config.*.timestamp*
+__screenshots__/

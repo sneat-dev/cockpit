@@ -1,0 +1,109 @@
+{
+  "name": "desk-app",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "desk",
+  "sourceRoot": "apps/desk-app/src",
+  "tags": ["domain:desk", "layer:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/desk-app",
+        "browser": "apps/desk-app/src/main.ts",
+        "tsConfig": "apps/desk-app/tsconfig.app.json",
+        "inlineStyleLanguage": "scss",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "apps/desk-app/public"
+          }
+        ],
+        "styles": ["apps/desk-app/src/styles.scss"]
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "4mb",
+              "maximumError": "6mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true
+        },
+        "e2e": {
+          "outputPath": "dist/apps/desk-app-e2e",
+          "optimization": true,
+          "outputHashing": "all",
+          "fileReplacements": [
+            {
+              "replace": "apps/desk-app/src/app/auth/provide-desk-auth.ts",
+              "with": "apps/desk-app/src/app/auth/provide-desk-auth.e2e.ts"
+            }
+          ]
+        }
+      },
+      "defaultConfiguration": "production"
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "@angular/build:dev-server",
+      "options": {
+        "proxyConfig": "apps/desk-app/proxy.conf.cjs"
+      },
+      "configurations": {
+        "production": {
+          "buildTarget": "desk-app:build:production"
+        },
+        "development": {
+          "buildTarget": "desk-app:build:development"
+        },
+        "e2e": {
+          "buildTarget": "desk-app:build:e2e"
+        }
+      },
+      "defaultConfiguration": "development"
+    },
+    "test": {
+      "executor": "@angular/build:unit-test",
+      "options": {
+        "watch": false,
+        "runnerConfig": "apps/desk-app/vitest.config.ts"
+      }
+    },
+    "serve-static": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "desk-app:build:production",
+        "host": "127.0.0.1",
+        "port": 4200,
+        "staticFilePath": "dist/apps/desk-app/browser",
+        "spa": true
+      }
+    },
+    "serve-e2e": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "desk-app:build:e2e",
+        "host": "127.0.0.1",
+        "port": 4200,
+        "staticFilePath": "dist/apps/desk-app-e2e/browser",
+        "spa": true
+      }
+    }
+  }
+}

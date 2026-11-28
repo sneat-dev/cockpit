@@ -1,0 +1,9 @@
+{
+  "name": "desk-app-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/desk-app-e2e/src",
+  "implicitDependencies": ["desk-app"],
+  "targets": {},
+  "tags": ["domain:desk", "layer:e2e"]
+}
