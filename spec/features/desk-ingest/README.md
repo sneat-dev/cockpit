@@ -223,18 +223,21 @@ It answers `204`, and `404` once the machine is already gone.
 7. otherwise store the snapshot as the latest, append it to history, update the machine record's
    hash and time, and answer a `desk.SnapshotReceipt`.
 
-Ingest stores the envelope gzip-compressed. One that exceeds 900 KiB compressed is refused with
-`413`, because a Firestore document holds at most 1 MiB. History entries carry an `expire_at`
-of `snapshot_history_days` after they are written, and a Firestore TTL policy deletes them.
-Ingest stores the envelope as the machine sent it. It never adds, joins, or infers anything the
-machine withheld.
+Ingest stores the envelope gzip-compressed. When a `full` request carries `repositories_envelope`,
+Ingest stores it gzip-compressed in the latest snapshot only (never in history), and the 900 KiB
+compressed cap applies to the sum of both compressed envelopes so the Firestore document stays
+below 1 MiB (refused with `413` above that). History entries carry an `expire_at` of
+`snapshot_history_days` after they are written, and a Firestore TTL policy deletes them. Ingest
+stores the envelope as the machine sent it. It never adds, joins, or infers anything the machine
+withheld.
 
 #### REQ: heartbeat-acceptance
 
 `POST /machines/self/heartbeat` MUST validate the `desk.HeartbeatRequest` and update only the
-machine record's last heartbeat time and WB version, then answer `204`. A heartbeat never
-writes snapshot history. Ingest writes the heartbeat time at most once a minute per machine,
-and answers `204` without writing in between.
+machine record's last heartbeat time, WB version, heartbeat interval, and last error, then answer
+`204`. A heartbeat never writes snapshot history. Ingest writes at most once a minute per machine
+and answers `204` without writing in between, except that a changed `last_error` is written
+immediately inside the throttle window.
 
 #### REQ: machine-self
 
@@ -257,8 +260,9 @@ and, per client address:
 
 It limits the approval page's `GET /connect/grant` and `POST /connect/decide` to 30 an hour per
 signed-in user and 60 an hour per client address, so user codes cannot be guessed (RFC 8628
-§5.1). The client address is `CF-Connecting-IP` on a request that passed the origin-secret
-check, and the connection's address otherwise. `X-Forwarded-For` is never trusted.
+§5.1). It limits `GET /v0/desk/spaces/{space}/fleet` (`fleet_read`) to 120 a minute per signed-in
+user, with bursts of 20. The client address is `CF-Connecting-IP` on a request that passed the
+origin-secret check, and the connection's address otherwise. `X-Forwarded-For` is never trusted.
 
 Over a limit it answers `429` with `Retry-After`. The daemon's own cadence (a snapshot only on
 change and at most once per minimum interval, a heartbeat every few minutes) never reaches these

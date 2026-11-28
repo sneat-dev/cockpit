@@ -545,6 +545,8 @@ func (s *Service) DecideGrant(ctx context.Context, userID string, req DecideGran
 			machine.CredentialDigest = existingMachine.CredentialDigest
 			machine.TaskKeyID = existingMachine.TaskKeyID
 			machine.LastHeartbeatAt = existingMachine.LastHeartbeatAt
+			machine.HeartbeatIntervalSeconds = existingMachine.HeartbeatIntervalSeconds
+			machine.LastError = existingMachine.LastError
 			machine.LastSnapshotHash = existingMachine.LastSnapshotHash
 			machine.LastSnapshotAt = existingMachine.LastSnapshotAt
 			machine.CreatedAt = existingMachine.CreatedAt

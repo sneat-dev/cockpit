@@ -527,21 +527,83 @@ func TestUserSpacesUsesAuthoritativeContactusMembership(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserSpaces: %v", err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("expected 3 eligible spaces, got %d: %+v", len(got), got)
+	// Readable team/company spaces (spectator or above), sorted by SpaceID:
+	// corp_default (admin), team_creator_only (spectator via member), team_custom (owner),
+	// team_demoted_spectator (spectator), team_drifted_contact (spectator via minRole),
+	// team_promoted (contributor).
+	if len(got) != 6 {
+		t.Fatalf("expected 6 readable spaces, got %d: %+v", len(got), got)
 	}
-	// Sorted by SpaceID: corp_default, team_custom, team_promoted.
-	if got[0].SpaceID != "corp_default" || got[0].Role != const4contactus.SpaceMemberRoleAdmin ||
-		!got[0].RequireShareConfirmation || got[0].RequestedLevel != desk.ShareRepositories || got[0].SnapshotHistoryDays != 30 {
-		t.Fatalf("unexpected corp_default: %+v", got[0])
+	byID := make(map[string]facade4desk.SpaceSummary, len(got))
+	for _, sp := range got {
+		byID[sp.SpaceID] = sp
 	}
-	if got[1].SpaceID != "team_custom" || got[1].Role != const4contactus.SpaceMemberRoleOwner ||
-		!got[1].RequireShareConfirmation || got[1].RequestedLevel != desk.ShareSummary || got[1].SnapshotHistoryDays != 60 {
-		t.Fatalf("unexpected team_custom: %+v", got[1])
+	if sp := byID["corp_default"]; sp.Role != const4contactus.SpaceMemberRoleAdmin ||
+		!sp.RequireShareConfirmation || sp.RequestedLevel != desk.ShareRepositories || sp.SnapshotHistoryDays != 30 {
+		t.Fatalf("unexpected corp_default: %+v", sp)
 	}
-	if got[2].SpaceID != "team_promoted" || got[2].Title != "Promoted Team" || got[2].Role != const4contactus.SpaceMemberRoleContributor ||
-		got[2].RequireShareConfirmation || got[2].RequestedLevel != desk.ShareRepositories || got[2].SnapshotHistoryDays != 30 {
-		t.Fatalf("unexpected team_promoted: %+v", got[2])
+	if sp := byID["team_custom"]; sp.Role != const4contactus.SpaceMemberRoleOwner ||
+		!sp.RequireShareConfirmation || sp.RequestedLevel != desk.ShareSummary || sp.SnapshotHistoryDays != 60 {
+		t.Fatalf("unexpected team_custom: %+v", sp)
+	}
+	if sp := byID["team_promoted"]; sp.Title != "Promoted Team" || sp.Role != const4contactus.SpaceMemberRoleContributor ||
+		sp.RequireShareConfirmation || sp.RequestedLevel != desk.ShareRepositories || sp.SnapshotHistoryDays != 30 {
+		t.Fatalf("unexpected team_promoted: %+v", sp)
+	}
+	for _, specID := range []string{"team_creator_only", "team_demoted_spectator", "team_drifted_contact"} {
+		sp, ok := byID[specID]
+		if !ok || sp.Role != const4contactus.SpaceMemberRoleSpectator {
+			t.Fatalf("expected %s with spectator role, got ok=%v sp=%+v", specID, ok, sp)
+		}
+		if facade4desk.IsEligibleSpace(sp) {
+			t.Fatalf("spectator space %s must not be eligible for sharing", specID)
+		}
+	}
+
+	// SpaceMember returns role, space type, title, and display name from ext/contactus.
+	info, err := adapter.SpaceMember(ctx, "u1", "team_promoted")
+	if err != nil {
+		t.Fatalf("SpaceMember(team_promoted): %v", err)
+	}
+	if info.Role != const4contactus.SpaceMemberRoleContributor || info.SpaceType != coretypes.SpaceTypeTeam ||
+		info.SpaceTitle != "Promoted Team" || info.DisplayName != "Ada Lovelace" {
+		t.Fatalf("unexpected SpaceMember(team_promoted): %+v", info)
+	}
+	// SpaceMember on personal space without ext/contactus falls back to user record display name.
+	seedSpaceWithStatus(t, db, "personal_nocontact", coretypes.SpaceTypePersonal, "My Personal", dbmodels.StatusActive, []string{"u1"}, now)
+	personalInfo, err := adapter.SpaceMember(ctx, "u1", "personal_nocontact")
+	if err != nil {
+		t.Fatalf("SpaceMember(personal_nocontact): %v", err)
+	}
+	if personalInfo.SpaceType != coretypes.SpaceTypePersonal || personalInfo.SpaceTitle != "My Personal" || personalInfo.DisplayName != "Ada Lovelace" {
+		t.Fatalf("unexpected SpaceMember(personal_nocontact): %+v", personalInfo)
+	}
+	// SpaceMember on non-existent space fails closed with excluded.
+	missingInfo, err := adapter.SpaceMember(ctx, "u1", "no_such_space")
+	if err != nil || missingInfo.Role != const4contactus.SpaceMemberRoleExcluded || missingInfo.SpaceType != "" {
+		t.Fatalf("unexpected SpaceMember(missing): %+v err=%v", missingInfo, err)
+	}
+	// SpaceMember prefers brief.Title when set, and falls back to contact doc name if brief has no name.
+	seedSpaceWithStatus(t, db, "team_titled_brief", coretypes.SpaceTypeTeam, "Titled Team", dbmodels.StatusActive, []string{"u1"}, now)
+	{
+		cs := dal4contactus.NewContactusSpaceEntry("team_titled_brief")
+		b := newValidContactBrief("u1", []string{const4contactus.SpaceMemberRoleOwner})
+		b.Title = "Countess Ada"
+		cs.Data.AddContact("ct1", b)
+		cs.Data.AddUserID("u1")
+		c := dal4contactus.NewContactEntryWithData("team_titled_brief", "ct1", newValidContactDbo("u1", dbmodels.StatusActive, []string{const4contactus.SpaceMemberRoleOwner}, now))
+		if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			if err := tx.Set(txCtx, cs.Record); err != nil {
+				return err
+			}
+			return tx.Set(txCtx, c.Record)
+		}); err != nil {
+			t.Fatalf("seed team_titled_brief: %v", err)
+		}
+	}
+	titledInfo, err := adapter.SpaceMember(ctx, "u1", "team_titled_brief")
+	if err != nil || titledInfo.DisplayName != "Countess Ada" {
+		t.Fatalf("SpaceMember(team_titled_brief) = %+v, %v", titledInfo, err)
 	}
 
 	// Unknown user returns nil, nil.
@@ -1019,6 +1081,9 @@ func TestAdapterPropagatesDatabaseErrors(t *testing.T) {
 	}
 	if _, err := a1.UserSpaces(ctx, "u1"); !errors.Is(err, boom) {
 		t.Fatalf("UserSpaces err=%v want boom", err)
+	}
+	if _, err := a1.SpaceMember(ctx, "u1", "team_a"); !errors.Is(err, boom) {
+		t.Fatalf("SpaceMember err=%v want boom", err)
 	}
 
 	// Error loading personal space record.

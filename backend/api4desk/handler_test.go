@@ -63,15 +63,22 @@ func (headerViewer) Viewer(r *http.Request) (facade4desk.ViewerInfo, error) {
 }
 
 type testSpaces struct {
-	personal map[string]string
-	spaces   map[string][]facade4desk.SpaceSummary
+	mu             sync.Mutex
+	personal       map[string]string
+	spaces         map[string][]facade4desk.SpaceSummary
+	displayNames   map[string]string
+	personalTitles map[string]string
 }
 
 func (s *testSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.personal[userID], nil
 }
 
 func (s *testSpaces) EnsurePersonalSpace(_ context.Context, userID string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.personal[userID] == "" {
 		s.personal[userID] = "personal_" + userID
 	}
@@ -79,16 +86,47 @@ func (s *testSpaces) EnsurePersonalSpace(_ context.Context, userID string) (stri
 }
 
 func (s *testSpaces) UserSpaces(_ context.Context, userID string) ([]facade4desk.SpaceSummary, error) {
-	return s.spaces[userID], nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]facade4desk.SpaceSummary, len(s.spaces[userID]))
+	copy(out, s.spaces[userID])
+	return out, nil
 }
 
 func (s *testSpaces) MemberRoleTx(_ context.Context, _ dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, sp := range s.spaces[userID] {
 		if sp.SpaceID == spaceID {
 			return sp.Role, sp.SpaceType, nil
 		}
 	}
 	return const4contactus.SpaceMemberRoleExcluded, "", nil
+}
+
+func (s *testSpaces) SpaceMember(_ context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name := s.displayNames[userID]
+	if s.personal[userID] == spaceID && spaceID != "" {
+		return facade4desk.SpaceMemberInfo{
+			SpaceType:   coretypes.SpaceTypePersonal,
+			SpaceTitle:  s.personalTitles[userID],
+			Role:        const4contactus.SpaceMemberRoleOwner,
+			DisplayName: name,
+		}, nil
+	}
+	for _, sp := range s.spaces[userID] {
+		if sp.SpaceID == spaceID {
+			return facade4desk.SpaceMemberInfo{
+				SpaceType:   sp.SpaceType,
+				SpaceTitle:  sp.Title,
+				Role:        sp.Role,
+				DisplayName: name,
+			}, nil
+		}
+	}
+	return facade4desk.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}, nil
 }
 
 type testAccounts struct {

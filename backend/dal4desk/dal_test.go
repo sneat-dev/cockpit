@@ -174,8 +174,14 @@ func TestDALRoundTripCRUDAndQueries(t *testing.T) {
 	if m, found, err := dal4desk.GetMachine(ctx, db, "p1", mk); err != nil || !found || m.Name != "box" {
 		t.Fatalf("GetMachine: m=%+v found=%v err=%v", m, found, err)
 	}
+	if machines, err := dal4desk.ListMachines(ctx, db, "p1"); err != nil || len(machines) != 1 || machines[0].Name != "box" {
+		t.Fatalf("ListMachines: machines=%+v err=%v", machines, err)
+	}
 	if sh, found, err := dal4desk.GetShare(ctx, db, "team-1", mk); err != nil || !found || sh.Level != desk.ShareSummary {
 		t.Fatalf("GetShare: sh=%+v found=%v err=%v", sh, found, err)
+	}
+	if shares, err := dal4desk.ListShares(ctx, db, "team-1"); err != nil || len(shares) != 1 || shares[0].Level != desk.ShareSummary {
+		t.Fatalf("ListShares: shares=%+v err=%v", shares, err)
 	}
 	if c, found, err := dal4desk.GetCredential(ctx, db, "cd1"); err != nil || !found || c.OwnerUserID != "u1" {
 		t.Fatalf("GetCredential: c=%+v found=%v err=%v", c, found, err)
@@ -276,6 +282,18 @@ func TestDALPropagatesErrors(t *testing.T) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 	if _, err := dal4desk.ListAuditEvents(ctx, failingSession{nextErr: boom}, "p1"); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if _, err := dal4desk.ListMachines(ctx, failingSession{queryErr: boom}, "p1"); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if _, err := dal4desk.ListMachines(ctx, failingSession{nextErr: boom}, "p1"); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if _, err := dal4desk.ListShares(ctx, failingSession{queryErr: boom}, "team-1"); !errors.Is(err, boom) {
+		t.Fatalf("expected boom, got %v", err)
+	}
+	if _, err := dal4desk.ListShares(ctx, failingSession{nextErr: boom}, "team-1"); !errors.Is(err, boom) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 }

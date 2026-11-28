@@ -11,14 +11,19 @@ import (
 // so the document stays below Firestore's 1 MiB limit. History documents also
 // carry ExpireAt for Firestore TTL cleanup.
 type SnapshotDbo struct {
-	SchemaVersion int        `json:"schema_version" firestore:"schema_version"`
-	Detail        desk.Level `json:"detail" firestore:"detail"`
-	TaskKeyID     string     `json:"task_key_id,omitempty" firestore:"task_key_id,omitempty"`
-	ObservedAt    time.Time  `json:"observed_at" firestore:"observed_at"`
-	AcceptedAt    time.Time  `json:"accepted_at" firestore:"accepted_at"`
-	ExpireAt      time.Time  `json:"expire_at,omitempty" firestore:"expire_at,omitempty"`
-	Hash          string     `json:"hash" firestore:"hash"`
-	EnvelopeGzip  []byte     `json:"envelope_gzip" firestore:"envelope_gzip"`
+	SchemaVersion            int        `json:"schema_version" firestore:"schema_version"`
+	Detail                   desk.Level `json:"detail" firestore:"detail"`
+	TaskKeyID                string     `json:"task_key_id,omitempty" firestore:"task_key_id,omitempty"`
+	ObservedAt               time.Time  `json:"observed_at" firestore:"observed_at"`
+	AcceptedAt               time.Time  `json:"accepted_at" firestore:"accepted_at"`
+	ExpireAt                 time.Time  `json:"expire_at,omitempty" firestore:"expire_at,omitempty"`
+	Hash                     string     `json:"hash" firestore:"hash"`
+	EnvelopeGzip             []byte     `json:"envelope_gzip" firestore:"envelope_gzip"`
+	RepositoriesEnvelopeGzip []byte     `json:"repositories_envelope_gzip,omitempty" firestore:"repositories_envelope_gzip,omitempty"`
+}
+
+func isValidGzipHeader(data []byte) bool {
+	return len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b
 }
 
 // Validate checks the snapshot record.
@@ -38,8 +43,13 @@ func (s *SnapshotDbo) Validate() error {
 	if s.Hash == "" {
 		return invalid("hash")
 	}
-	if len(s.EnvelopeGzip) < 2 || len(s.EnvelopeGzip) > const4desk.MaxStoredEnvelopeBytes ||
-		s.EnvelopeGzip[0] != 0x1f || s.EnvelopeGzip[1] != 0x8b {
+	if !isValidGzipHeader(s.EnvelopeGzip) {
+		return invalid("envelope_gzip")
+	}
+	if len(s.RepositoriesEnvelopeGzip) > 0 && !isValidGzipHeader(s.RepositoriesEnvelopeGzip) {
+		return invalid("repositories_envelope_gzip")
+	}
+	if len(s.EnvelopeGzip)+len(s.RepositoriesEnvelopeGzip) > const4desk.MaxStoredEnvelopeBytes {
 		return invalid("envelope_gzip")
 	}
 	return nil

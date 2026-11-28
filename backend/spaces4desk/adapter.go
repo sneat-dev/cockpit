@@ -125,8 +125,18 @@ func minRole(a, b const4contactus.SpaceMemberRole) const4contactus.SpaceMemberRo
 	return b
 }
 
-func isEligibleDeskRole(role const4contactus.SpaceMemberRole) bool {
-	return roleRank(role) >= 2
+func isReadableDeskRole(role const4contactus.SpaceMemberRole) bool {
+	return roleRank(role) >= 1
+}
+
+func contactBriefDisplayName(brief *briefs4contactus.ContactBrief) string {
+	if brief.Title != "" {
+		return brief.Title
+	}
+	if brief.Names != nil {
+		return brief.Names.GetFullName()
+	}
+	return ""
 }
 
 func (a *Adapter) loadActiveUser(ctx context.Context, userID string) (*dbo4userus.UserDbo, bool, error) {
@@ -247,34 +257,38 @@ func resolveAuthoritativeMembership(
 	ctx context.Context,
 	session dal.ReadSession,
 	userID, spaceID string,
-) (const4contactus.SpaceMemberRole, coretypes.SpaceType, string, error) {
+) (facade4desk.SpaceMemberInfo, error) {
+	excluded := facade4desk.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}
 	if userID == "" || spaceID == "" {
-		return const4contactus.SpaceMemberRoleExcluded, "", "", nil
+		return excluded, nil
 	}
 
 	sid := coretypes.SpaceID(spaceID)
 	space := dbo4spaceus.NewSpaceEntry(sid)
 	if err := session.Get(ctx, space.Record); err != nil {
 		if record.IsNotFound(err) {
-			return const4contactus.SpaceMemberRoleExcluded, "", "", nil
+			return excluded, nil
 		}
-		return "", "", "", fmt.Errorf("spaces4desk: load space %s: %w", spaceID, err)
+		return facade4desk.SpaceMemberInfo{}, fmt.Errorf("spaces4desk: load space %s: %w", spaceID, err)
 	}
 	if space.Data == nil || space.Data.Status != dbmodels.StatusActive {
-		return const4contactus.SpaceMemberRoleExcluded, "", "", nil
+		return excluded, nil
 	}
-	spaceType := coretypes.CanonicalSpaceType(space.Data.Type)
-	title := space.Data.Title
+	info := facade4desk.SpaceMemberInfo{
+		SpaceType:  coretypes.CanonicalSpaceType(space.Data.Type),
+		SpaceTitle: space.Data.Title,
+		Role:       const4contactus.SpaceMemberRoleExcluded,
+	}
 
 	contactusSpace := dal4contactus.NewContactusSpaceEntry(sid)
 	if err := session.Get(ctx, contactusSpace.Record); err != nil {
 		if record.IsNotFound(err) {
-			return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+			return info, nil
 		}
-		return "", "", "", fmt.Errorf("spaces4desk: load contactus space %s: %w", spaceID, err)
+		return facade4desk.SpaceMemberInfo{}, fmt.Errorf("spaces4desk: load contactus space %s: %w", spaceID, err)
 	}
 	if contactusSpace.Data == nil || !contactusSpace.Data.HasUserID(userID) {
-		return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+		return info, nil
 	}
 
 	var (
@@ -287,30 +301,47 @@ func resolveAuthoritativeMembership(
 		}
 		if matchedID != "" {
 			// Contradictory duplicate user bindings in ext/contactus: fail closed.
-			return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+			return info, nil
 		}
 		matchedID = cid
 		matchedBrief = brief
 	}
 	if matchedID == "" {
-		return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+		return info, nil
 	}
 
 	contact := dal4contactus.NewContactEntry(sid, matchedID)
 	if err := session.Get(ctx, contact.Record); err != nil {
 		if record.IsNotFound(err) {
-			return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+			return info, nil
 		}
-		return "", "", "", fmt.Errorf("spaces4desk: load contact %s in space %s: %w", matchedID, spaceID, err)
+		return facade4desk.SpaceMemberInfo{}, fmt.Errorf("spaces4desk: load contact %s in space %s: %w", matchedID, spaceID, err)
 	}
 	if contact.Data == nil || contact.Data.UserID != userID || contact.Data.Status != dbmodels.StatusActive {
-		return const4contactus.SpaceMemberRoleExcluded, spaceType, title, nil
+		return info, nil
 	}
 
 	// Both the ext/contactus brief and the contact document must grant the role;
 	// taking the lower of the two prevents a stale projection from escalating.
-	role := minRole(MapSpaceRoles(matchedBrief.Roles), MapSpaceRoles(contact.Data.Roles))
-	return role, spaceType, title, nil
+	info.Role = minRole(MapSpaceRoles(matchedBrief.Roles), MapSpaceRoles(contact.Data.Roles))
+	info.DisplayName = contactBriefDisplayName(matchedBrief)
+	return info, nil
+}
+
+// SpaceMember reads the user's authoritative membership in spaceID from
+// spaces/{spaceID}, spaces/{spaceID}/ext/contactus, and their contact document,
+// returning their role, the space's type and title, and their display name.
+func (a *Adapter) SpaceMember(ctx context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+	info, err := resolveAuthoritativeMembership(ctx, a.db, userID, spaceID)
+	if err != nil {
+		return facade4desk.SpaceMemberInfo{}, err
+	}
+	if info.SpaceType == coretypes.SpaceTypePersonal && info.DisplayName == "" && userID != "" {
+		if user, found, userErr := a.loadActiveUser(ctx, userID); userErr == nil && found {
+			info.DisplayName = contactBriefDisplayName(&user.ContactBrief)
+		}
+	}
+	return info, nil
 }
 
 // MemberRoleTx re-reads the user's authoritative membership role and space type
@@ -324,12 +355,12 @@ func (a *Adapter) MemberRoleTx(
 	if tx == nil {
 		return "", "", errors.New("spaces4desk: tx is required")
 	}
-	role, spaceType, _, err := resolveAuthoritativeMembership(ctx, tx, userID, spaceID)
-	return role, spaceType, err
+	info, err := resolveAuthoritativeMembership(ctx, tx, userID, spaceID)
+	return info.Role, info.SpaceType, err
 }
 
-// UserSpaces lists the user's eligible team and company spaces (where the
-// authoritative role from spaces/{space}/ext/contactus is contributor or above)
+// UserSpaces lists the user's readable team and company spaces (where the
+// authoritative role from spaces/{space}/ext/contactus is spectator or above)
 // with their Desk settings from spaces/{space}/ext/desk, falling back to
 // desk-spaces defaults when absent.
 // The user record is used only to discover candidate space IDs; authority comes
@@ -349,18 +380,18 @@ func (a *Adapter) UserSpaces(ctx context.Context, userID string) ([]facade4desk.
 
 	var result []facade4desk.SpaceSummary
 	for _, spaceID := range spaceIDs {
-		role, spaceType, title, err := resolveAuthoritativeMembership(ctx, a.db, userID, spaceID)
+		info, err := resolveAuthoritativeMembership(ctx, a.db, userID, spaceID)
 		if err != nil {
 			return nil, err
 		}
-		if spaceType != coretypes.SpaceTypeTeam && spaceType != coretypes.SpaceTypeCompany {
+		if info.SpaceType != coretypes.SpaceTypeTeam && info.SpaceType != coretypes.SpaceTypeCompany {
 			continue
 		}
-		if !isEligibleDeskRole(role) {
+		if !isReadableDeskRole(info.Role) {
 			continue
 		}
 
-		defaults := dbo4desk.DefaultSpaceModule(spaceType, time.Unix(0, 0).UTC())
+		defaults := dbo4desk.DefaultSpaceModule(info.SpaceType, time.Unix(0, 0).UTC())
 		reqConfirm := defaults.RequireShareConfirmation
 		reqLevel := defaults.RequestedLevel
 		historyDays := defaults.SnapshotHistoryDays
@@ -377,9 +408,9 @@ func (a *Adapter) UserSpaces(ctx context.Context, userID string) ([]facade4desk.
 
 		result = append(result, facade4desk.SpaceSummary{
 			SpaceID:                  spaceID,
-			SpaceType:                spaceType,
-			Title:                    title,
-			Role:                     role,
+			SpaceType:                info.SpaceType,
+			Title:                    info.SpaceTitle,
+			Role:                     info.Role,
 			RequireShareConfirmation: reqConfirm,
 			RequestedLevel:           reqLevel,
 			SnapshotHistoryDays:      historyDays,

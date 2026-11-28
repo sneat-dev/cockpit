@@ -49,10 +49,14 @@ func (c *fakeClock) Advance(d time.Duration) {
 type fakeSpaces struct {
 	personal       map[string]string
 	spaces         map[string][]facade4desk.SpaceSummary
+	displayNames   map[string]string
+	personalTitles map[string]string
 	personalErr    error
 	ensureErr      error
 	listErr        error
+	spaceMemberErr error
 	memberRoleTxFn func(ctx context.Context, tx dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error)
+	spaceMemberFn  func(ctx context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error)
 }
 
 func (f *fakeSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
@@ -94,6 +98,35 @@ func (f *fakeSpaces) MemberRoleTx(ctx context.Context, tx dal.ReadwriteTransacti
 		}
 	}
 	return const4contactus.SpaceMemberRoleExcluded, "", nil
+}
+
+func (f *fakeSpaces) SpaceMember(ctx context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+	if f.spaceMemberFn != nil {
+		return f.spaceMemberFn(ctx, userID, spaceID)
+	}
+	if f.spaceMemberErr != nil {
+		return facade4desk.SpaceMemberInfo{}, f.spaceMemberErr
+	}
+	name := f.displayNames[userID]
+	if f.personal[userID] == spaceID && spaceID != "" {
+		return facade4desk.SpaceMemberInfo{
+			SpaceType:   coretypes.SpaceTypePersonal,
+			SpaceTitle:  f.personalTitles[userID],
+			Role:        const4contactus.SpaceMemberRoleOwner,
+			DisplayName: name,
+		}, nil
+	}
+	for _, sp := range f.spaces[userID] {
+		if sp.SpaceID == spaceID {
+			return facade4desk.SpaceMemberInfo{
+				SpaceType:   sp.SpaceType,
+				SpaceTitle:  sp.Title,
+				Role:        sp.Role,
+				DisplayName: name,
+			}, nil
+		}
+	}
+	return facade4desk.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}, nil
 }
 
 type fakeAccounts struct {
