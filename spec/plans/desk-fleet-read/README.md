@@ -44,7 +44,8 @@ The work builds on the existing `backend/` package layout (`const4desk`, `dbo4de
 **Id:** task-1
 **Verifies:** desk-fleet-view#ac:levels-respected-in-the-ui, desk-fleet-view#ac:honest-freshness
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 1d663459895f8ca06d70be78790c69b170549f5f
 
 Add `SnapshotRequest.RepositoriesEnvelope` and `HeartbeatRequest.{IntervalSeconds,LastError}`
 in `github.com/sneat-dev/wb/api/desk` (done in `wb`, outside this repository, and consumed via
@@ -55,7 +56,8 @@ in `github.com/sneat-dev/wb/api/desk` (done in `wb`, outside this repository, an
 **Id:** task-2
 **Verifies:** desk-fleet-view#ac:levels-respected-in-the-ui, desk-fleet-view#ac:honest-freshness
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 0b5a554b4bba2c92257bf7239e6cb0f0265c3078
 
 Extend `SnapshotDbo` with `RepositoriesEnvelopeGzip` (stored in the latest snapshot only, with
 the 900 KiB compressed cap enforced across both compressed envelopes) and extend `MachineDbo`
@@ -67,7 +69,8 @@ heartbeat throttle window whenever `LastError` changes.
 **Id:** task-3
 **Verifies:** desk-fleet-view#ac:team-views
 **Depends-On:** 2
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 0b5a554b4bba2c92257bf7239e6cb0f0265c3078
 
 Extend the `Spaces` port and `spaces4desk` adapter to expose authoritative membership info and
 display names from `ext/contactus` and return readable (`spectator` or above) team and company
@@ -79,7 +82,8 @@ first without creating one, followed by readable team and company spaces sorted 
 **Id:** task-4
 **Verifies:** desk-fleet-view#ac:one-picture-across-machines-and-forges, desk-fleet-view#ac:honest-freshness, desk-fleet-view#ac:levels-respected-in-the-ui, desk-fleet-view#ac:team-views
 **Depends-On:** 3
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 0b5a554b4bba2c92257bf7239e6cb0f0265c3078
 
 Serve `GET /v0/desk/spaces/{space}/fleet` behind viewer authentication and the `fleet_read`
 per-user rate limit (120/min, burst 20), answering `404` for unknown or unreadable spaces,
@@ -93,7 +97,8 @@ with `Cache-Control: private, no-cache` and `Vary: Authorization`.
 **Id:** task-5
 **Verifies:** desk-fleet-view#ac:one-picture-across-machines-and-forges, desk-fleet-view#ac:levels-respected-in-the-ui
 **Depends-On:** 4
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 0b5a554b4bba2c92257bf7239e6cb0f0265c3078
 
 Extend `backend/journey/journey_e2e_test.go` so a real `wb` daemon connects at `full` detail
 and shares into a team space at `repositories`, verifying that after publishing the team fleet
