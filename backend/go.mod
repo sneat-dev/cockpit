@@ -7,15 +7,15 @@ toolchain go1.27.4
 require (
 	cloud.google.com/go/firestore v1.29.2
 	firebase.google.com/go/v4 v4.23.0
-	github.com/dal-go/dalgo v0.102.6
+	github.com/dal-go/dalgo v0.103.1
 	github.com/dal-go/dalgo2firestore v0.11.4
 	github.com/dal-go/record v0.1.5
 	github.com/sneat-co/contactus/backend v0.13.0
 	github.com/sneat-co/sneat-core-modules v0.128.12
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c
-	github.com/sneat-co/sneat-go-core v0.84.1-0.20261127213929-bfe6838b8997
+	github.com/sneat-co/sneat-go-core v0.85.0
 	github.com/sneat-co/sneat-go-host v0.23.0
-	github.com/sneat-dev/wb v0.210.5-0.20261127204331-61b7a1132db1
+	github.com/sneat-dev/wb v0.211.0
 	github.com/strongo/strongoapp v0.31.74
 	google.golang.org/api v0.317.0
 )
