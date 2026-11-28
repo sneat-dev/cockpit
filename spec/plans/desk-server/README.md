@@ -163,7 +163,8 @@ with sharded per-window documents, because the service runs on several instances
 **Id:** task-8
 **Verifies:** desk-ingest#ac:connect-end-to-end, desk-ingest#ac:reconnect-and-disconnect
 **Depends-On:** 6, 7
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 297df807a9e68ff78d27450390ae0a0f250d23ee
 
 On the Firestore emulator, start Desk and drive `wb desk connect` against it, approving through
 the approval API with a test user. Then check, in turn:
