@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Desk Ingest
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-ingest?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 **Decision:** [WB 0005](https://github.com/sneat-dev/wb/blob/main/spec/decisions/0005-sneat-dev-desk.md)
@@ -126,11 +126,11 @@ Approving MUST, in one transaction:
   (desk-spaces#req:machine-owned-in-personal-space);
 - create a share for each selected shared space, `pending` where that space requires
   confirmation, else `active` (desk-spaces#req:share-record);
-- issue the machine credential (REQ:machine-credential);
 - mark the grant approved, bound to the person and the machine;
 - append the audit events (desk-spaces#req:audit-log).
 
-A grant can be approved or denied once. Denying marks it denied and stores nothing else.
+Approving writes no credential record and does not revoke an existing credential. A grant can
+be approved or denied once. Denying marks it denied and stores nothing else.
 
 #### REQ: token-polling
 
@@ -144,16 +144,28 @@ A grant can be approved or denied once. Denying marks it denied and stores nothi
 - once approved, a `desk.ConnectTokenResponse` with the credential, the machine, the personal
   space id, the shares, and exactly `desk.Scopes()`.
 
-The credential is returned once. The grant is then consumed, and any further poll answers
-`expired_token`. Grants are deleted 24 hours after they expire or are consumed.
+On the first poll after approval, in one transaction, Desk MUST mint the credential, write its
+digest record, revoke the machine's previous credential on a reconnect, update the machine
+record's credential digest, and consume the grant. Only the latest approval of a machine can
+be picked up; if a later approval supersedes a grant, polling the earlier grant consumes it
+and answers `expired_token` without touching the machine or its credential. The credential is
+returned once, and any further poll answers `expired_token`.
+
+An approved grant stays consumable for `desk.MaxGrantSeconds` after the decision, even past
+its `expires_in`, so an approval in the last seconds of a grant still reaches the machine. An
+approved grant that is never picked up leaves no credential behind. Grants carry a
+`delete_after` time 24 hours after they expire or are consumed, and a Firestore TTL policy
+deletes them.
 
 #### REQ: reconnect-rotates
 
-Approving a grant for a machine id that the same person has already connected MUST revoke that
-machine's previous credential in the same transaction, keep the machine record and its shares,
-and update the record's facts and detail level (desk-connect#req:reconnect-rotates). When the
-detail level is lowered, every share above it is lowered with it and audited. A machine id that
-another person has connected is a different machine: machine ids are scoped to their owner.
+Approving a grant for a machine id that the same person has already connected MUST keep the
+machine record and its shares and update the record's facts and detail level
+(desk-connect#req:reconnect-rotates). When the detail level is lowered, every share above it is
+lowered with it and audited. Rotating the credential happens at token pickup, in one
+transaction: the previous credential is revoked and replaced with the newly minted one. An
+approval that is never picked up leaves the old credential valid. A machine id that another
+person has connected is a different machine: machine ids are scoped to their owner.
 
 ### Credentials
 
@@ -179,7 +191,12 @@ A credential MUST stop working, answering `401` from the next request on, when:
 
 - the machine is disconnected (`DELETE /machines/self`) or deleted in Desk;
 - the machine is reconnected (REQ:reconnect-rotates);
-- the owner's Sneat account is deleted or disabled.
+- the owner's Sneat account is deleted or disabled. Ingest checks the account when it
+  authenticates a machine, and may cache the answer for up to 10 minutes.
+
+Every machine request is authorised again inside its write transaction: the credential must
+still be the machine's current one. A request that races a reconnect therefore answers `401`
+and changes nothing.
 
 `DELETE /machines/self` revokes the credential and deletes the machine record, its snapshots,
 and its shares (desk-spaces#req:snapshot-stored-once, desk-connect#req:disconnect-revokes).
@@ -206,6 +223,9 @@ It answers `204`, and `404` once the machine is already gone.
 7. otherwise store the snapshot as the latest, append it to history, update the machine record's
    hash and time, and answer a `desk.SnapshotReceipt`.
 
+Ingest stores the envelope gzip-compressed. One that exceeds 900 KiB compressed is refused with
+`413`, because a Firestore document holds at most 1 MiB. History entries carry an `expire_at`
+of `snapshot_history_days` after they are written, and a Firestore TTL policy deletes them.
 Ingest stores the envelope as the machine sent it. It never adds, joins, or infers anything the
 machine withheld.
 
@@ -235,6 +255,11 @@ and, per client address:
 - `POST /connect/start` to 10 an hour;
 - `POST /connect/token` to the grant's interval (REQ:token-polling).
 
+It limits the approval page's `GET /connect/grant` and `POST /connect/decide` to 30 an hour per
+signed-in user and 60 an hour per client address, so user codes cannot be guessed (RFC 8628
+§5.1). The client address is `CF-Connecting-IP` on a request that passed the origin-secret
+check, and the connection's address otherwise. `X-Forwarded-For` is never trusted.
+
 Over a limit it answers `429` with `Retry-After`. The daemon's own cadence (a snapshot only on
 change and at most once per minimum interval, a heartbeat every few minutes) never reaches these
 limits (desk-connect#req:publishing-never-blocks-local-work).
@@ -247,10 +272,13 @@ latency.
 
 #### REQ: hosting
 
-Ingest MUST run as the `desk` extension of `sneat-co/sneat-go`. It is mounted on the
-`desk.sneat.dev` known host, with an origin secret header checked the same way the workbench
-extension checks its own. Its Go package is `sneat-go/pkg/modules/desk`, beside the workbench
-extension. It depends on `github.com/sneat-dev/wb/api/desk` and on nothing else from `wb`.
+Ingest MUST run as the `desk` extension, built in this repository's `backend/` Go module
+(`github.com/sneat-co/desk/backend`) and mounted by `sneat-co/sneat-go`. sneat-go only wires it:
+its AGENTS.md forbids domain logic and persistence in the host. The extension mounts on the
+`desk.sneat.dev` known host and checks an origin secret header the same way the workbench
+extension checks its own. Local development hosts skip the origin secret only when
+`DESK_ALLOW_LOCAL_HOSTS=true` is set. It depends on `github.com/sneat-dev/wb/api/desk` and on nothing else
+from `wb`.
 
 ## Acceptance Criteria
 

@@ -1,0 +1,61 @@
+# Sneat Dev Desk Backend (`github.com/sneat-co/desk/backend`)
+
+This Go module implements the `desk` extension for Sneat Dev Desk (`spec/features/desk-ingest` and the Ingest-owned records of `spec/features/desk-spaces`). `sneat-co/sneat-go` mounts `deskext.Extension()` and only wires host configuration.
+
+## Hosting & Origin Secret
+
+- **Known host:** `desk.sneat.dev`.
+- **Cloud Run proxy forwarding:** requests to `*.run.app` with a single `X-Forwarded-Host: desk.sneat.dev` header are accepted when authenticated by the origin secret.
+- **Origin secret header:** `X-Desk-Origin-Secret`, compared in constant time against `DESK_ORIGIN_SECRET`. Requests with a missing or invalid secret receive `404`.
+- **Local development hosts:** `localhost`, `127.0.0.1`, `::1`, and `local-api.sneat.ws` bypass the origin-secret check **only** when `DESK_ALLOW_LOCAL_HOSTS=true` (dev only). Otherwise they are refused with `404` like any other host.
+- **Client IP trust:** `CF-Connecting-IP` is used for per-IP rate limits only when `X-Desk-Origin-Secret` was verified; otherwise `RemoteAddr` is used. `X-Forwarded-For` is never trusted.
+- **Mounted routes:** `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS` on `/v0/desk/*path`.
+
+## Environment Variables & Secrets
+
+| Variable | Secret? | Description |
+|---|---|---|
+| `DESK_ORIGIN_SECRET` | Yes (Secret Manager) | Shared secret presented by Cloudflare in `X-Desk-Origin-Secret`. Must be non-empty on non-local hosts. |
+| `DESK_MACHINE_CREDENTIAL_PEPPER` | Yes (Secret Manager) | Standard base64-encoded random pepper of at least 32 bytes, used for HMAC-SHA256 digests of machine credentials (`sdd_...`), device codes, user codes, and log machine digests. |
+| `DESK_MIN_SCHEMA_VERSION` | No | Optional minimum accepted `schema_version` (integer `>= 1`, defaults to `desk.SchemaVersion`). Requests outside `[DESK_MIN_SCHEMA_VERSION, desk.SchemaVersion]` receive `426 Upgrade Required`. |
+| `DESK_ALLOW_LOCAL_HOSTS` | No (dev only) | Set to `true` only in local development to allow `localhost` / loopback hosts without `X-Desk-Origin-Secret`. Must be unset or `false` in production. |
+
+## Firestore TTL Policies
+
+Configure the following two Firestore TTL policies in the `sneat` database (in addition to the programmatic `CleanupExpiredGrants` and `PruneSnapshotHistory` functions):
+
+| Collection group | TTL field | Purpose |
+|---|---|---|
+| `desk_grants` | `delete_after` | Deletes expired, denied, or consumed device-authorization grants (`ext/desk/desk_grants/{digest}`) 24 hours after expiry/consumption. |
+| `desk_snapshot_history` | `expire_at` | Deletes historical machine snapshots (`spaces/{personal}/ext/desk/machines/{machine}/desk_snapshot_history/{id}`) after the longest active `snapshot_history_days` window (default 30, max 90 days). |
+
+## Package Layout
+
+| Package | Responsibility |
+|---|---|
+| `const4desk` | Extension ID, collection names, env vars, headers, and protocol/limit constants |
+| `dbo4desk` | Firestore/dalgo record types and `Validate()` methods |
+| `dal4desk` | dalgo keys (`spaces/{space}/ext/desk/...`, `ext/desk/desk_grants`, `ext/desk/desk_credentials`) and typed access |
+| `spaces4desk` | Production `facade4desk.Spaces` adapter over Sneat `userus`/`spaceus` records and Desk space module settings |
+| `facade4desk` | Ports (`Clock`, `Viewer`, `Spaces`, `AccountStatus`, `Limiter`) and transactional enrollment, approval, credential, snapshot, heartbeat, and pruning services |
+| `api4desk` | HTTP handlers, streaming schema-version gate, size bounds, gzip handling, rate limiting, and sanitized logging |
+| `deskext` | `Extension()`, host/origin-secret checks, retryable lazy Firestore init, pepper parser, and Firebase viewer & account status adapters |
+
+## Sneat Space Role Mapping (`spaces4desk`)
+
+Share eligibility is read authoritatively from `spaces/{space}`, `spaces/{space}/ext/contactus` (`UserIDs` and the user's contact brief), and `spaces/{space}/ext/contactus/contacts/{cid}` (`status == active`), and re-verified inside the approval transaction via `MemberRoleTx`. `users/{uid}.spaces` is used only to list candidate space IDs, never as an authority source.
+
+Sneat's `const4contactus` roles are mapped to Desk's five-step role ladder (`owner > admin > contributor > spectator > excluded`):
+
+- `excluded`, `ex-member` → `excluded` (deny override regardless of other roles)
+- `owner` → `owner` (eligible to share)
+- `admin` → `admin` (eligible to share)
+- `contributor` → `contributor` (eligible to share)
+- `spectator`, `member` → `spectator` (may view, cannot share)
+- `creator`, `customer`, `adult`, `child`, unknown, or empty → `excluded` (`creator` maps to nothing because Sneat never removes it when a founder is demoted)
+
+## Open Integration Notes
+
+- **Personal space creation host requirement:** `spaces4desk.Adapter.EnsurePersonalSpace` delegates to `facade4spaceus.CreateSpace`, which requires the host (`sneat-go`) to have registered `contactus`'s `ContactusSpaceContributor` at startup (done by `contactus.Extension()`). If unregistered, personal space creation fails closed.
+- **Personal space creation and authority admission:** Users enrolled in Sneat's authority system (`ext/auth/authorityPrincipals/{uid}`) require a verified native authority admission on the context to create a new space. Because Desk handlers only hold a plain user ID, `EnsurePersonalSpace` fails closed with `spaces4desk: personal space requires authority admission; create it in Sneat first` when such a user has no personal space yet.
+- **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential, per-user, and per-IP quotas in process (self-evicting idle entries and capped at 100k entries). Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.

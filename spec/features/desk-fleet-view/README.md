@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Desk Fleet View
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-fleet-view?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-fleet-view?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-fleet-view?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-dev/desk/spec/features/desk-fleet-view?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 **Decision:** [WB 0005](https://github.com/sneat-dev/wb/blob/main/spec/decisions/0005-sneat-dev-desk.md)

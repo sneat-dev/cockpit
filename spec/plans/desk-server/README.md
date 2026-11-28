@@ -12,8 +12,9 @@ status: Draft
 
 ## Summary
 
-Build the private Desk server as the `desk` extension of `sneat-co/sneat-go`, in
-`pkg/modules/desk`, beside the `workbench` extension:
+Build the private Desk server as the `desk` extension, in this repository's `backend/` Go module
+(`github.com/sneat-co/desk/backend`). `sneat-co/sneat-go` mounts it and only wires it, as its
+AGENTS.md requires of every module:
 
 - [desk-ingest](../../features/desk-ingest/README.md) in full: enrollment, the approval page's
   API, credentials, snapshots, heartbeats, and limits.
@@ -28,8 +29,8 @@ Firestore emulator.
 
 ## Approach
 
-The work follows the existing Sneat module split
-(`sneat-mod-template/go/module`), inside `sneat-go/pkg/modules/desk`:
+The work follows the existing Sneat module split (`sneat-mod-template/go/module`, as in
+`sneat-co/listus/backend`), inside `backend/`:
 
 | Package | Holds |
 |---|---|
@@ -38,6 +39,7 @@ The work follows the existing Sneat module split
 | `dal4desk` | dalgo keys under `spaces/{space}/ext/desk/…`, plus the top-level `desk_grants` and `desk_credentials` collections |
 | `facade4desk` | enrollment, approval, ingest, and revocation, as transactions |
 | `api4desk` | HTTP handlers and route registration |
+| `deskext` | `Extension()`: routes, the known host, and the origin-secret check |
 
 Reuse existing code rather than parallel implementations:
 
@@ -87,8 +89,8 @@ is tested against, so the two cannot drift apart.
 **Depends-On:** —
 **Status:** planning
 
-Create `pkg/modules/desk` with `Extension()`, register it in `buildExtraModules`, mount the five
-`api/desk` routes on the `desk.sneat.dev` known host behind the origin secret, and add the
+Create the `backend/` module with `deskext.Extension()`, wire it into sneat-go's
+`buildExtraModules` (wiring only), mount the five `api/desk` routes on the `desk.sneat.dev` known host behind the origin secret, and add the
 `api/desk` dependency. Add the status mapping (desk-ingest#req:status-codes), the schema gate,
 and the size bounds as shared middleware, each answered from `api/desk` types.
 
@@ -173,9 +175,8 @@ the approval API with a test user. Then check, in turn:
 
 ## Open Questions
 
-- Where should the module live? This plan puts it in `sneat-go/pkg/modules/desk`, as the
-  workbench extension is, which avoids a new private cross-org Go dependency (`sneat-dev/desk`
-  into `sneat-co/sneat-go`). The alternative is a `backend/` module in `sneat-dev/desk`.
+- Where the module lives is settled by sneat-go's AGENTS.md (wire and configure only): it is
+  `backend/` in this repository, which moved to `sneat-co` so sneat-go's CI can already read it.
 - Rate-limit counters in Firestore cost writes. Is there an existing Sneat limiter (Memorystore,
   or a Cloud Armor policy on the host) that task 7 should use instead?
 
