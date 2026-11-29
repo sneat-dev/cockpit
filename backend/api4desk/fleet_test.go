@@ -327,6 +327,13 @@ func TestFleetEndpointFullCoverage(t *testing.T) {
 	if string(bodyMissing) != string(bodyForbidden) || string(bodyMissing) != string(bodyExcluded) {
 		t.Fatalf("404 bodies must not reveal space existence: %s vs %s vs %s", bodyMissing, bodyForbidden, bodyExcluded)
 	}
+	// A malformed space ID answers the same 404, never a panic in the key builder.
+	for _, bad := range []string{"a-b", "a.b", strings.Repeat("x", 31)} {
+		resp, body := env.doViewerReq(t, http.MethodGet, "/v0/desk/spaces/"+bad+"/fleet", "alice", nil)
+		if resp.StatusCode != http.StatusNotFound || string(body) != string(bodyMissing) {
+			t.Fatalf("GET fleet of malformed %q = %d %s, want the same 404 as a missing space", bad, resp.StatusCode, body)
+		}
+	}
 
 	// 2. Enroll machines & publish snapshots via HTTP.
 	fullEnv := json.RawMessage(`{"schema_version":1,"fleet":{"schema_version":2,"repositories":[{"id":"repo-00000000000000000001","host":"github.com","name":"acme/secret-repo","default_branch":"main"}],"worktrees":[{"id":"wt-00000000000000000001","repository":"repo-00000000000000000001","name":"secret-task-1","task":"secret-task-1","branch":"feat/secret-branch-1"}],"pull_requests":[{"id":"pr-00000000000000000001","repository":"repo-00000000000000000001","number":7,"state":"open","checks_failed":2}],"agents":[{"id":"ag-00000000000000000001","kind":"session","state":"live","task":"secret-task-1"}]}}`)

@@ -1133,3 +1133,55 @@ func TestAdapterPropagatesDatabaseErrors(t *testing.T) {
 		}
 	}
 }
+
+// The personal space is located from the space record, not the user record:
+// a stale brief for another user's personal space, a team space typed
+// personal in the brief, or a malformed brief key never hides or replaces the
+// user's own personal space, whatever order the user record's map yields.
+func TestPersonalSpaceLookupTrustsOnlyTheSpaceRecord(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	adapter, err := spaces4desk.NewAdapter(db)
+	if err != nil {
+		t.Fatalf("NewAdapter: %v", err)
+	}
+	personalBrief := func() *dbo4userus.UserSpaceBrief {
+		return &dbo4userus.UserSpaceBrief{
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypePersonal, Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleOwner},
+		}
+	}
+	seedSpaceWithStatus(t, db, "personal_alice", coretypes.SpaceTypePersonal, "Alice", dbmodels.StatusActive, []string{"alice"}, now)
+	seedSpaceWithStatus(t, db, "personal_bob", coretypes.SpaceTypePersonal, "Bob", dbmodels.StatusActive, []string{"bob"}, now)
+	seedSpaceWithStatus(t, db, "team_typed_personal", coretypes.SpaceTypeTeam, "Team", dbmodels.StatusActive, []string{"carol"}, now)
+
+	// bob: his own personal space plus a stale brief for alice's, sorting first.
+	seedUser(t, db, "bob", newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{
+		"personal_alice": personalBrief(),
+		"personal_bob":   personalBrief(),
+	}))
+	for range 20 {
+		if id, err := adapter.PersonalSpaceID(ctx, "bob"); err != nil || id != "personal_bob" {
+			t.Fatalf("PersonalSpaceID(bob) = %q, %v; want personal_bob", id, err)
+		}
+	}
+	if id, err := adapter.EnsurePersonalSpace(ctx, "bob"); err != nil || id != "personal_bob" {
+		t.Fatalf("EnsurePersonalSpace(bob) = %q, %v; want personal_bob", id, err)
+	}
+
+	// dave: only foreign, mistyped and malformed personal briefs. Every lookup
+	// fails closed, and EnsurePersonalSpace never creates a second space.
+	seedUser(t, db, "dave", newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{
+		"personal_alice":      personalBrief(),
+		"team_typed_personal": personalBrief(),
+		"a-b":                 personalBrief(),
+	}))
+	if id, err := adapter.PersonalSpaceID(ctx, "dave"); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+		t.Fatalf("PersonalSpaceID(dave) = %q, %v; want ErrPersonalSpaceUnavailable", id, err)
+	}
+	if id, err := adapter.EnsurePersonalSpace(ctx, "dave"); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+		t.Fatalf("EnsurePersonalSpace(dave) = %q, %v; want ErrPersonalSpaceUnavailable", id, err)
+	}
+}

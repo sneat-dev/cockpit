@@ -1211,10 +1211,20 @@ func TestPersonalSpaceReadChecksOwnershipAndSpaceType(t *testing.T) {
 		t.Fatalf("carol's team space must be read as a team space: %+v", carolDoc.Space)
 	}
 
-	// A malformed space ID answers not found before anything is read.
+	// A malformed space ID answers not found before anything is read: both
+	// Spaces port reads fail here, so any read would surface its error instead.
+	readFails := errors.New("no read may happen for a malformed space ID")
+	noReads := &fakeSpaces{
+		personalErrFor: map[string]error{"alice": readFails},
+		spaceMemberErr: readFails,
+	}
+	noReadSvc, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Clock: clock, Spaces: noReads})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
 	for _, bad := range []string{"a-b", "a.b", "has space", strings.Repeat("x", 31)} {
-		if _, err := svc.GetSpaceFleet(ctx, "alice", bad); !errors.Is(err, facade4desk.ErrNotFound) {
-			t.Fatalf("GetSpaceFleet(alice, %q) = %v, want ErrNotFound", bad, err)
+		if _, err := noReadSvc.GetSpaceFleet(ctx, "alice", bad); !errors.Is(err, facade4desk.ErrNotFound) {
+			t.Fatalf("GetSpaceFleet(alice, %q) = %v, want ErrNotFound with no read", bad, err)
 		}
 	}
 	carolSpaces, err := svc.ListViewerSpaces(ctx, "carol")

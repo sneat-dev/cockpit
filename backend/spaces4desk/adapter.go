@@ -160,11 +160,17 @@ func (a *Adapter) loadActiveUser(ctx context.Context, userID string) (*dbo4useru
 }
 
 // verifyExistingPersonalSpace reads spaces/{personalID} and requires that it
-// exists and is active. Fails closed otherwise so archived, deleted, or missing
-// personal spaces are never silently used or duplicated. A missing or inactive
-// space answers an error wrapping facade4desk.ErrPersonalSpaceUnavailable; a
-// failed read answers the read error.
-func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID string) (string, error) {
+// is an active personal space whose record lists userID as its one and only
+// user. Fails closed otherwise, so an archived, deleted, missing, foreign or
+// mistyped personal space is never silently used or duplicated. Such a space,
+// or a malformed ID, answers an error wrapping
+// facade4desk.ErrPersonalSpaceUnavailable; a failed read answers the read
+// error. Authority comes from the space record, never from users/{uid}.spaces.
+func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, userID, personalID string) (string, error) {
+	if coretypes.ValidateSpaceID(coretypes.SpaceID(personalID)) != nil {
+		// NewSpaceKey panics on an invalid ID; a corrupt brief names no space.
+		return "", fmt.Errorf("%w: spaces4desk: personal space ID is malformed", facade4desk.ErrPersonalSpaceUnavailable)
+	}
 	space := dbo4spaceus.NewSpaceEntry(coretypes.SpaceID(personalID))
 	if err := a.db.Get(ctx, space.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -179,24 +185,52 @@ func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID st
 		}
 		return "", fmt.Errorf("%w: spaces4desk: personal space %q is not active (status %q)", facade4desk.ErrPersonalSpaceUnavailable, personalID, status)
 	}
+	if coretypes.CanonicalSpaceType(space.Data.Type) != coretypes.SpaceTypePersonal ||
+		len(space.Data.UserIDs) != 1 || space.Data.UserIDs[0] != userID {
+		return "", fmt.Errorf("%w: spaces4desk: space %q is not the user's own personal space", facade4desk.ErrPersonalSpaceUnavailable, personalID)
+	}
 	return personalID, nil
+}
+
+// resolvePersonalSpace checks every personal-typed brief in the user record,
+// in ID order, and returns the first that verifyExistingPersonalSpace accepts.
+// A stale brief for another user's personal space therefore never hides the
+// user's own, and the answer does not depend on map iteration order. With no
+// personal-typed brief it answers "", nil; when none verifies, the first
+// brief's ErrPersonalSpaceUnavailable error; a failed read fails at once.
+func (a *Adapter) resolvePersonalSpace(ctx context.Context, userID string, user *dbo4userus.UserDbo) (string, error) {
+	ids := make([]string, 0, 1)
+	for id := range user.GetSpaceBriefsByType(coretypes.SpaceTypePersonal) {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var firstErr error
+	for _, id := range ids {
+		personalID, err := a.verifyExistingPersonalSpace(ctx, userID, id)
+		if err == nil {
+			return personalID, nil
+		}
+		if !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) {
+			return "", err
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return "", firstErr
 }
 
 // PersonalSpaceID returns the user's active personal space ID from users/{uid}
 // and spaces/{personalID}, or "" if the user has no personal space yet.
-// If the user references an existing personal space whose space record is
-// missing, archived, or deleted, PersonalSpaceID fails closed with an error
+// If the user references personal spaces none of which is an active personal
+// space owned by the user alone, PersonalSpaceID fails closed with an error
 // wrapping facade4desk.ErrPersonalSpaceUnavailable.
 func (a *Adapter) PersonalSpaceID(ctx context.Context, userID string) (string, error) {
 	user, found, err := a.loadActiveUser(ctx, userID)
 	if err != nil || !found {
 		return "", err
 	}
-	personalID := string(user.GetPersonalSpaceID())
-	if personalID == "" {
-		return "", nil
-	}
-	return a.verifyExistingPersonalSpace(ctx, personalID)
+	return a.resolvePersonalSpace(ctx, userID, user)
 }
 
 // EnsurePersonalSpace returns the user's active personal space ID, creating it
@@ -222,8 +256,8 @@ func (a *Adapter) EnsurePersonalSpace(ctx context.Context, userID string) (strin
 	if !found {
 		return "", fmt.Errorf("spaces4desk: active user %q not found", userID)
 	}
-	if existing := string(user.GetPersonalSpaceID()); existing != "" {
-		return a.verifyExistingPersonalSpace(ctx, existing)
+	if len(user.GetSpaceBriefsByType(coretypes.SpaceTypePersonal)) > 0 {
+		return a.resolvePersonalSpace(ctx, userID, user)
 	}
 
 	if _, hasAdmission := contract4authority.FromContext(ctx); !hasAdmission {
