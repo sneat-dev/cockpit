@@ -29,6 +29,7 @@ const (
 	DeskStateStale   DeskState = "stale"
 	DeskStateOffline DeskState = "offline"
 	DeskStateError   DeskState = "error"
+	DeskStateRevoked DeskState = "revoked"
 )
 
 // LevelNoteRepositoriesCopyMissing is set when a machine's effective level is
@@ -117,6 +118,17 @@ func IsReadableRole(role const4contactus.SpaceMemberRole) bool {
 	}
 }
 
+// ReadShareLevel is the effective level a fleet read serves for a share
+// stored at requested on a machine at machine detail. Unlike MinShareLevel
+// (the approval preselect), an invalid or empty stored level fails closed to
+// summary.
+func ReadShareLevel(requested desk.ShareLevel, machine desk.Level) desk.ShareLevel {
+	if !requested.Valid() {
+		return desk.ShareSummary
+	}
+	return MinShareLevel(requested, machine)
+}
+
 func emptyMachineSummary() MachineSummary {
 	return MachineSummary{
 		RepositoriesByHost: map[string]int{},
@@ -146,17 +158,23 @@ func (s *Service) ListViewerSpaces(ctx context.Context, userID string) (ViewerSp
 		if err != nil {
 			return ViewerSpacesResponse{}, err
 		}
-		title := info.SpaceTitle
-		if title == "" {
-			title = "Personal"
+		if info.SpaceType != coretypes.SpaceTypePersonal {
+			// The user record's personal-space projection disagrees with the
+			// authoritative space record: do not list it as personal.
+			personalID = ""
+		} else {
+			title := info.SpaceTitle
+			if title == "" {
+				title = "Personal"
+			}
+			spaces = append(spaces, ViewerSpace{
+				ID:       personalID,
+				Type:     coretypes.SpaceTypePersonal,
+				Title:    title,
+				Role:     const4contactus.SpaceMemberRoleOwner,
+				Personal: true,
+			})
 		}
-		spaces = append(spaces, ViewerSpace{
-			ID:       personalID,
-			Type:     coretypes.SpaceTypePersonal,
-			Title:    title,
-			Role:     const4contactus.SpaceMemberRoleOwner,
-			Personal: true,
-		})
 	}
 
 	userSpaces, err := s.spaces.UserSpaces(ctx, userID)
@@ -224,6 +242,11 @@ func (s *Service) getPersonalSpaceFleet(ctx context.Context, userID, personalID 
 	if err != nil {
 		return SpaceFleetDocument{}, err
 	}
+	// Authority for a personal-space read comes from the authoritative space
+	// record, never from the users/{uid}.spaces projection alone.
+	if info.SpaceType != coretypes.SpaceTypePersonal {
+		return SpaceFleetDocument{}, ErrNotFound
+	}
 	title := info.SpaceTitle
 	if title == "" {
 		title = "Personal"
@@ -236,6 +259,10 @@ func (s *Service) getPersonalSpaceFleet(ctx context.Context, userID, personalID 
 	owner := MachineOwner{UserID: userID, Name: info.DisplayName}
 	entries := make([]FleetMachine, 0, len(machines))
 	for _, m := range machines {
+		if m.OwnerUserID != userID {
+			// A personal space only ever serves its owner's own machines.
+			continue
+		}
 		machineKeyID := dal4desk.OwnerScopedMachineKey(m.OwnerUserID, m.MachineID)
 		snap, snapFound, err := dal4desk.GetLatestSnapshot(ctx, s.db, personalID, machineKeyID)
 		if err != nil {
@@ -244,7 +271,11 @@ func (s *Service) getPersonalSpaceFleet(ctx context.Context, userID, personalID 
 		if !snapFound {
 			snap = nil
 		}
-		entry, err := buildFleetMachine(m, snap, owner, shareLevelForMachine(m.Detail), now)
+		revoked, err := s.isMachineCredentialRevoked(ctx, m)
+		if err != nil {
+			return SpaceFleetDocument{}, err
+		}
+		entry, err := buildFleetMachine(m, snap, owner, shareLevelForMachine(m.Detail), revoked, now)
 		if err != nil {
 			return SpaceFleetDocument{}, err
 		}
@@ -327,9 +358,13 @@ func (s *Service) getSharedSpaceFleet(ctx context.Context, userID, spaceID strin
 			snap = nil
 		}
 
-		effectiveLevel := MinShareLevel(sh.Level, m.Detail)
+		revoked, err := s.isMachineCredentialRevoked(ctx, m)
+		if err != nil {
+			return SpaceFleetDocument{}, err
+		}
+		effectiveLevel := ReadShareLevel(sh.Level, m.Detail)
 		owner := MachineOwner{UserID: sh.OwnerUserID, Name: ownerMember.DisplayName}
-		entry, err := buildFleetMachine(m, snap, owner, effectiveLevel, now)
+		entry, err := buildFleetMachine(m, snap, owner, effectiveLevel, revoked, now)
 		if err != nil {
 			return SpaceFleetDocument{}, err
 		}
@@ -360,25 +395,48 @@ func sortFleetMachines(machines []FleetMachine) {
 	})
 }
 
-func computeDeskState(m *dbo4desk.MachineDbo, now time.Time) DeskState {
-	if m.LastError != "" {
-		return DeskStateError
+// isMachineCredentialRevoked reads the credential the machine record links to
+// (machine.CredentialDigest) and reports whether it is revoked. A machine with
+// no credential yet (approved, token not collected) is not revoked; a linked
+// credential that no longer exists cannot authenticate, so it reads as revoked.
+func (s *Service) isMachineCredentialRevoked(ctx context.Context, m *dbo4desk.MachineDbo) (bool, error) {
+	if m.CredentialDigest == "" {
+		return false, nil
+	}
+	cred, found, err := dal4desk.GetCredential(ctx, s.db, m.CredentialDigest)
+	if err != nil {
+		return false, err
+	}
+	return !found || cred.Revoked, nil
+}
+
+// computeDeskState derives a machine's desk_state
+// (desk-fleet-view#req:machine-freshness): revoked wins over every other
+// state; a machine with no heartbeat, or none within the stale window, is
+// offline even if it last reported an error; otherwise a reported error wins
+// over online and stale.
+func computeDeskState(m *dbo4desk.MachineDbo, revoked bool, now time.Time) DeskState {
+	if revoked {
+		return DeskStateRevoked
 	}
 	if m.LastHeartbeatAt.IsZero() {
 		return DeskStateOffline
+	}
+	age := now.Sub(m.LastHeartbeatAt)
+	if age > const4desk.StaleHeartbeatWindow {
+		return DeskStateOffline
+	}
+	if m.LastError != "" {
+		return DeskStateError
 	}
 	intervalSec := m.HeartbeatIntervalSeconds
 	if intervalSec <= 0 {
 		intervalSec = const4desk.DefaultHeartbeatIntervalSeconds
 	}
-	age := now.Sub(m.LastHeartbeatAt)
 	if age <= 2*time.Duration(intervalSec)*time.Second {
 		return DeskStateOnline
 	}
-	if age <= const4desk.StaleHeartbeatWindow {
-		return DeskStateStale
-	}
-	return DeskStateOffline
+	return DeskStateStale
 }
 
 func buildFleetMachine(
@@ -386,6 +444,7 @@ func buildFleetMachine(
 	snap *dbo4desk.SnapshotDbo,
 	owner MachineOwner,
 	effectiveLevel desk.ShareLevel,
+	revoked bool,
 	now time.Time,
 ) (FleetMachine, error) {
 	entry := FleetMachine{
@@ -398,7 +457,7 @@ func buildFleetMachine(
 		EffectiveLevel:  effectiveLevel,
 		LastHeartbeatAt: m.LastHeartbeatAt.UTC(),
 		SnapshotAt:      m.LastSnapshotAt.UTC(),
-		DeskState:       computeDeskState(m, now),
+		DeskState:       computeDeskState(m, revoked, now),
 		DeskError:       m.LastError,
 		Summary:         emptyMachineSummary(),
 	}

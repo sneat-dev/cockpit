@@ -266,6 +266,26 @@ func TestSpacesEndpointOrderingAuthAndNoCreate(t *testing.T) {
 		t.Fatalf("GET /spaces created personal space %q", id)
 	}
 
+	// /v0/desk/spaces draws on the per-user fleet_read bucket shared with the fleet read:
+	// burst of 20, then 429 with Retry-After on both endpoints.
+	for i := range const4desk.FleetReadRateLimitBurst {
+		r, _ := env.doViewerReq(t, http.MethodGet, const4desk.PathSpaces, "burst", nil)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("GET /spaces burst %d = %d, want 200", i+1, r.StatusCode)
+		}
+	}
+	r429, _ := env.doViewerReq(t, http.MethodGet, const4desk.PathSpaces, "burst", nil)
+	if r429.StatusCode != http.StatusTooManyRequests || r429.Header.Get("Retry-After") == "" {
+		t.Fatalf("GET /spaces past burst = %d Retry-After=%q, want 429", r429.StatusCode, r429.Header.Get("Retry-After"))
+	}
+	if r, _ := env.doViewerReq(t, http.MethodGet, "/v0/desk/spaces/team_zeta/fleet", "burst", nil); r.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("fleet read after /spaces burst = %d, want 429 (shared bucket)", r.StatusCode)
+	}
+	// Another user's bucket is untouched.
+	if r, _ := env.doViewerReq(t, http.MethodGet, const4desk.PathSpaces, "nopersonal", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("GET /spaces other user = %d, want 200", r.StatusCode)
+	}
+
 	// Service error propagation on /v0/desk/spaces -> 500.
 	svcNoSpaces, _ := facade4desk.NewService(facade4desk.Config{
 		DB:     env.db,
@@ -339,23 +359,18 @@ func TestFleetEndpointFullCoverage(t *testing.T) {
 		t.Fatalf("POST heartbeat alice = %d, want 204", code)
 	}
 
-	// Summed size cap via HTTP PUT -> 413.
-	rawRand1 := make([]byte, 360<<10)
-	rawRand2 := make([]byte, 360<<10)
-	_, _ = rand.Read(rawRand1)
-	_, _ = rand.Read(rawRand2)
-	big1 := json.RawMessage(`{"fleet":{"pad":"` + base64.StdEncoding.EncodeToString(rawRand1) + `"}}`)
-	big2 := json.RawMessage(`{"fleet":{"pad":"` + base64.StdEncoding.EncodeToString(rawRand2) + `"}}`)
+	// Envelope alone over the 900 KiB stored cap (but under the 1 MiB body cap) via HTTP PUT -> 413.
+	rawRand := make([]byte, 720<<10) // ~960 KiB compressed: over the stored cap, under the body cap
+	_, _ = rand.Read(rawRand)
+	big := json.RawMessage(`{"fleet":{"pad":"` + base64.StdEncoding.EncodeToString(rawRand) + `"}}`)
 	if code, body := env.putSnapshot(t, tokAlice, desk.SnapshotRequest{
-		SchemaVersion:        desk.SchemaVersion,
-		Detail:               desk.LevelFull,
-		TaskKeyID:            tkID,
-		ObservedAt:           env.clock.Now(),
-		Hash:                 fleetHash("alice-huge"),
-		Envelope:             big1,
-		RepositoriesEnvelope: big2,
-	}); code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("summed cap PUT = %d body=%s, want 413", code, string(body))
+		SchemaVersion: desk.SchemaVersion,
+		Detail:        desk.LevelFull,
+		ObservedAt:    env.clock.Now(),
+		Hash:          fleetHash("alice-huge"),
+		Envelope:      big,
+	}); code != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "too_large") {
+		t.Fatalf("stored cap PUT = %d body=%s, want 413", code, string(body))
 	}
 
 	// Alice legacy full machine (no repositories copy) shared at repositories.
@@ -582,5 +597,12 @@ func TestFleetReadLimiterErrorReturns500(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 on limiter error, got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/v0/desk/spaces", nil)
+	req.Header.Set("X-Test-User", "alice")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on limiter error for /spaces, got %d", rec.Code)
 	}
 }

@@ -161,7 +161,9 @@ func (a *Adapter) loadActiveUser(ctx context.Context, userID string) (*dbo4useru
 
 // verifyExistingPersonalSpace reads spaces/{personalID} and requires that it
 // exists and is active. Fails closed otherwise so archived, deleted, or missing
-// personal spaces are never silently used or duplicated.
+// personal spaces are never silently used or duplicated. A missing or inactive
+// space answers an error wrapping facade4desk.ErrPersonalSpaceUnavailable; a
+// failed read answers the read error.
 func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID string) (string, error) {
 	space := dbo4spaceus.NewSpaceEntry(coretypes.SpaceID(personalID))
 	if err := a.db.Get(ctx, space.Record); err != nil {
@@ -183,7 +185,8 @@ func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID st
 // PersonalSpaceID returns the user's active personal space ID from users/{uid}
 // and spaces/{personalID}, or "" if the user has no personal space yet.
 // If the user references an existing personal space whose space record is
-// missing, archived, or deleted, PersonalSpaceID fails closed with an error.
+// missing, archived, or deleted, PersonalSpaceID fails closed with an error
+// wrapping facade4desk.ErrPersonalSpaceUnavailable.
 func (a *Adapter) PersonalSpaceID(ctx context.Context, userID string) (string, error) {
 	user, found, err := a.loadActiveUser(ctx, userID)
 	if err != nil || !found {

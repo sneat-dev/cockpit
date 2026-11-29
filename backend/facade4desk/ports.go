@@ -59,6 +59,8 @@ type SpaceMemberInfo struct {
 // Spaces integrates Desk with Sneat space membership and personal space lifecycle.
 type Spaces interface {
 	// PersonalSpaceID returns the user's personal space ID, or "" if not yet created.
+	// It returns an error wrapping ErrPersonalSpaceUnavailable when the user's
+	// record names a personal space that is missing, archived, or deleted.
 	PersonalSpaceID(ctx context.Context, userID string) (string, error)
 	// EnsurePersonalSpace returns the user's personal space ID, creating it if needed.
 	EnsurePersonalSpace(ctx context.Context, userID string) (string, error)

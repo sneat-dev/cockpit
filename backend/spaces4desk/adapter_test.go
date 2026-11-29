@@ -344,8 +344,8 @@ func TestPersonalSpaceValidationFailsClosedWhenMissingArchivedOrDeleted(t *testi
 		if id, err := adapter.PersonalSpaceID(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
 			t.Fatalf("PersonalSpaceID(%q) = %q, %v; want ErrPersonalSpaceUnavailable", uid, id, err)
 		}
-		if id, err := adapter.EnsurePersonalSpace(ctx, uid); err == nil || id != "" {
-			t.Fatalf("EnsurePersonalSpace(%q) = %q, %v; want error", uid, id, err)
+		if id, err := adapter.EnsurePersonalSpace(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("EnsurePersonalSpace(%q) = %q, %v; want ErrPersonalSpaceUnavailable", uid, id, err)
 		}
 		// Verify user record still has only its original 1 space (no duplicate created).
 		userEntry := dbo4userus.NewUserEntry(uid)
@@ -1088,8 +1088,8 @@ func TestAdapterPropagatesDatabaseErrors(t *testing.T) {
 
 	// Error loading personal space record.
 	aPersonal, _ := spaces4desk.NewAdapter(failingGetDB{DB: baseDB, failOnKey: "spaces/personal_u1", err: boom})
-	if _, err := aPersonal.PersonalSpaceID(ctx, "u1"); !errors.Is(err, boom) {
-		t.Fatalf("PersonalSpaceID space get err=%v want boom", err)
+	if _, err := aPersonal.PersonalSpaceID(ctx, "u1"); !errors.Is(err, boom) || errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) {
+		t.Fatalf("PersonalSpaceID space get err=%v want boom, not ErrPersonalSpaceUnavailable", err)
 	}
 
 	// Error checking authority claim before creating personal space.

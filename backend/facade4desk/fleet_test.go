@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -194,14 +195,15 @@ func TestIngestRepositoriesCopyAndSummedCapAndHeartbeatFacts(t *testing.T) {
 		t.Fatalf("history snapshot must not store RepositoriesEnvelopeGzip, got %d bytes", len(histSnap.RepositoriesEnvelopeGzip))
 	}
 
-	// Summed 900 KiB compressed cap: each half alone is ~460 KiB (<900 KiB), sum > 900 KiB -> ErrPayloadTooLarge.
+	// Summed 900 KiB compressed cap: each half alone is ~460 KiB (<900 KiB), sum > 900 KiB.
+	// The envelope alone fits, so the snapshot is accepted and stored without the copy.
 	rawRand1 := make([]byte, 360<<10)
 	rawRand2 := make([]byte, 360<<10)
 	_, _ = rand.Read(rawRand1)
 	_, _ = rand.Read(rawRand2)
 	big1 := json.RawMessage(`{"fleet":{"pad":"` + base64.StdEncoding.EncodeToString(rawRand1) + `"}}`)
 	big2 := json.RawMessage(`{"fleet":{"pad":"` + base64.StdEncoding.EncodeToString(rawRand2) + `"}}`)
-	_, err = svc.PublishValidatedSnapshot(ctx, auth, desk.SnapshotRequest{
+	if _, err = svc.PublishValidatedSnapshot(ctx, auth, desk.SnapshotRequest{
 		SchemaVersion:        desk.SchemaVersion,
 		Detail:               desk.LevelFull,
 		TaskKeyID:            tkID,
@@ -209,9 +211,41 @@ func TestIngestRepositoriesCopyAndSummedCapAndHeartbeatFacts(t *testing.T) {
 		Hash:                 testHash("summed-too-large"),
 		Envelope:             big1,
 		RepositoriesEnvelope: big2,
+	}); err != nil {
+		t.Fatalf("summed envelopes >900KiB with envelope alone under cap must be accepted, got %v", err)
+	}
+	latest, found, err = dal4desk.GetLatestSnapshot(ctx, db, "personal_alice", mk)
+	if err != nil || !found {
+		t.Fatalf("GetLatestSnapshot after summed: found=%v err=%v", found, err)
+	}
+	if latest.Hash != testHash("summed-too-large") || len(latest.EnvelopeGzip) == 0 || len(latest.RepositoriesEnvelopeGzip) != 0 {
+		t.Fatalf("expected envelope stored without repositories copy, got hash=%s env=%d repos=%d", latest.Hash, len(latest.EnvelopeGzip), len(latest.RepositoriesEnvelopeGzip))
+	}
+	teamDoc, err := svc.GetSpaceFleet(ctx, "alice", "team_a")
+	if err != nil || len(teamDoc.Machines) != 1 {
+		t.Fatalf("GetSpaceFleet(team_a) = %+v, err=%v", teamDoc, err)
+	}
+	if tm := teamDoc.Machines[0]; tm.EffectiveLevel != desk.ShareSummary || tm.LevelNote != facade4desk.LevelNoteRepositoriesCopyMissing || len(tm.Fleet) != 0 {
+		t.Fatalf("team view of copy-less snapshot must degrade to summary: %+v", tm)
+	}
+
+	// Envelope alone over the cap -> ErrPayloadTooLarge, nothing stored.
+	rawHuge := make([]byte, 720<<10)
+	_, _ = rand.Read(rawHuge)
+	huge := json.RawMessage(`{"fleet":{"pad":"` + base64.StdEncoding.EncodeToString(rawHuge) + `"}}`)
+	_, err = svc.PublishValidatedSnapshot(ctx, auth, desk.SnapshotRequest{
+		SchemaVersion: desk.SchemaVersion,
+		Detail:        desk.LevelFull,
+		TaskKeyID:     tkID,
+		ObservedAt:    clock.Now(),
+		Hash:          testHash("envelope-too-large"),
+		Envelope:      huge,
 	})
 	if !errors.Is(err, facade4desk.ErrPayloadTooLarge) {
-		t.Fatalf("expected ErrPayloadTooLarge for summed envelopes >900KiB, got %v", err)
+		t.Fatalf("expected ErrPayloadTooLarge for envelope alone >900KiB, got %v", err)
+	}
+	if latest, _, _ = dal4desk.GetLatestSnapshot(ctx, db, "personal_alice", mk); latest.Hash != testHash("summed-too-large") {
+		t.Fatalf("refused snapshot must not be stored, latest hash=%s", latest.Hash)
 	}
 
 	// Heartbeat stores IntervalSeconds and LastError; changed LastError bypasses 1-minute write throttle.
@@ -1098,4 +1132,301 @@ func (d errKeyGetDB) Get(ctx context.Context, rec record.Record) error {
 		return d.err
 	}
 	return d.DB.Get(ctx, rec)
+}
+
+// rawShare is dbo4desk.ShareDbo without its Validate method, so a test can
+// seed a share record with a corrupt or legacy level.
+type rawShare dbo4desk.ShareDbo
+
+func TestPersonalSpaceReadChecksOwnershipAndSpaceType(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newProtectedMemoryDB(t)
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	clock := newFakeClock(now)
+	spaces := &fakeSpaces{
+		personal: map[string]string{
+			"alice": "personal_alice",
+			// bob's user record carries a personal-typed brief for alice's personal space.
+			"bob": "personal_alice",
+			// carol's user record names a space that is authoritatively a team space.
+			"carol": "team_c",
+		},
+		personalTypes: map[string]coretypes.SpaceType{"carol": coretypes.SpaceTypeTeam},
+		displayNames:  map[string]string{"alice": "Alice", "bob": "Bob", "carol": "Carol"},
+		spaces: map[string][]facade4desk.SpaceSummary{
+			"carol": {{SpaceID: "team_c", SpaceType: coretypes.SpaceTypeTeam, Title: "Team C", Role: const4contactus.SpaceMemberRoleSpectator}},
+		},
+	}
+	svc, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Clock: clock, Spaces: spaces})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	const mAlice = "a1a10000000000000000000000000001"
+	_ = enrollMachine(t, svc, "alice", mAlice, "alice-box", desk.LevelFull, nil)
+	// A machine record owned by another user inside alice's personal machines collection.
+	const mMallory = "a1a10000000000000000000000000002"
+	if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		return dal4desk.SetMachine(txCtx, tx, "personal_alice", dal4desk.OwnerScopedMachineKey("mallory", mMallory), &dbo4desk.MachineDbo{
+			OwnerUserID: "mallory", PersonalSpaceID: "personal_alice", MachineID: mMallory, Name: "mallory-box",
+			WBVersion: "0.212.0", OS: "linux", Arch: "amd64", Detail: desk.LevelFull,
+			CreatedAt: now, UpdatedAt: now,
+		})
+	}); err != nil {
+		t.Fatalf("seed foreign machine: %v", err)
+	}
+
+	// The owner sees only their own machine.
+	aliceDoc, err := svc.GetSpaceFleet(ctx, "alice", "personal_alice")
+	if err != nil {
+		t.Fatalf("GetSpaceFleet(alice): %v", err)
+	}
+	if len(aliceDoc.Machines) != 1 || aliceDoc.Machines[0].MachineID != mAlice || aliceDoc.Machines[0].Owner.UserID != "alice" {
+		t.Fatalf("alice personal fleet must hold only her own machine: %+v", aliceDoc.Machines)
+	}
+
+	// bob reaches alice's personal space through his user record, but owns none of its machines.
+	bobDoc, err := svc.GetSpaceFleet(ctx, "bob", "personal_alice")
+	if err != nil {
+		t.Fatalf("GetSpaceFleet(bob): %v", err)
+	}
+	if len(bobDoc.Machines) != 0 {
+		t.Fatalf("bob must not see machines owned by others: %+v", bobDoc.Machines)
+	}
+
+	// carol's record names a team space as personal: not served as personal.
+	if _, err := svc.GetSpaceFleet(ctx, "carol", "team_c"); !errors.Is(err, facade4desk.ErrNotFound) {
+		t.Fatalf("GetSpaceFleet(carol, team_c) = %v, want ErrNotFound", err)
+	}
+	carolSpaces, err := svc.ListViewerSpaces(ctx, "carol")
+	if err != nil {
+		t.Fatalf("ListViewerSpaces(carol): %v", err)
+	}
+	if len(carolSpaces.Spaces) != 1 || carolSpaces.Spaces[0].ID != "team_c" || carolSpaces.Spaces[0].Personal ||
+		carolSpaces.Spaces[0].Type != coretypes.SpaceTypeTeam || carolSpaces.Spaces[0].Role != const4contactus.SpaceMemberRoleSpectator {
+		t.Fatalf("carol's team space must be listed as a team space only: %+v", carolSpaces.Spaces)
+	}
+}
+
+// Fleet reads treat ErrPersonalSpaceUnavailable as "no personal space"
+// (fleet_personal_unavailable_test.go); enrolment must still fail closed.
+func TestEnrolmentFailsClosedOnUnavailablePersonalSpace(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newProtectedMemoryDB(t)
+	clock := newFakeClock(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
+	unavailable := fmt.Errorf("%w: archived", facade4desk.ErrPersonalSpaceUnavailable)
+	spaces := &fakeSpaces{
+		personal:       map[string]string{"alice": "personal_alice"},
+		personalErrFor: map[string]error{"alice": unavailable},
+	}
+	svc, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Clock: clock, Spaces: spaces})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	start, err := svc.ConnectStart(ctx, startReq("a2a20000000000000000000000000002", desk.LevelFull, ""))
+	if err != nil {
+		t.Fatalf("ConnectStart: %v", err)
+	}
+	if _, err := svc.GetGrantForApproval(ctx, "alice", start.UserCode); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) {
+		t.Fatalf("GetGrantForApproval = %v, want ErrPersonalSpaceUnavailable", err)
+	}
+}
+
+func TestFleetReadInvalidStoredShareLevelFailsClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newProtectedMemoryDB(t)
+	clock := newFakeClock(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
+	spaces := &fakeSpaces{
+		personal:     map[string]string{"alice": "personal_alice"},
+		displayNames: map[string]string{"alice": "Alice"},
+		spaces: map[string][]facade4desk.SpaceSummary{
+			"alice": {{SpaceID: "team_a", SpaceType: coretypes.SpaceTypeTeam, Title: "Team A", Role: const4contactus.SpaceMemberRoleOwner, RequestedLevel: desk.ShareFull}},
+		},
+	}
+	svc, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Clock: clock, Spaces: spaces})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	const mid = "a3a30000000000000000000000000001"
+	tok := enrollMachine(t, svc, "alice", mid, "alice-box", desk.LevelFull, []facade4desk.DecideShare{{SpaceID: "team_a", Level: desk.ShareFull}})
+	auth, _ := svc.AuthenticateMachine(ctx, tok, desk.ScopeSnapshotPublish)
+	fullEnv, reposEnv := makeTestEnvelopes()
+	if _, err := svc.PublishSnapshot(ctx, auth, desk.SnapshotRequest{
+		SchemaVersion: desk.SchemaVersion, Detail: desk.LevelFull, TaskKeyID: "0123456789abcdef",
+		ObservedAt: clock.Now(), Hash: testHash("invalid-level"), Envelope: fullEnv, RepositoriesEnvelope: reposEnv,
+	}); err != nil {
+		t.Fatalf("PublishSnapshot: %v", err)
+	}
+	mk := dal4desk.OwnerScopedMachineKey("alice", mid)
+
+	for _, level := range []desk.ShareLevel{"", "bogus"} {
+		t.Run("level_"+string(level), func(t *testing.T) {
+			if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+				sh, _, err := dal4desk.GetShare(txCtx, tx, "team_a", mk)
+				if err != nil {
+					return err
+				}
+				sh.Level = level
+				return tx.Set(txCtx, record.NewRecordWithData(dal4desk.NewShareKey("team_a", mk), (*rawShare)(sh)))
+			}); err != nil {
+				t.Fatalf("seed share level %q: %v", level, err)
+			}
+			doc, err := svc.GetSpaceFleet(ctx, "alice", "team_a")
+			if err != nil || len(doc.Machines) != 1 {
+				t.Fatalf("GetSpaceFleet = %+v, %v", doc, err)
+			}
+			m := doc.Machines[0]
+			if m.EffectiveLevel != desk.ShareSummary || len(m.Fleet) != 0 || m.Summary.Repositories != 4 {
+				t.Fatalf("invalid stored level %q must be served at summary: %+v", level, m)
+			}
+		})
+	}
+
+	// The approval preselect keeps its repositories default for an invalid request.
+	if got := facade4desk.MinShareLevel("", desk.LevelFull); got != desk.ShareRepositories {
+		t.Fatalf("MinShareLevel(\"\", full) = %q, want repositories", got)
+	}
+	if got := facade4desk.ReadShareLevel(desk.ShareFull, desk.LevelRepositories); got != desk.ShareRepositories {
+		t.Fatalf("ReadShareLevel(full, repositories) = %q, want repositories", got)
+	}
+}
+
+func TestDeskStateFreshnessErrorAndRevoked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newProtectedMemoryDB(t)
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	clock := newFakeClock(now)
+	spaces := &fakeSpaces{
+		personal:     map[string]string{"alice": "personal_alice"},
+		displayNames: map[string]string{"alice": "Alice"},
+		spaces: map[string][]facade4desk.SpaceSummary{
+			"alice": {{SpaceID: "team_a", SpaceType: coretypes.SpaceTypeTeam, Title: "Team A", Role: const4contactus.SpaceMemberRoleOwner, RequestedLevel: desk.ShareSummary}},
+		},
+	}
+	svc, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Clock: clock, Spaces: spaces})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	share := []facade4desk.DecideShare{{SpaceID: "team_a", Level: desk.ShareSummary}}
+	const mErr = "a4a40000000000000000000000000001"
+	const mOK = "a4a40000000000000000000000000002"
+	tokErr := enrollMachine(t, svc, "alice", mErr, "err-box", desk.LevelFull, share)
+	tokOK := enrollMachine(t, svc, "alice", mOK, "ok-box", desk.LevelFull, share)
+	heartbeat := func(tok string, lastError desk.ErrorCode) {
+		t.Helper()
+		auth, err := svc.AuthenticateMachine(ctx, tok, desk.ScopeHeartbeatWrite)
+		if err != nil {
+			t.Fatalf("AuthenticateMachine: %v", err)
+		}
+		if err := svc.RecordHeartbeat(ctx, auth, desk.HeartbeatRequest{
+			SchemaVersion: desk.SchemaVersion, ObservedAt: clock.Now(), WBVersion: "0.212.0",
+			IntervalSeconds: 60, LastError: lastError,
+		}); err != nil {
+			t.Fatalf("RecordHeartbeat: %v", err)
+		}
+	}
+	states := func(space string) map[string]facade4desk.FleetMachine {
+		t.Helper()
+		doc, err := svc.GetSpaceFleet(ctx, "alice", space)
+		if err != nil {
+			t.Fatalf("GetSpaceFleet(%s): %v", space, err)
+		}
+		out := map[string]facade4desk.FleetMachine{}
+		for _, m := range doc.Machines {
+			out[m.MachineID] = m
+		}
+		return out
+	}
+	expect := func(step string, want map[string]facade4desk.DeskState) {
+		t.Helper()
+		for _, space := range []string{"personal_alice", "team_a"} {
+			got := states(space)
+			for id, w := range want {
+				if got[id].DeskState != w {
+					t.Fatalf("%s: %s in %s desk_state = %q, want %q", step, id, space, got[id].DeskState, w)
+				}
+			}
+		}
+	}
+
+	// Never sent a heartbeat: offline.
+	expect("no heartbeat", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateOffline, mOK: facade4desk.DeskStateOffline})
+
+	heartbeat(tokErr, desk.ErrorUnreachable)
+	heartbeat(tokOK, "")
+	expect("fresh", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateError, mOK: facade4desk.DeskStateOnline})
+
+	clock.Advance(121 * time.Second)
+	expect("past 2x interval", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateError, mOK: facade4desk.DeskStateStale})
+
+	// Exactly at the 24h stale window boundary the error still applies.
+	clock.Advance(const4desk.StaleHeartbeatWindow - 121*time.Second)
+	expect("at 24h", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateError, mOK: facade4desk.DeskStateStale})
+
+	// Past the stale window: offline, even with a last error recorded.
+	clock.Advance(time.Second)
+	expect("past 24h", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateOffline, mOK: facade4desk.DeskStateOffline})
+	if got := states("personal_alice")[mErr]; got.DeskError != string(desk.ErrorUnreachable) {
+		t.Fatalf("offline machine keeps its last desk_error, got %q", got.DeskError)
+	}
+
+	// Revoked wins over error and online.
+	heartbeat(tokErr, desk.ErrorUnreachable)
+	heartbeat(tokOK, "")
+	expect("fresh again", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateError, mOK: facade4desk.DeskStateOnline})
+	if _, err := svc.RevokeOwnerCredentials(ctx, "alice"); err != nil {
+		t.Fatalf("RevokeOwnerCredentials: %v", err)
+	}
+	expect("revoked", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateRevoked, mOK: facade4desk.DeskStateRevoked})
+	// Revoked also wins over offline.
+	clock.Advance(48 * time.Hour)
+	expect("revoked and old", map[string]facade4desk.DeskState{mErr: facade4desk.DeskStateRevoked, mOK: facade4desk.DeskStateRevoked})
+
+	// A machine linked to a credential that no longer exists reads as revoked;
+	// a machine with no credential yet does not.
+	const mGone = "a4a40000000000000000000000000003"
+	const mNoCred = "a4a40000000000000000000000000004"
+	t1 := clock.Now()
+	if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		for id, digest := range map[string]string{mGone: "no-such-credential", mNoCred: ""} {
+			if err := dal4desk.SetMachine(txCtx, tx, "personal_alice", dal4desk.OwnerScopedMachineKey("alice", id), &dbo4desk.MachineDbo{
+				OwnerUserID: "alice", PersonalSpaceID: "personal_alice", MachineID: id, Name: "seeded",
+				WBVersion: "0.212.0", OS: "linux", Arch: "amd64", Detail: desk.LevelFull,
+				CredentialDigest: digest, LastHeartbeatAt: t1, HeartbeatIntervalSeconds: 60,
+				CreatedAt: t1, UpdatedAt: t1,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed machines: %v", err)
+	}
+	got := states("personal_alice")
+	if got[mGone].DeskState != facade4desk.DeskStateRevoked || got[mNoCred].DeskState != facade4desk.DeskStateOnline {
+		t.Fatalf("missing credential = %q (want revoked), no credential = %q (want online)", got[mGone].DeskState, got[mNoCred].DeskState)
+	}
+
+	// A failed credential read fails the request on both read paths.
+	boom := errors.New("boom")
+	credKey := dal4desk.NewCredentialKey("no-such-credential").String()
+	failing, _ := facade4desk.NewService(facade4desk.Config{DB: errKeyGetDB{DB: db, failKey: credKey, err: boom}, Pepper: testPepper(), Clock: clock, Spaces: spaces})
+	if _, err := failing.GetSpaceFleet(ctx, "alice", "personal_alice"); !errors.Is(err, boom) {
+		t.Fatalf("personal credential read err = %v, want boom", err)
+	}
+	if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		return dal4desk.SetShare(txCtx, tx, &dbo4desk.ShareDbo{
+			OwnerUserID: "alice", MachineID: mGone, MachineKeyID: dal4desk.OwnerScopedMachineKey("alice", mGone), SpaceID: "team_a",
+			Level: desk.ShareSummary, State: dbo4desk.ShareStateActive, CreatedBy: "alice", CreatedAt: t1, UpdatedAt: t1,
+		})
+	}); err != nil {
+		t.Fatalf("seed share: %v", err)
+	}
+	if _, err := failing.GetSpaceFleet(ctx, "alice", "team_a"); !errors.Is(err, boom) {
+		t.Fatalf("team credential read err = %v, want boom", err)
+	}
 }

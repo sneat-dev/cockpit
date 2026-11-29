@@ -23,13 +23,22 @@ func gzipBytes(raw []byte) []byte {
 	return buf.Bytes()
 }
 
+// compressEnvelopes gzips the envelope and the optional repositories copy for
+// storage under the summed const4desk.MaxStoredEnvelopeBytes cap. An envelope
+// over the cap on its own is refused with ErrPayloadTooLarge. When only the
+// sum is over, the copy is dropped and the envelope is stored alone: the
+// owner's own view keeps updating, and repositories-level team views degrade
+// to summary with LevelNoteRepositoriesCopyMissing.
 func compressEnvelopes(envelope, reposEnvelope []byte) (compressedEnvelope, compressedRepos []byte, err error) {
 	compressedEnvelope = gzipBytes(envelope)
+	if len(compressedEnvelope) > const4desk.MaxStoredEnvelopeBytes {
+		return nil, nil, ErrPayloadTooLarge
+	}
 	if len(reposEnvelope) > 0 {
 		compressedRepos = gzipBytes(reposEnvelope)
 	}
 	if len(compressedEnvelope)+len(compressedRepos) > const4desk.MaxStoredEnvelopeBytes {
-		return nil, nil, ErrPayloadTooLarge
+		compressedRepos = nil
 	}
 	return compressedEnvelope, compressedRepos, nil
 }
@@ -80,7 +89,8 @@ func (s *Service) PublishSnapshot(ctx context.Context, auth *AuthMachine, req de
 
 // PublishValidatedSnapshot stores a SnapshotRequest already validated by desk.Decode.
 // It compresses the envelope (and optional repositories copy) for Firestore storage
-// (refusing >900 KiB combined compressed size with ErrPayloadTooLarge), verifies
+// (refusing an envelope over 900 KiB compressed with ErrPayloadTooLarge, and
+// dropping the copy when only the combined size is over), verifies
 // machine.CredentialDigest inside the transaction, skips writes on duplicate hash,
 // stores the repositories copy in the latest snapshot only, and stamps expire_at on
 // the history document.

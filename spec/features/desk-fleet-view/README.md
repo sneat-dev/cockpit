@@ -85,9 +85,12 @@ Each machine MUST show one `desk_state`:
 
 - **online**: a heartbeat within twice its heartbeat interval;
 - **stale**: a heartbeat within 24 hours;
-- **offline**: older than that;
+- **offline**: no heartbeat, or none within 24 hours;
 - **revoked**: its credential was revoked;
 - **error**: its last reported `desk_error`, as a code, with the fix command.
+
+`revoked` wins over every other state. `error` applies only while the last heartbeat is within
+24 hours; after that the machine is `offline`, even with a `desk_error` recorded.
 
 Every value from a machine that isn't online is shown with its age, from the last accepted
 snapshot. An offline machine still contributes its last known at-risk work to "Needs

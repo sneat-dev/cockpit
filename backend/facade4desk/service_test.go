@@ -53,6 +53,9 @@ type fakeSpaces struct {
 	personalTitles map[string]string
 	personalErr    error
 	personalErrFor map[string]error // per-user PersonalSpaceID error
+	// personalTypes overrides, per user, the space type SpaceMember reports
+	// for the personal space the user's record names.
+	personalTypes  map[string]coretypes.SpaceType
 	ensureErr      error
 	listErr        error
 	spaceMemberErr error
@@ -113,8 +116,12 @@ func (f *fakeSpaces) SpaceMember(ctx context.Context, userID, spaceID string) (f
 	}
 	name := f.displayNames[userID]
 	if f.personal[userID] == spaceID && spaceID != "" {
+		spaceType := coretypes.SpaceTypePersonal
+		if override, ok := f.personalTypes[userID]; ok {
+			spaceType = override
+		}
 		return facade4desk.SpaceMemberInfo{
-			SpaceType:   coretypes.SpaceTypePersonal,
+			SpaceType:   spaceType,
 			SpaceTitle:  f.personalTitles[userID],
 			Role:        const4contactus.SpaceMemberRoleOwner,
 			DisplayName: name,

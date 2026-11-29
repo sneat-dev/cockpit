@@ -226,7 +226,8 @@ It answers `204`, and `404` once the machine is already gone.
 Ingest stores the envelope gzip-compressed. When a `full` request carries `repositories_envelope`,
 Ingest stores it gzip-compressed in the latest snapshot only (never in history), and the 900 KiB
 compressed cap applies to the sum of both compressed envelopes so the Firestore document stays
-below 1 MiB (refused with `413` above that). History entries carry an `expire_at` of
+below 1 MiB. An envelope over the cap on its own is refused with `413`; when only the sum is over,
+Ingest stores the envelope without the copy and accepts the snapshot. History entries carry an `expire_at` of
 `snapshot_history_days` after they are written, and a Firestore TTL policy deletes them. Ingest
 stores the envelope as the machine sent it. It never adds, joins, or infers anything the machine
 withheld.
@@ -260,8 +261,8 @@ and, per client address:
 
 It limits the approval page's `GET /connect/grant` and `POST /connect/decide` to 30 an hour per
 signed-in user and 60 an hour per client address, so user codes cannot be guessed (RFC 8628
-§5.1). It limits `GET /v0/desk/spaces/{space}/fleet` (`fleet_read`) to 120 a minute per signed-in
-user, with bursts of 20. The client address is `CF-Connecting-IP` on a request that passed the
+§5.1). It limits `GET /v0/desk/spaces` and `GET /v0/desk/spaces/{space}/fleet` together (one
+`fleet_read` bucket) to 120 a minute per signed-in user, with bursts of 20. The client address is `CF-Connecting-IP` on a request that passed the
 origin-secret check, and the connection's address otherwise. `X-Forwarded-For` is never trusted.
 
 Over a limit it answers `429` with `Retry-After`. The daemon's own cadence (a snapshot only on
