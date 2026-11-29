@@ -1153,7 +1153,9 @@ func TestPersonalSpaceReadChecksOwnershipAndSpaceType(t *testing.T) {
 			"carol": "team_c",
 		},
 		personalTypes: map[string]coretypes.SpaceType{"carol": coretypes.SpaceTypeTeam},
-		displayNames:  map[string]string{"alice": "Alice", "bob": "Bob", "carol": "Carol"},
+		// The authoritative space record lists alice alone, whatever bob's record says.
+		spaceOwners:  map[string]string{"personal_alice": "alice"},
+		displayNames: map[string]string{"alice": "Alice", "bob": "Bob", "carol": "Carol"},
 		spaces: map[string][]facade4desk.SpaceSummary{
 			"carol": {{SpaceID: "team_c", SpaceType: coretypes.SpaceTypeTeam, Title: "Team C", Role: const4contactus.SpaceMemberRoleSpectator}},
 		},
@@ -1186,18 +1188,34 @@ func TestPersonalSpaceReadChecksOwnershipAndSpaceType(t *testing.T) {
 		t.Fatalf("alice personal fleet must hold only her own machine: %+v", aliceDoc.Machines)
 	}
 
-	// bob reaches alice's personal space through his user record, but owns none of its machines.
-	bobDoc, err := svc.GetSpaceFleet(ctx, "bob", "personal_alice")
-	if err != nil {
-		t.Fatalf("GetSpaceFleet(bob): %v", err)
+	// bob's user record names alice's personal space, but the space record
+	// does not list him: the space neither answers nor is listed for him.
+	if _, err := svc.GetSpaceFleet(ctx, "bob", "personal_alice"); !errors.Is(err, facade4desk.ErrNotFound) {
+		t.Fatalf("GetSpaceFleet(bob, personal_alice) = %v, want ErrNotFound", err)
 	}
-	if len(bobDoc.Machines) != 0 {
-		t.Fatalf("bob must not see machines owned by others: %+v", bobDoc.Machines)
+	bobSpaces, err := svc.ListViewerSpaces(ctx, "bob")
+	if err != nil {
+		t.Fatalf("ListViewerSpaces(bob): %v", err)
+	}
+	if len(bobSpaces.Spaces) != 0 {
+		t.Fatalf("alice's personal space must not be listed for bob: %+v", bobSpaces.Spaces)
 	}
 
-	// carol's record names a team space as personal: not served as personal.
-	if _, err := svc.GetSpaceFleet(ctx, "carol", "team_c"); !errors.Is(err, facade4desk.ErrNotFound) {
-		t.Fatalf("GetSpaceFleet(carol, team_c) = %v, want ErrNotFound", err)
+	// carol's record names a team space as personal: it is read as the team
+	// space it is, so the space she can list she can also read.
+	carolDoc, err := svc.GetSpaceFleet(ctx, "carol", "team_c")
+	if err != nil {
+		t.Fatalf("GetSpaceFleet(carol, team_c): %v", err)
+	}
+	if carolDoc.Space.ID != "team_c" || carolDoc.Space.Type != coretypes.SpaceTypeTeam {
+		t.Fatalf("carol's team space must be read as a team space: %+v", carolDoc.Space)
+	}
+
+	// A malformed space ID answers not found before anything is read.
+	for _, bad := range []string{"a-b", "a.b", "has space", strings.Repeat("x", 31)} {
+		if _, err := svc.GetSpaceFleet(ctx, "alice", bad); !errors.Is(err, facade4desk.ErrNotFound) {
+			t.Fatalf("GetSpaceFleet(alice, %q) = %v, want ErrNotFound", bad, err)
+		}
 	}
 	carolSpaces, err := svc.ListViewerSpaces(ctx, "carol")
 	if err != nil {
@@ -1428,5 +1446,31 @@ func TestDeskStateFreshnessErrorAndRevoked(t *testing.T) {
 	}
 	if _, err := failing.GetSpaceFleet(ctx, "alice", "team_a"); !errors.Is(err, boom) {
 		t.Fatalf("team credential read err = %v, want boom", err)
+	}
+}
+
+// A failed membership read of the requested shared space fails the request,
+// after the viewer's own personal space was resolved without error.
+func TestSharedSpaceReadFailsWhenMembershipReadFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newProtectedMemoryDB(t)
+	boom := errors.New("membership read failed")
+	base := &fakeSpaces{personal: map[string]string{"alice": "personal_alice"}}
+	spaces := &fakeSpaces{
+		personal: base.personal,
+		spaceMemberFn: func(ctx context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+			if spaceID == "team_x" {
+				return facade4desk.SpaceMemberInfo{}, boom
+			}
+			return base.SpaceMember(ctx, userID, spaceID)
+		},
+	}
+	svc, err := facade4desk.NewService(facade4desk.Config{DB: db, Pepper: testPepper(), Clock: newFakeClock(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)), Spaces: spaces})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	if _, err := svc.GetSpaceFleet(ctx, "alice", "team_x"); !errors.Is(err, boom) {
+		t.Fatalf("GetSpaceFleet(alice, team_x) = %v, want the membership read error", err)
 	}
 }

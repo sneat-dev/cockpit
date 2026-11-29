@@ -149,32 +149,22 @@ func (s *Service) ListViewerSpaces(ctx context.Context, userID string) (ViewerSp
 	}
 
 	spaces := make([]ViewerSpace, 0)
-	personalID, err := s.readablePersonalSpaceID(ctx, userID)
+	personalID, info, err := s.ownedPersonalSpace(ctx, userID)
 	if err != nil {
 		return ViewerSpacesResponse{}, err
 	}
 	if personalID != "" {
-		info, err := s.spaces.SpaceMember(ctx, userID, personalID)
-		if err != nil {
-			return ViewerSpacesResponse{}, err
+		title := info.SpaceTitle
+		if title == "" {
+			title = "Personal"
 		}
-		if info.SpaceType != coretypes.SpaceTypePersonal {
-			// The user record's personal-space projection disagrees with the
-			// authoritative space record: do not list it as personal.
-			personalID = ""
-		} else {
-			title := info.SpaceTitle
-			if title == "" {
-				title = "Personal"
-			}
-			spaces = append(spaces, ViewerSpace{
-				ID:       personalID,
-				Type:     coretypes.SpaceTypePersonal,
-				Title:    title,
-				Role:     const4contactus.SpaceMemberRoleOwner,
-				Personal: true,
-			})
-		}
+		spaces = append(spaces, ViewerSpace{
+			ID:       personalID,
+			Type:     coretypes.SpaceTypePersonal,
+			Title:    title,
+			Role:     const4contactus.SpaceMemberRoleOwner,
+			Personal: true,
+		})
 	}
 
 	userSpaces, err := s.spaces.UserSpaces(ctx, userID)
@@ -225,28 +215,45 @@ func (s *Service) GetSpaceFleet(ctx context.Context, userID, spaceID string) (Sp
 		return SpaceFleetDocument{}, ErrNotFound
 	}
 
-	personalID, err := s.readablePersonalSpaceID(ctx, userID)
+	if coretypes.ValidateSpaceID(coretypes.SpaceID(spaceID)) != nil {
+		return SpaceFleetDocument{}, ErrNotFound
+	}
+
+	personalID, info, err := s.ownedPersonalSpace(ctx, userID)
 	if err != nil {
 		return SpaceFleetDocument{}, err
 	}
 	now := s.clock.Now().UTC()
 
 	if personalID != "" && spaceID == personalID {
-		return s.getPersonalSpaceFleet(ctx, userID, personalID, now)
+		return s.getPersonalSpaceFleet(ctx, userID, personalID, info, now)
 	}
+	// Any other ID, including one the user record wrongly calls personal, is
+	// read as a shared space, which answers ErrNotFound unless the viewer is a
+	// member of a team or company space.
 	return s.getSharedSpaceFleet(ctx, userID, spaceID, now)
 }
 
-func (s *Service) getPersonalSpaceFleet(ctx context.Context, userID, personalID string, now time.Time) (SpaceFleetDocument, error) {
+// ownedPersonalSpace returns the viewer's personal space ID and membership
+// info, or "" when the user record names none, or names one that the
+// authoritative space record does not show as personal and owned by userID
+// alone. Authority never comes from the users/{uid}.spaces projection.
+func (s *Service) ownedPersonalSpace(ctx context.Context, userID string) (string, SpaceMemberInfo, error) {
+	personalID, err := s.readablePersonalSpaceID(ctx, userID)
+	if err != nil || personalID == "" {
+		return "", SpaceMemberInfo{}, err
+	}
 	info, err := s.spaces.SpaceMember(ctx, userID, personalID)
 	if err != nil {
-		return SpaceFleetDocument{}, err
+		return "", SpaceMemberInfo{}, err
 	}
-	// Authority for a personal-space read comes from the authoritative space
-	// record, never from the users/{uid}.spaces projection alone.
-	if info.SpaceType != coretypes.SpaceTypePersonal {
-		return SpaceFleetDocument{}, ErrNotFound
+	if info.SpaceType != coretypes.SpaceTypePersonal || !info.PersonalOwner {
+		return "", SpaceMemberInfo{}, nil
 	}
+	return personalID, info, nil
+}
+
+func (s *Service) getPersonalSpaceFleet(ctx context.Context, userID, personalID string, info SpaceMemberInfo, now time.Time) (SpaceFleetDocument, error) {
 	title := info.SpaceTitle
 	if title == "" {
 		title = "Personal"

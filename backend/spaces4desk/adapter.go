@@ -267,6 +267,10 @@ func resolveAuthoritativeMembership(
 	}
 
 	sid := coretypes.SpaceID(spaceID)
+	if coretypes.ValidateSpaceID(sid) != nil {
+		// NewSpaceKey panics on an invalid ID; a malformed ID names no space.
+		return excluded, nil
+	}
 	space := dbo4spaceus.NewSpaceEntry(sid)
 	if err := session.Get(ctx, space.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -282,6 +286,8 @@ func resolveAuthoritativeMembership(
 		SpaceTitle: space.Data.Title,
 		Role:       const4contactus.SpaceMemberRoleExcluded,
 	}
+	info.PersonalOwner = info.SpaceType == coretypes.SpaceTypePersonal &&
+		len(space.Data.UserIDs) == 1 && space.Data.UserIDs[0] == userID
 
 	contactusSpace := dal4contactus.NewContactusSpaceEntry(sid)
 	if err := session.Get(ctx, contactusSpace.Record); err != nil {

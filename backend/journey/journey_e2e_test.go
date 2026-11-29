@@ -129,10 +129,11 @@ func (s *fakeSpaces) SpaceMember(_ context.Context, userID, spaceID string) (fac
 	name := s.displayNames[userID]
 	if s.personal[userID] == spaceID && spaceID != "" {
 		return facade4desk.SpaceMemberInfo{
-			SpaceType:   coretypes.SpaceTypePersonal,
-			SpaceTitle:  "Personal",
-			Role:        const4contactus.SpaceMemberRoleOwner,
-			DisplayName: name,
+			SpaceType:     coretypes.SpaceTypePersonal,
+			SpaceTitle:    "Personal",
+			Role:          const4contactus.SpaceMemberRoleOwner,
+			DisplayName:   name,
+			PersonalOwner: true,
 		}, nil
 	}
 	for _, sp := range s.spaces[userID] {

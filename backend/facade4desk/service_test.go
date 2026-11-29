@@ -55,7 +55,11 @@ type fakeSpaces struct {
 	personalErrFor map[string]error // per-user PersonalSpaceID error
 	// personalTypes overrides, per user, the space type SpaceMember reports
 	// for the personal space the user's record names.
-	personalTypes  map[string]coretypes.SpaceType
+	personalTypes map[string]coretypes.SpaceType
+	// spaceOwners stands for the authoritative space record's sole user: when
+	// a space ID is listed, only that user is its PersonalOwner. Unlisted
+	// spaces are owned by the user whose record names them.
+	spaceOwners    map[string]string
 	ensureErr      error
 	listErr        error
 	spaceMemberErr error
@@ -120,11 +124,13 @@ func (f *fakeSpaces) SpaceMember(ctx context.Context, userID, spaceID string) (f
 		if override, ok := f.personalTypes[userID]; ok {
 			spaceType = override
 		}
+		owner, listed := f.spaceOwners[spaceID]
 		return facade4desk.SpaceMemberInfo{
-			SpaceType:   spaceType,
-			SpaceTitle:  f.personalTitles[userID],
-			Role:        const4contactus.SpaceMemberRoleOwner,
-			DisplayName: name,
+			SpaceType:     spaceType,
+			SpaceTitle:    f.personalTitles[userID],
+			Role:          const4contactus.SpaceMemberRoleOwner,
+			DisplayName:   name,
+			PersonalOwner: spaceType == coretypes.SpaceTypePersonal && (!listed || owner == userID),
 		}, nil
 	}
 	for _, sp := range f.spaces[userID] {

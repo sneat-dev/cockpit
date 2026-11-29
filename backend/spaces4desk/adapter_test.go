@@ -578,6 +578,28 @@ func TestUserSpacesUsesAuthoritativeContactusMembership(t *testing.T) {
 	if personalInfo.SpaceType != coretypes.SpaceTypePersonal || personalInfo.SpaceTitle != "My Personal" || personalInfo.DisplayName != "Ada Lovelace" {
 		t.Fatalf("unexpected SpaceMember(personal_nocontact): %+v", personalInfo)
 	}
+	// PersonalOwner comes from the space record's user list: only its one and
+	// only user owns a personal space, never another user whose record names it.
+	if !personalInfo.PersonalOwner {
+		t.Fatalf("u1 must own personal_nocontact: %+v", personalInfo)
+	}
+	if other, err := adapter.SpaceMember(ctx, "u2", "personal_nocontact"); err != nil || other.PersonalOwner {
+		t.Fatalf("u2 must not own personal_nocontact: %+v err=%v", other, err)
+	}
+	seedSpaceWithStatus(t, db, "personal_shared", coretypes.SpaceTypePersonal, "Two Users", dbmodels.StatusActive, []string{"u1", "u2"}, now)
+	if shared, err := adapter.SpaceMember(ctx, "u1", "personal_shared"); err != nil || shared.PersonalOwner {
+		t.Fatalf("a personal space listing two users has no personal owner: %+v err=%v", shared, err)
+	}
+	if teamInfo, err := adapter.SpaceMember(ctx, "u1", "team_promoted"); err != nil || teamInfo.PersonalOwner {
+		t.Fatalf("a team space has no personal owner: %+v err=%v", teamInfo, err)
+	}
+	// A malformed space ID names no space: excluded, never a panic in the key builder.
+	for _, bad := range []string{"a-b", "a.b", "has space", strings.Repeat("x", 31)} {
+		badInfo, err := adapter.SpaceMember(ctx, "u1", bad)
+		if err != nil || badInfo.Role != const4contactus.SpaceMemberRoleExcluded || badInfo.SpaceType != "" {
+			t.Fatalf("SpaceMember(%q) = %+v err=%v, want excluded", bad, badInfo, err)
+		}
+	}
 	// SpaceMember on non-existent space fails closed with excluded.
 	missingInfo, err := adapter.SpaceMember(ctx, "u1", "no_such_space")
 	if err != nil || missingInfo.Role != const4contactus.SpaceMemberRoleExcluded || missingInfo.SpaceType != "" {

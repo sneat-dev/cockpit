@@ -54,6 +54,10 @@ type SpaceMemberInfo struct {
 	SpaceTitle  string
 	Role        const4contactus.SpaceMemberRole
 	DisplayName string
+	// PersonalOwner is true only for a personal space whose authoritative
+	// space record lists userID as its one and only user. A personal space
+	// may have no ext/contactus record, so Role cannot carry this.
+	PersonalOwner bool
 }
 
 // Spaces integrates Desk with Sneat space membership and personal space lifecycle.
