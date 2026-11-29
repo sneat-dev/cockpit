@@ -52,6 +52,7 @@ type fakeSpaces struct {
 	displayNames   map[string]string
 	personalTitles map[string]string
 	personalErr    error
+	personalErrFor map[string]error // per-user PersonalSpaceID error
 	ensureErr      error
 	listErr        error
 	spaceMemberErr error
@@ -60,6 +61,9 @@ type fakeSpaces struct {
 }
 
 func (f *fakeSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
+	if err := f.personalErrFor[userID]; err != nil {
+		return "", err
+	}
 	if f.personalErr != nil {
 		return "", f.personalErr
 	}

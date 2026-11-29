@@ -5,8 +5,10 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -135,7 +137,7 @@ func (s *Service) ListViewerSpaces(ctx context.Context, userID string) (ViewerSp
 	}
 
 	spaces := make([]ViewerSpace, 0)
-	personalID, err := s.spaces.PersonalSpaceID(ctx, userID)
+	personalID, err := s.readablePersonalSpaceID(ctx, userID)
 	if err != nil {
 		return ViewerSpacesResponse{}, err
 	}
@@ -205,7 +207,7 @@ func (s *Service) GetSpaceFleet(ctx context.Context, userID, spaceID string) (Sp
 		return SpaceFleetDocument{}, ErrNotFound
 	}
 
-	personalID, err := s.spaces.PersonalSpaceID(ctx, userID)
+	personalID, err := s.readablePersonalSpaceID(ctx, userID)
 	if err != nil {
 		return SpaceFleetDocument{}, err
 	}
@@ -298,7 +300,9 @@ func (s *Service) getSharedSpaceFleet(ctx context.Context, userID, spaceID strin
 
 		ownerPersonalID, resolved := ownerPersonalSpaces[sh.OwnerUserID]
 		if !resolved {
-			ownerPersonalID, err = s.spaces.PersonalSpaceID(ctx, sh.OwnerUserID)
+			// A share owner's broken personal space skips only that owner's
+			// shares; it must not fail the fleet for every viewer.
+			ownerPersonalID, err = s.readablePersonalSpaceID(ctx, sh.OwnerUserID)
 			if err != nil {
 				return SpaceFleetDocument{}, err
 			}
@@ -547,4 +551,17 @@ func computeMachineSummary(fleetRaw json.RawMessage) (MachineSummary, error) {
 		}
 	}
 	return summary, nil
+}
+
+// readablePersonalSpaceID returns the user's personal space ID for fleet
+// reads. A personal space that is referenced but missing, archived or deleted
+// reads as "no personal space" (logged), so one broken record degrades only
+// its own entries; any other error is returned.
+func (s *Service) readablePersonalSpaceID(ctx context.Context, userID string) (string, error) {
+	id, err := s.spaces.PersonalSpaceID(ctx, userID)
+	if errors.Is(err, ErrPersonalSpaceUnavailable) {
+		slog.WarnContext(ctx, "desk fleet: personal space unavailable, treated as none", "error", err)
+		return "", nil
+	}
+	return id, err
 }

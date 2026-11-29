@@ -166,7 +166,7 @@ func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID st
 	space := dbo4spaceus.NewSpaceEntry(coretypes.SpaceID(personalID))
 	if err := a.db.Get(ctx, space.Record); err != nil {
 		if record.IsNotFound(err) {
-			return "", fmt.Errorf("spaces4desk: personal space %q does not exist", personalID)
+			return "", fmt.Errorf("%w: spaces4desk: personal space %q does not exist", facade4desk.ErrPersonalSpaceUnavailable, personalID)
 		}
 		return "", fmt.Errorf("spaces4desk: load personal space %q: %w", personalID, err)
 	}
@@ -175,7 +175,7 @@ func (a *Adapter) verifyExistingPersonalSpace(ctx context.Context, personalID st
 		if space.Data != nil {
 			status = space.Data.Status
 		}
-		return "", fmt.Errorf("spaces4desk: personal space %q is not active (status %q)", personalID, status)
+		return "", fmt.Errorf("%w: spaces4desk: personal space %q is not active (status %q)", facade4desk.ErrPersonalSpaceUnavailable, personalID, status)
 	}
 	return personalID, nil
 }

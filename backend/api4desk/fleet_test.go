@@ -547,6 +547,10 @@ func TestFleetEndpointFullCoverage(t *testing.T) {
 	if r429.StatusCode != http.StatusTooManyRequests || r429.Header.Get("Retry-After") == "" {
 		t.Fatalf("21st burst request = %d Retry-After=%q, want 429", r429.StatusCode, r429.Header.Get("Retry-After"))
 	}
+	// /spaces shares the fleet_read bucket, so it is throttled too.
+	if r, _ := env.doViewerReq(t, http.MethodGet, "/v0/desk/spaces", "nopersonal", nil); r.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("/spaces after the fleet_read burst = %d, want 429", r.StatusCode)
+	}
 
 	// 9. Verify request logs never contain secrets/bodies or raw space IDs.
 	logs := env.logBuf.String()

@@ -416,6 +416,9 @@ func (h *Handler) handleSpacesGet(w http.ResponseWriter, r *http.Request, meta *
 	if !ok {
 		return
 	}
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitFleetRead, viewer.UserID) {
+		return
+	}
 	resp, err := h.service.ListViewerSpaces(r.Context(), viewer.UserID)
 	if err != nil {
 		h.writeServiceError(w, meta, err)

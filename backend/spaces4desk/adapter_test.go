@@ -341,8 +341,8 @@ func TestPersonalSpaceValidationFailsClosedWhenMissingArchivedOrDeleted(t *testi
 	// Missing, archived, or deleted existing personal spaces must fail closed on BOTH
 	// PersonalSpaceID and EnsurePersonalSpace and never create a second space.
 	for _, uid := range []string{"u_missing_space", "u_archived_space", "u_deleted_space"} {
-		if id, err := adapter.PersonalSpaceID(ctx, uid); err == nil || id != "" {
-			t.Fatalf("PersonalSpaceID(%q) = %q, %v; want error", uid, id, err)
+		if id, err := adapter.PersonalSpaceID(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("PersonalSpaceID(%q) = %q, %v; want ErrPersonalSpaceUnavailable", uid, id, err)
 		}
 		if id, err := adapter.EnsurePersonalSpace(ctx, uid); err == nil || id != "" {
 			t.Fatalf("EnsurePersonalSpace(%q) = %q, %v; want error", uid, id, err)
