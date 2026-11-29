@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -68,6 +69,7 @@ type testSpaces struct {
 	spaces         map[string][]facade4desk.SpaceSummary
 	displayNames   map[string]string
 	personalTitles map[string]string
+	ensureErr      error
 }
 
 func (s *testSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
@@ -79,6 +81,9 @@ func (s *testSpaces) PersonalSpaceID(_ context.Context, userID string) (string, 
 func (s *testSpaces) EnsurePersonalSpace(_ context.Context, userID string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ensureErr != nil {
+		return "", s.ensureErr
+	}
 	if s.personal[userID] == "" {
 		s.personal[userID] = "personal_" + userID
 	}
@@ -149,6 +154,7 @@ type testEnv struct {
 	accounts *testAccounts
 	pepper   []byte
 	logBuf   *bytes.Buffer
+	spaces   *testSpaces
 }
 
 func newTestEnv(t *testing.T, opts ...func(*facade4desk.Config)) *testEnv {
@@ -226,6 +232,7 @@ func newTestEnv(t *testing.T, opts ...func(*facade4desk.Config)) *testEnv {
 		accounts: accounts,
 		pepper:   pepper,
 		logBuf:   &logBuf,
+		spaces:   spaces,
 	}
 }
 
@@ -1705,5 +1712,38 @@ func TestConnectDecideRefusesShareLevelExceedingMachineDetail(t *testing.T) {
 	}
 	if gotLevels["team_eng"] != desk.ShareRepositories || gotLevels["company_acme"] != desk.ShareSummary {
 		t.Fatalf("unexpected lowered share levels: %+v", gotLevels)
+	}
+}
+
+// A personal space that can never be used (the user record names only a
+// foreign, mistyped or archived one) answers 409 personal_space_unavailable
+// when the owner approves a machine, not an opaque 500 on every retry.
+func TestApprovalWithUnavailablePersonalSpaceAnswersConflict(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t)
+	env.spaces.mu.Lock()
+	env.spaces.ensureErr = fmt.Errorf("%w: not the user's own personal space", facade4desk.ErrPersonalSpaceUnavailable)
+	env.spaces.mu.Unlock()
+	startResp, startRaw := env.doJSON(t, http.MethodPost, desk.PathConnectStart, desk.ConnectStartRequest{
+		SchemaVersion: desk.SchemaVersion,
+		Machine:       desk.MachineRef{ID: "c0ffee00000000000000000000000409", Name: "devbox"},
+		WBVersion:     "0.211.0",
+		OS:            "linux",
+		Arch:          "amd64",
+		Detail:        desk.LevelRepositories,
+	}, nil)
+	if startResp.StatusCode != http.StatusOK {
+		t.Fatalf("connect/start status=%d body=%s", startResp.StatusCode, startRaw)
+	}
+	var started desk.ConnectStartResponse
+	if err := desk.Decode(bytes.NewReader(startRaw), desk.MaxResponseBytes, &started); err != nil {
+		t.Fatalf("ConnectStartResponse decode: %v", err)
+	}
+	resp, raw := env.doJSON(t, http.MethodPost, const4desk.PathConnectDecide, facade4desk.DecideGrantRequest{
+		UserCode: started.UserCode,
+		Approve:  true,
+	}, map[string]string{"X-Test-User": "alice"})
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(raw), `"personal_space_unavailable"`) {
+		t.Fatalf("connect/decide = %d %s, want 409 personal_space_unavailable", resp.StatusCode, raw)
 	}
 }

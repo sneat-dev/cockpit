@@ -673,6 +673,10 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, er
 		writeError(w, meta, http.StatusUnprocessableEntity, "detail_exceeds_machine_level")
 	case errors.Is(err, facade4desk.ErrTaskKeyMismatch):
 		writeError(w, meta, http.StatusUnprocessableEntity, "task_key_id_mismatch")
+	case errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable):
+		// A permanent data state (e.g. the user record names only a foreign,
+		// mistyped or archived personal space), not a transient failure.
+		writeError(w, meta, http.StatusConflict, "personal_space_unavailable")
 	case errors.Is(err, facade4desk.ErrInvalidSpace):
 		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_space")
 	case errors.Is(err, facade4desk.ErrInvalidInput):

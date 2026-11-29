@@ -327,7 +327,9 @@ func TestFleetEndpointFullCoverage(t *testing.T) {
 	if string(bodyMissing) != string(bodyForbidden) || string(bodyMissing) != string(bodyExcluded) {
 		t.Fatalf("404 bodies must not reveal space existence: %s vs %s vs %s", bodyMissing, bodyForbidden, bodyExcluded)
 	}
-	// A malformed space ID answers the same 404, never a panic in the key builder.
+	// A malformed space ID answers the same 404 body as a missing space. The
+	// fake Spaces never builds a key, so the no-panic guarantee itself is
+	// pinned in facade4desk and spaces4desk.
 	for _, bad := range []string{"a-b", "a.b", strings.Repeat("x", 31)} {
 		resp, body := env.doViewerReq(t, http.MethodGet, "/v0/desk/spaces/"+bad+"/fleet", "alice", nil)
 		if resp.StatusCode != http.StatusNotFound || string(body) != string(bodyMissing) {

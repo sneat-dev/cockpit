@@ -8,7 +8,8 @@ var (
 	ErrUnauthorized  = errors.New("desk: unauthorized")
 	ErrNotFound      = errors.New("desk: not found")
 	// ErrPersonalSpaceUnavailable means a user's personal space is referenced
-	// but missing, archived or deleted: a data state, not a transient failure.
+	// but missing, archived, deleted, or not a personal space owned by the user
+	// alone: a data state, not a transient failure.
 	ErrPersonalSpaceUnavailable = errors.New("desk: personal space unavailable")
 	ErrUnknownCode              = errors.New("desk: unknown_code")
 	ErrInvalidInput             = errors.New("desk: invalid input")

@@ -1155,7 +1155,10 @@ func TestPersonalSpaceLookupTrustsOnlyTheSpaceRecord(t *testing.T) {
 	}
 	seedSpaceWithStatus(t, db, "personal_alice", coretypes.SpaceTypePersonal, "Alice", dbmodels.StatusActive, []string{"alice"}, now)
 	seedSpaceWithStatus(t, db, "personal_bob", coretypes.SpaceTypePersonal, "Bob", dbmodels.StatusActive, []string{"bob"}, now)
-	seedSpaceWithStatus(t, db, "team_typed_personal", coretypes.SpaceTypeTeam, "Team", dbmodels.StatusActive, []string{"carol"}, now)
+	// Both list dave as their user, so only the type check and the sole-user
+	// check reject them.
+	seedSpaceWithStatus(t, db, "team_typed_personal", coretypes.SpaceTypeTeam, "Team", dbmodels.StatusActive, []string{"dave"}, now)
+	seedSpaceWithStatus(t, db, "personal_two_users", coretypes.SpaceTypePersonal, "Two", dbmodels.StatusActive, []string{"dave", "erin"}, now)
 
 	// bob: his own personal space plus a stale brief for alice's, sorting first.
 	seedUser(t, db, "bob", newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{
@@ -1171,17 +1174,18 @@ func TestPersonalSpaceLookupTrustsOnlyTheSpaceRecord(t *testing.T) {
 		t.Fatalf("EnsurePersonalSpace(bob) = %q, %v; want personal_bob", id, err)
 	}
 
-	// dave: only foreign, mistyped and malformed personal briefs. Every lookup
-	// fails closed, and EnsurePersonalSpace never creates a second space.
-	seedUser(t, db, "dave", newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{
-		"personal_alice":      personalBrief(),
-		"team_typed_personal": personalBrief(),
-		"a-b":                 personalBrief(),
-	}))
-	if id, err := adapter.PersonalSpaceID(ctx, "dave"); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
-		t.Fatalf("PersonalSpaceID(dave) = %q, %v; want ErrPersonalSpaceUnavailable", id, err)
-	}
-	if id, err := adapter.EnsurePersonalSpace(ctx, "dave"); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
-		t.Fatalf("EnsurePersonalSpace(dave) = %q, %v; want ErrPersonalSpaceUnavailable", id, err)
+	// Each rejected brief on its own: foreign, mistyped (a team space listing
+	// the user), shared (a personal space listing two users) and malformed.
+	// Every lookup fails closed, and EnsurePersonalSpace never creates a
+	// second space.
+	for _, brief := range []string{"personal_alice", "team_typed_personal", "personal_two_users", "a-b"} {
+		const uid = "dave"
+		seedUser(t, db, uid, newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{brief: personalBrief()}))
+		if id, err := adapter.PersonalSpaceID(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("PersonalSpaceID(%s with %s) = %q, %v; want ErrPersonalSpaceUnavailable", uid, brief, id, err)
+		}
+		if id, err := adapter.EnsurePersonalSpace(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("EnsurePersonalSpace(%s with %s) = %q, %v; want ErrPersonalSpaceUnavailable", uid, brief, id, err)
+		}
 	}
 }
