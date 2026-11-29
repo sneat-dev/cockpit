@@ -120,8 +120,8 @@ github.com/sneat-co/sneat-go-host v0.23.0 h1:SlbztXmZu2hZJK8W6fRINGRxBN43ZSfTkrJ
 github.com/sneat-co/sneat-go-host v0.23.0/go.mod h1:XvTVjVkMuNy2dz68LXTFD6U0KN41MWGL5yb8jm1IubI=
 github.com/sneat-co/sneat-translations v0.10.19 h1:rS1SmvAqd9fPygLhMCC/5mUE92eqGn3EYQTuxWX0uxI=
 github.com/sneat-co/sneat-translations v0.10.19/go.mod h1:b0+vLud+lSQboNPaXcWEJ6DFpyZ1SX+OEIMbR0plsTE=
-github.com/sneat-dev/wb v0.212.1-0.20261128144801-1d663459895f h1:Nbz70vicAwiycGHNjsay46wMuSoKLzbgjQmfrrpHauU=
-github.com/sneat-dev/wb v0.212.1-0.20261128144801-1d663459895f/go.mod h1:WRSkEa3rkofLPaRgnC/N4I8jPx9HwnKQR+K5VdHlUEI=
+github.com/sneat-dev/wb v0.212.1-0.20261129221652-a2232defec18 h1:x7kXooEPi06uZhhPVEMVuZehrH6/sPvaHY1x+RpkoqI=
+github.com/sneat-dev/wb v0.212.1-0.20261129221652-a2232defec18/go.mod h1:WRSkEa3rkofLPaRgnC/N4I8jPx9HwnKQR+K5VdHlUEI=
 github.com/spiffe/go-spiffe/v2 v2.9.0 h1:g5qTg3qIP1HXV+GzuyEfSJFVxUCpEP5Ui1OINVJHPB4=
 github.com/spiffe/go-spiffe/v2 v2.9.0/go.mod h1:w2CLWKLMTX/PPYUEUPv3ltH0RXsw5S8suwNF46w9/Aw=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
