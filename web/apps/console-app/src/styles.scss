@@ -1,0 +1,36 @@
+@use 'sass:meta';
+
+/* Core CSS required for Ionic components to work properly */
+@include meta.load-css('@ionic/angular/css/core.css');
+
+/* Basic CSS for apps built with Ionic */
+@include meta.load-css('@ionic/angular/css/normalize.css');
+@include meta.load-css('@ionic/angular/css/structure.css');
+@include meta.load-css('@ionic/angular/css/typography.css');
+@include meta.load-css('@ionic/angular/css/display.css');
+
+/* Optional CSS utils */
+@include meta.load-css('@ionic/angular/css/padding.css');
+@include meta.load-css('@ionic/angular/css/float-elements.css');
+@include meta.load-css('@ionic/angular/css/text-alignment.css');
+@include meta.load-css('@ionic/angular/css/text-transformation.css');
+@include meta.load-css('@ionic/angular/css/flex-utils.css');
+
+/* Dark mode follows system preference */
+@include meta.load-css('@ionic/angular/css/palettes/dark.system.css');
+
+@include meta.load-css('@sneat/components/src/sneat-styles.scss');
+
+:root {
+  --console-content-max-width: 720px;
+}
+
+.console-page-container {
+  max-width: var(--console-content-max-width);
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.console-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

@@ -1,10 +1,10 @@
 # SpecScore Repo Config Schema: https://specscore.md/repo-config
 
 project:
-    title: Sneat Dev Desk
+    title: Sneat Dev Console
     host: github.com
     org: sneat-co
-    repo: desk
+    repo: console
 
 gates:
     feature.approved:
@@ -12,4 +12,4 @@ gates:
             - name: human-approval
               type: human
 
-plans_repo: sneat-co/desk
+plans_repo: sneat-co/console

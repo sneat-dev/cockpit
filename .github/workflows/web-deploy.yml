@@ -1,6 +1,6 @@
-name: Deploy Desk web app (Cloudflare)
+name: Deploy Console web app (Cloudflare)
 
-# Deploys the Desk web SPA (web/; worker `desk-web`) to Cloudflare Workers
+# Deploys the Console web SPA (web/; worker `console-web`) to Cloudflare Workers
 # static assets via the shared reusable cf-deploy workflow (sneat-co/cicd).
 #
 # Runs ONLY on push to `main` touching `web/**` or this workflow file.
@@ -14,7 +14,7 @@ on:
       - .github/workflows/web-deploy.yml
 
 concurrency:
-  group: deploy-desk-web-${{ github.ref }}
+  group: deploy-console-web-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

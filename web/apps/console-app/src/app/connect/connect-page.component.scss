@@ -1,0 +1,100 @@
+.console-intro {
+  margin: 0 0 12px;
+}
+
+.console-code-item {
+  --padding-start: 0;
+}
+
+.console-code-input {
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+}
+
+.console-field-error {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+
+.console-form-submit {
+  margin-top: 16px;
+}
+
+.console-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.console-value {
+  color: var(--ion-text-color);
+  font-size: 0.95rem;
+  margin-top: 2px;
+}
+
+.console-detail-row {
+  margin-top: 4px;
+}
+
+.console-detail-description {
+  margin-top: 6px;
+  color: var(--ion-text-color);
+}
+
+.console-space-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.console-space-title {
+  font-weight: 600;
+}
+
+.console-space-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.console-eligible-space {
+  border-top: 1px solid var(--ion-color-step-100, rgba(0, 0, 0, 0.08));
+}
+
+.console-space-level-item {
+  --padding-start: 48px;
+}
+
+.console-cap-note {
+  padding: 0 16px 10px 48px;
+  font-size: 0.82rem;
+}
+
+.console-expired-notice {
+  margin-bottom: 12px;
+}
+
+.console-decision-actions,
+.console-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.console-result-heading {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.console-result-shares {
+  margin: 8px 0;
+}
+
+.console-error-message {
+  margin: 0 0 8px;
+  font-weight: 500;
+}

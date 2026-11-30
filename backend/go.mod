@@ -1,4 +1,4 @@
-module github.com/sneat-co/desk/backend
+module github.com/sneat-co/console/backend
 
 go 1.27.2
 
@@ -7,15 +7,15 @@ toolchain go1.27.4
 require (
 	cloud.google.com/go/firestore v1.29.2
 	firebase.google.com/go/v4 v4.23.0
-	github.com/dal-go/dalgo v0.103.1
+	github.com/dal-go/dalgo v0.104.1
 	github.com/dal-go/dalgo2firestore v0.11.4
 	github.com/dal-go/record v0.1.5
 	github.com/sneat-co/contactus/backend v0.13.0
 	github.com/sneat-co/sneat-core-modules v0.128.12
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c
-	github.com/sneat-co/sneat-go-core v0.85.0
+	github.com/sneat-co/sneat-go-core v0.86.2-0.20261130083737-3fb1b15b9bad
 	github.com/sneat-co/sneat-go-host v0.23.0
-	github.com/sneat-dev/wb v0.216.0
+	github.com/sneat-dev/wb v0.216.1-0.20261130084115-234a6c8386fb
 	github.com/strongo/strongoapp v0.31.74
 	google.golang.org/api v0.317.0
 )
@@ -65,8 +65,8 @@ require (
 	github.com/strongo/delaying v0.2.11 // indirect
 	github.com/strongo/logus v0.4.9 // indirect
 	github.com/strongo/random v0.0.3 // indirect
-	github.com/strongo/slice v0.3.15 // indirect
-	github.com/strongo/validation v0.0.18 // indirect
+	github.com/strongo/slice v0.3.16 // indirect
+	github.com/strongo/validation v0.0.19 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/detectors/gcp v1.47.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect

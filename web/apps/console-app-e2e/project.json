@@ -1,0 +1,9 @@
+{
+  "name": "console-app-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/console-app-e2e/src",
+  "implicitDependencies": ["console-app"],
+  "targets": {},
+  "tags": ["domain:console", "layer:e2e"]
+}

@@ -1,0 +1,109 @@
+{
+  "name": "console-app",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "console",
+  "sourceRoot": "apps/console-app/src",
+  "tags": ["domain:console", "layer:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/console-app",
+        "browser": "apps/console-app/src/main.ts",
+        "tsConfig": "apps/console-app/tsconfig.app.json",
+        "inlineStyleLanguage": "scss",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "apps/console-app/public"
+          }
+        ],
+        "styles": ["apps/console-app/src/styles.scss"]
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "4mb",
+              "maximumError": "6mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true
+        },
+        "e2e": {
+          "outputPath": "dist/apps/console-app-e2e",
+          "optimization": true,
+          "outputHashing": "all",
+          "fileReplacements": [
+            {
+              "replace": "apps/console-app/src/app/auth/provide-console-auth.ts",
+              "with": "apps/console-app/src/app/auth/provide-console-auth.e2e.ts"
+            }
+          ]
+        }
+      },
+      "defaultConfiguration": "production"
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "@angular/build:dev-server",
+      "options": {
+        "proxyConfig": "apps/console-app/proxy.conf.cjs"
+      },
+      "configurations": {
+        "production": {
+          "buildTarget": "console-app:build:production"
+        },
+        "development": {
+          "buildTarget": "console-app:build:development"
+        },
+        "e2e": {
+          "buildTarget": "console-app:build:e2e"
+        }
+      },
+      "defaultConfiguration": "development"
+    },
+    "test": {
+      "executor": "@angular/build:unit-test",
+      "options": {
+        "watch": false,
+        "runnerConfig": "apps/console-app/vitest.config.ts"
+      }
+    },
+    "serve-static": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "console-app:build:production",
+        "host": "127.0.0.1",
+        "port": 4200,
+        "staticFilePath": "dist/apps/console-app/browser",
+        "spa": true
+      }
+    },
+    "serve-e2e": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "console-app:build:e2e",
+        "host": "127.0.0.1",
+        "port": 4200,
+        "staticFilePath": "dist/apps/console-app-e2e/browser",
+        "spa": true
+      }
+    }
+  }
+}
