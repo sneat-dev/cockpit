@@ -83,3 +83,13 @@ func SnapshotHistoryCollectionRef(personalSpaceID, machineKeyID string) dal.Coll
 func AuditCollectionRef(spaceID string) dal.CollectionRef {
 	return dal.NewCollectionRef(const4desk.AuditCollection, "", NewSpaceModuleKey(spaceID))
 }
+
+// MachinesCollectionRef returns the machines subcollection under a personal space's Desk module record.
+func MachinesCollectionRef(personalSpaceID string) dal.CollectionRef {
+	return dal.NewCollectionRef(const4desk.MachinesCollection, "", NewSpaceModuleKey(personalSpaceID))
+}
+
+// SharesCollectionRef returns the shares subcollection under a space's Desk module record.
+func SharesCollectionRef(spaceID string) dal.CollectionRef {
+	return dal.NewCollectionRef(const4desk.SharesCollection, "", NewSpaceModuleKey(spaceID))
+}

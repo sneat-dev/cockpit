@@ -250,6 +250,8 @@ func TestShareCredentialSnapshotAndAuditValidation(t *testing.T) {
 		validGzip := []byte{0x1f, 0x8b, 0x08, 0x00}
 		oversizedGzip := make([]byte, const4desk.MaxStoredEnvelopeBytes+1)
 		oversizedGzip[0], oversizedGzip[1] = 0x1f, 0x8b
+		halfPlusOne := make([]byte, const4desk.MaxStoredEnvelopeBytes/2+1)
+		halfPlusOne[0], halfPlusOne[1] = 0x1f, 0x8b
 		valid := func() *dbo4desk.SnapshotDbo {
 			return &dbo4desk.SnapshotDbo{
 				SchemaVersion: 1,
@@ -267,13 +269,22 @@ func TestShareCredentialSnapshotAndAuditValidation(t *testing.T) {
 			wantErr bool
 		}{
 			{name: "valid", mutate: func(*dbo4desk.SnapshotDbo) {}},
+			{name: "valid with repositories copy", mutate: func(s *dbo4desk.SnapshotDbo) {
+				s.Detail = desk.LevelFull
+				s.RepositoriesEnvelopeGzip = validGzip
+			}},
 			{name: "nil", nilRec: true, wantErr: true},
 			{name: "zero version", mutate: func(s *dbo4desk.SnapshotDbo) { s.SchemaVersion = 0 }, wantErr: true},
 			{name: "bad detail", mutate: func(s *dbo4desk.SnapshotDbo) { s.Detail = "bad" }, wantErr: true},
 			{name: "zero observed", mutate: func(s *dbo4desk.SnapshotDbo) { s.ObservedAt = time.Time{} }, wantErr: true},
 			{name: "empty hash", mutate: func(s *dbo4desk.SnapshotDbo) { s.Hash = "" }, wantErr: true},
 			{name: "non-gzip envelope", mutate: func(s *dbo4desk.SnapshotDbo) { s.EnvelopeGzip = []byte(`{"fleet":{}}`) }, wantErr: true},
+			{name: "non-gzip repositories copy", mutate: func(s *dbo4desk.SnapshotDbo) { s.RepositoriesEnvelopeGzip = []byte(`{"fleet":{}}`) }, wantErr: true},
 			{name: "oversized envelope_gzip", mutate: func(s *dbo4desk.SnapshotDbo) { s.EnvelopeGzip = oversizedGzip }, wantErr: true},
+			{name: "summed envelopes exceed cap", mutate: func(s *dbo4desk.SnapshotDbo) {
+				s.EnvelopeGzip = halfPlusOne
+				s.RepositoriesEnvelopeGzip = halfPlusOne
+			}, wantErr: true},
 		} {
 			var rec *dbo4desk.SnapshotDbo
 			if !tc.nilRec {

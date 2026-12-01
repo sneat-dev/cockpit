@@ -15,15 +15,32 @@ import (
 	"github.com/sneat-dev/wb/api/desk"
 )
 
-func compressEnvelope(raw []byte) ([]byte, error) {
+func gzipBytes(raw []byte) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	_, _ = gz.Write(raw)
 	_ = gz.Close()
-	if buf.Len() > const4desk.MaxStoredEnvelopeBytes {
-		return nil, ErrPayloadTooLarge
+	return buf.Bytes()
+}
+
+// compressEnvelopes gzips the envelope and the optional repositories copy for
+// storage under the summed const4desk.MaxStoredEnvelopeBytes cap. An envelope
+// over the cap on its own is refused with ErrPayloadTooLarge. When only the
+// sum is over, the copy is dropped and the envelope is stored alone: the
+// owner's own view keeps updating, and repositories-level team views degrade
+// to summary with LevelNoteRepositoriesCopyMissing.
+func compressEnvelopes(envelope, reposEnvelope []byte) (compressedEnvelope, compressedRepos []byte, err error) {
+	compressedEnvelope = gzipBytes(envelope)
+	if len(compressedEnvelope) > const4desk.MaxStoredEnvelopeBytes {
+		return nil, nil, ErrPayloadTooLarge
 	}
-	return buf.Bytes(), nil
+	if len(reposEnvelope) > 0 {
+		compressedRepos = gzipBytes(reposEnvelope)
+	}
+	if len(compressedEnvelope)+len(compressedRepos) > const4desk.MaxStoredEnvelopeBytes {
+		compressedRepos = nil
+	}
+	return compressedEnvelope, compressedRepos, nil
 }
 
 func resolveRetentionDays(ctx context.Context, tx dal.ReadSession, personalSpaceID, machineKeyID string, sharedSpaceIDs []string) (int, error) {
@@ -71,14 +88,17 @@ func (s *Service) PublishSnapshot(ctx context.Context, auth *AuthMachine, req de
 }
 
 // PublishValidatedSnapshot stores a SnapshotRequest already validated by desk.Decode.
-// It compresses the envelope for Firestore storage (refusing >900 KiB compressed with
-// ErrPayloadTooLarge), verifies machine.CredentialDigest inside the transaction, skips
-// writes on duplicate hash, and stamps expire_at on the history document.
+// It compresses the envelope (and optional repositories copy) for Firestore storage
+// (refusing an envelope over 900 KiB compressed with ErrPayloadTooLarge, and
+// dropping the copy when only the combined size is over), verifies
+// machine.CredentialDigest inside the transaction, skips writes on duplicate hash,
+// stores the repositories copy in the latest snapshot only, and stamps expire_at on
+// the history document.
 func (s *Service) PublishValidatedSnapshot(ctx context.Context, auth *AuthMachine, req desk.SnapshotRequest) (desk.SnapshotReceipt, error) {
 	if auth == nil {
 		return desk.SnapshotReceipt{}, ErrUnauthorized
 	}
-	compressedEnvelope, err := compressEnvelope(req.Envelope)
+	compressedEnvelope, compressedRepos, err := compressEnvelopes(req.Envelope, req.RepositoriesEnvelope)
 	if err != nil {
 		return desk.SnapshotReceipt{}, err
 	}
@@ -114,13 +134,14 @@ func (s *Service) PublishValidatedSnapshot(ctx context.Context, auth *AuthMachin
 		// === WRITE PHASE ===
 		now := s.clock.Now().UTC()
 		latestSnap := &dbo4desk.SnapshotDbo{
-			SchemaVersion: req.SchemaVersion,
-			Detail:        req.Detail,
-			TaskKeyID:     req.TaskKeyID,
-			ObservedAt:    req.ObservedAt.UTC(),
-			AcceptedAt:    now,
-			Hash:          req.Hash,
-			EnvelopeGzip:  compressedEnvelope,
+			SchemaVersion:            req.SchemaVersion,
+			Detail:                   req.Detail,
+			TaskKeyID:                req.TaskKeyID,
+			ObservedAt:               req.ObservedAt.UTC(),
+			AcceptedAt:               now,
+			Hash:                     req.Hash,
+			EnvelopeGzip:             compressedEnvelope,
+			RepositoriesEnvelopeGzip: compressedRepos,
 		}
 		historySnap := &dbo4desk.SnapshotDbo{
 			SchemaVersion: req.SchemaVersion,
@@ -163,8 +184,9 @@ func (s *Service) PublishValidatedSnapshot(ctx context.Context, auth *AuthMachin
 	return receipt, err
 }
 
-// RecordHeartbeat updates only last_heartbeat_at and wb_version at most once a minute
-// per machine (desk-ingest#req:heartbeat-acceptance).
+// RecordHeartbeat updates last_heartbeat_at, wb_version, heartbeat_interval_seconds,
+// and last_error at most once a minute per machine, except that a changed last_error
+// is written immediately inside the throttle window (desk-ingest#req:heartbeat-acceptance).
 func (s *Service) RecordHeartbeat(ctx context.Context, auth *AuthMachine, req desk.HeartbeatRequest) error {
 	if auth == nil {
 		return ErrUnauthorized
@@ -181,11 +203,17 @@ func (s *Service) RecordHeartbeat(ctx context.Context, auth *AuthMachine, req de
 			return ErrUnauthorized
 		}
 		now := s.clock.Now().UTC()
-		if !machine.LastHeartbeatAt.IsZero() && now.Sub(machine.LastHeartbeatAt) < const4desk.HeartbeatMinWriteInterval {
+		lastError := string(req.LastError)
+		lastErrorChanged := lastError != machine.LastError
+		if !lastErrorChanged && !machine.LastHeartbeatAt.IsZero() && now.Sub(machine.LastHeartbeatAt) < const4desk.HeartbeatMinWriteInterval {
 			return nil
 		}
 		machine.LastHeartbeatAt = now
 		machine.WBVersion = req.WBVersion
+		if req.IntervalSeconds > 0 {
+			machine.HeartbeatIntervalSeconds = req.IntervalSeconds
+		}
+		machine.LastError = lastError
 		machine.UpdatedAt = now
 		return dal4desk.SetMachine(txCtx, tx, auth.PersonalSpaceID, auth.MachineKeyID, machine)
 	})

@@ -46,17 +46,37 @@ type SpaceSummary struct {
 	SnapshotHistoryDays      int
 }
 
+// SpaceMemberInfo describes a user's authoritative membership in a space,
+// together with the space's type and title and the member's display name from
+// the space's contactus brief.
+type SpaceMemberInfo struct {
+	SpaceType   coretypes.SpaceType
+	SpaceTitle  string
+	Role        const4contactus.SpaceMemberRole
+	DisplayName string
+	// PersonalOwner is true only for a personal space whose authoritative
+	// space record lists userID as its one and only user. A personal space
+	// may have no ext/contactus record, so Role cannot carry this.
+	PersonalOwner bool
+}
+
 // Spaces integrates Desk with Sneat space membership and personal space lifecycle.
 type Spaces interface {
 	// PersonalSpaceID returns the user's personal space ID, or "" if not yet created.
+	// It returns an error wrapping ErrPersonalSpaceUnavailable when the user's
+	// record names a personal space that is missing, archived, or deleted.
 	PersonalSpaceID(ctx context.Context, userID string) (string, error)
 	// EnsurePersonalSpace returns the user's personal space ID, creating it if needed.
 	EnsurePersonalSpace(ctx context.Context, userID string) (string, error)
-	// UserSpaces returns the spaces the user is a member of with roles and Desk settings.
+	// UserSpaces returns the team and company spaces the user is a member of
+	// (spectator or above) with their authoritative roles and Desk settings.
 	UserSpaces(ctx context.Context, userID string) ([]SpaceSummary, error)
 	// MemberRoleTx re-reads the user's authoritative membership role and space type
 	// inside an open approval transaction.
 	MemberRoleTx(ctx context.Context, tx dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error)
+	// SpaceMember reads the user's authoritative membership in spaceID, returning
+	// their role, the space's type and title, and their display name from ext/contactus.
+	SpaceMember(ctx context.Context, userID, spaceID string) (SpaceMemberInfo, error)
 }
 
 // AccountStatus reports whether a Sneat user account is still active.
@@ -74,6 +94,7 @@ const (
 	LimitConnectStart LimitBucket = "connect_start"
 	LimitApprovalUser LimitBucket = "approval_user"
 	LimitApprovalIP   LimitBucket = "approval_ip"
+	LimitFleetRead    LimitBucket = "fleet_read"
 )
 
 // Limiter decides whether a request for (bucket, key) is within rate limits.

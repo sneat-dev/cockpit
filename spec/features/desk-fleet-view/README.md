@@ -46,17 +46,23 @@ Neither works across forges, offline machines, or people.
 
 #### REQ: space-fleet-document
 
-For a space, Desk MUST serve `GET /v0/desk/spaces/{space}/fleet`: a fleet document compatible
-with Cockpit's fleet document schema, built from the viewer's readable machines in that space,
-each at its effective level (desk-spaces#req:read-authorisation). Each machine entry adds:
+Desk MUST serve `GET /v0/desk/spaces` for a signed-in viewer, answering `{"spaces":[…]}` with
+the viewer's existing personal space first (never creating one on a read) followed by their
+readable `team` and `company` spaces (`spectator` or above, excluding `excluded` members),
+sorted by title.
 
-- `owner` (the person's display name and id; in a personal space, the viewer);
-- `effective_level`;
-- `last_heartbeat_at`;
-- `snapshot_at`;
-- `desk_state`.
+For a space, Desk MUST serve `GET /v0/desk/spaces/{space}/fleet` returning
+`{"schema_version":1,"space":{"id","type","title"},"machines":[…]}` with no wall-clock fields of
+its own, built from the viewer's readable machines in that space, each at its effective level
+(desk-spaces#req:read-authorisation). Each machine entry carries `machine_id`, `name`,
+`wb_version`, `os`, `arch`, `owner` (`user_id` and display `name`; in a personal space, the
+viewer), `effective_level`, optional `level_note` (`repositories_copy_missing` when a `full`
+snapshot lacks a repositories copy), `last_heartbeat_at`, `snapshot_at`, `desk_state`, optional
+`desk_error`, aggregate `summary` counts, and the stored envelope's verbatim `fleet` object at
+`repositories` and `full` levels only. Unknown and unreadable spaces both answer `404`.
 
-The response carries an `ETag` and is answered `304` on a matching `If-None-Match`.
+The response carries a strong `ETag` over the body bytes, `Cache-Control: private, no-cache`,
+and `Vary: Authorization`, and is answered `304` on a matching `If-None-Match`.
 
 #### REQ: shared-derivation
 
@@ -79,9 +85,12 @@ Each machine MUST show one `desk_state`:
 
 - **online**: a heartbeat within twice its heartbeat interval;
 - **stale**: a heartbeat within 24 hours;
-- **offline**: older than that;
+- **offline**: no heartbeat, or none within 24 hours;
 - **revoked**: its credential was revoked;
 - **error**: its last reported `desk_error`, as a code, with the fix command.
+
+`revoked` wins over every other state. `error` applies only while the last heartbeat is within
+24 hours; after that the machine is `offline`, even with a `desk_error` recorded.
 
 Every value from a machine that isn't online is shown with its age, from the last accepted
 snapshot. An offline machine still contributes its last known at-risk work to "Needs

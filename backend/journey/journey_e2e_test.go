@@ -83,9 +83,10 @@ func (fakeViewer) Viewer(r *http.Request) (facade4desk.ViewerInfo, error) {
 }
 
 type fakeSpaces struct {
-	mu       sync.Mutex
-	personal map[string]string
-	spaces   map[string][]facade4desk.SpaceSummary
+	mu           sync.Mutex
+	personal     map[string]string
+	spaces       map[string][]facade4desk.SpaceSummary
+	displayNames map[string]string
 }
 
 func (s *fakeSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
@@ -120,6 +121,32 @@ func (s *fakeSpaces) MemberRoleTx(_ context.Context, _ dal.ReadwriteTransaction,
 		}
 	}
 	return const4contactus.SpaceMemberRoleExcluded, "", nil
+}
+
+func (s *fakeSpaces) SpaceMember(_ context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name := s.displayNames[userID]
+	if s.personal[userID] == spaceID && spaceID != "" {
+		return facade4desk.SpaceMemberInfo{
+			SpaceType:     coretypes.SpaceTypePersonal,
+			SpaceTitle:    "Personal",
+			Role:          const4contactus.SpaceMemberRoleOwner,
+			DisplayName:   name,
+			PersonalOwner: true,
+		}, nil
+	}
+	for _, sp := range s.spaces[userID] {
+		if sp.SpaceID == spaceID {
+			return facade4desk.SpaceMemberInfo{
+				SpaceType:   sp.SpaceType,
+				SpaceTitle:  sp.Title,
+				Role:        sp.Role,
+				DisplayName: name,
+			}, nil
+		}
+	}
+	return facade4desk.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}, nil
 }
 
 type fakeAccountStatus struct{}
@@ -198,7 +225,7 @@ func TestJourneyRealWBDaemon(t *testing.T) {
 	env := setupJourneyEnv(t)
 
 	// Step 1: `wb desk connect` prints the user code; approve via GET /grant + POST /decide.
-	machineID, credFile, credential := runConnectStep(t, env)
+	machineID, credFile, credential := runConnectStep(t, env, "", "")
 
 	// Step 2: Start the real daemon on isolated ports/dirs and wait for automatic publish at repositories detail.
 	startIsolatedDaemon(t, env)
@@ -266,6 +293,119 @@ func TestJourneyRealWBDaemon(t *testing.T) {
 	}
 }
 
+func TestJourneyFleetReadFullAndRepositories(t *testing.T) {
+	env := setupJourneyEnv(t)
+
+	// Connect at full detail and share into the team space at repositories level.
+	machineID, _, _ := runConnectStep(t, env, desk.LevelFull, desk.ShareRepositories)
+	startIsolatedDaemon(t, env)
+
+	machineKeyID := dal4desk.OwnerScopedMachineKey(testUserID, machineID)
+	snap := waitForSnapshot(t, env.db, testPersonalSpaceID, machineKeyID, 60*time.Second)
+	if snap.Detail != desk.LevelFull {
+		t.Fatalf("snapshot detail = %q, want %q", snap.Detail, desk.LevelFull)
+	}
+	if snap.TaskKeyID == "" || len(snap.RepositoriesEnvelopeGzip) == 0 {
+		t.Fatalf("full snapshot missing task_key_id (%q) or repositories copy (%d bytes)", snap.TaskKeyID, len(snap.RepositoriesEnvelopeGzip))
+	}
+
+	// Verify GET /v0/desk/spaces lists personal space first, then team space.
+	spacesResp, spacesBody := getViewerEndpoint(t, env, const4desk.PathSpaces, "")
+	if spacesResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d body=%s", const4desk.PathSpaces, spacesResp.StatusCode, string(spacesBody))
+	}
+	var spacesOut facade4desk.ViewerSpacesResponse
+	if err := json.Unmarshal(spacesBody, &spacesOut); err != nil {
+		t.Fatalf("unmarshal spaces: %v\n%s", err, string(spacesBody))
+	}
+	if len(spacesOut.Spaces) != 2 || spacesOut.Spaces[0].ID != testPersonalSpaceID || !spacesOut.Spaces[0].Personal ||
+		spacesOut.Spaces[1].ID != testTeamSpaceID || spacesOut.Spaces[1].Personal {
+		t.Fatalf("unexpected spaces response: %+v", spacesOut.Spaces)
+	}
+
+	// Team fleet shows the machine at repositories level with no task or branch name from the temp fleet.
+	teamPath := const4desk.PathSpaces + "/" + testTeamSpaceID + "/fleet"
+	teamResp, teamBody := getViewerEndpoint(t, env, teamPath, "")
+	if teamResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d body=%s", teamPath, teamResp.StatusCode, string(teamBody))
+	}
+	teamETag := teamResp.Header.Get("ETag")
+	if teamETag == "" {
+		t.Fatal("team fleet response missing ETag")
+	}
+	var teamDoc facade4desk.SpaceFleetDocument
+	if err := json.Unmarshal(teamBody, &teamDoc); err != nil {
+		t.Fatalf("unmarshal team fleet: %v\n%s", err, string(teamBody))
+	}
+	if len(teamDoc.Machines) != 1 {
+		t.Fatalf("team fleet machines = %d, want 1", len(teamDoc.Machines))
+	}
+	tm := teamDoc.Machines[0]
+	if tm.MachineID != machineID || tm.EffectiveLevel != desk.ShareRepositories || tm.Owner.UserID != testUserID || tm.Owner.Name != "Alice Journey" {
+		t.Fatalf("unexpected team machine entry: %+v", tm)
+	}
+	if tm.Summary.Repositories < 1 || len(tm.Fleet) == 0 {
+		t.Fatalf("team machine missing summary or fleet: summary=%+v fleetLen=%d", tm.Summary, len(tm.Fleet))
+	}
+	teamText := string(teamBody)
+	if !strings.Contains(teamText, "demo") || !strings.Contains(teamText, "task_key") {
+		t.Fatalf("team fleet missing expected repo/task_key:\n%s", teamText)
+	}
+	for _, forbidden := range []string{
+		secretWorktreeTask,
+		secretWorktreeBranch,
+		secretThroughputTask,
+		secretThroughputBranch,
+	} {
+		if strings.Contains(teamText, forbidden) {
+			t.Fatalf("team fleet at repositories level leaked %q:\n%s", forbidden, teamText)
+		}
+	}
+
+	// Matching If-None-Match returns 304 with empty body.
+	resp304, body304 := getViewerEndpoint(t, env, teamPath, teamETag)
+	if resp304.StatusCode != http.StatusNotModified || len(body304) != 0 {
+		t.Fatalf("GET %s with matching ETag = %d len=%d, want 304 empty", teamPath, resp304.StatusCode, len(body304))
+	}
+
+	// Personal fleet shows the machine at full level with the temp fleet's task and branch names.
+	personalPath := const4desk.PathSpaces + "/" + testPersonalSpaceID + "/fleet"
+	personalResp, personalBody := getViewerEndpoint(t, env, personalPath, "")
+	if personalResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s status=%d body=%s", personalPath, personalResp.StatusCode, string(personalBody))
+	}
+	var personalDoc facade4desk.SpaceFleetDocument
+	if err := json.Unmarshal(personalBody, &personalDoc); err != nil {
+		t.Fatalf("unmarshal personal fleet: %v\n%s", err, string(personalBody))
+	}
+	if len(personalDoc.Machines) != 1 || personalDoc.Machines[0].EffectiveLevel != desk.ShareFull || len(personalDoc.Machines[0].Fleet) == 0 {
+		t.Fatalf("unexpected personal fleet machines: %+v", personalDoc.Machines)
+	}
+	personalText := string(personalBody)
+	if !strings.Contains(personalText, secretWorktreeTask) || !strings.Contains(personalText, secretWorktreeBranch) {
+		t.Fatalf("personal fleet at full level missing worktree task/branch:\n%s", personalText)
+	}
+}
+
+func getViewerEndpoint(t *testing.T, env *journeyEnv, path, ifNoneMatch string) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, env.server.URL+path, nil)
+	if err != nil {
+		t.Fatalf("new request %s: %v", path, err)
+	}
+	req.Header.Set("X-Test-User", testUserID)
+	if ifNoneMatch != "" {
+		req.Header.Set("If-None-Match", ifNoneMatch)
+	}
+	resp, err := env.server.Client().Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	return resp, body
+}
+
 func setupJourneyEnv(t *testing.T) *journeyEnv {
 	t.Helper()
 
@@ -287,7 +427,8 @@ func setupJourneyEnv(t *testing.T) *journeyEnv {
 		t.Fatalf("ProtectRootCollections: %v", err)
 	}
 	spaces := &fakeSpaces{
-		personal: map[string]string{testUserID: testPersonalSpaceID},
+		personal:     map[string]string{testUserID: testPersonalSpaceID},
+		displayNames: map[string]string{testUserID: "Alice Journey"},
 		spaces: map[string][]facade4desk.SpaceSummary{
 			testUserID: {
 				{
@@ -526,7 +667,7 @@ func createTempFleet(t *testing.T, projectsRoot string) {
 	}
 }
 
-func runConnectStep(t *testing.T, env *journeyEnv) (machineID, credFile, credential string) {
+func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel desk.ShareLevel) (machineID, credFile, credential string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -538,6 +679,9 @@ func runConnectStep(t *testing.T, env *journeyEnv) (machineID, credFile, credent
 		"--no-restart",
 		"--machine", testMachineName,
 		"--space", testTeamSpaceID,
+	}
+	if detail != "" {
+		args = append(args, "--detail", string(detail))
 	}
 	cmd := exec.CommandContext(ctx, env.wbBin, args...)
 	cmd.Dir = env.projectsRoot
@@ -606,7 +750,11 @@ func runConnectStep(t *testing.T, env *journeyEnv) (machineID, credFile, credent
 	if err := json.Unmarshal(grantBody, &view); err != nil {
 		t.Fatalf("unmarshal GrantApprovalView: %v\n%s", err, string(grantBody))
 	}
-	if view.Machine.Name != testMachineName || view.Detail != desk.LevelRepositories {
+	wantDetail := detail
+	if wantDetail == "" {
+		wantDetail = desk.LevelRepositories
+	}
+	if view.Machine.Name != testMachineName || view.Detail != wantDetail {
 		t.Fatalf("unexpected grant view machine/detail: %+v", view)
 	}
 	if len(view.EligibleSpaces) != 1 || view.EligibleSpaces[0].SpaceID != testTeamSpaceID || !view.EligibleSpaces[0].Selected {
@@ -614,11 +762,15 @@ func runConnectStep(t *testing.T, env *journeyEnv) (machineID, credFile, credent
 	}
 	machineID = view.Machine.ID
 
+	chosenShareLevel := shareLevel
+	if chosenShareLevel == "" {
+		chosenShareLevel = view.EligibleSpaces[0].PreselectedLevel
+	}
 	decidePayload, err := json.Marshal(facade4desk.DecideGrantRequest{
 		UserCode: userCode,
 		Approve:  true,
 		Shares: []facade4desk.DecideShare{
-			{SpaceID: testTeamSpaceID, Level: view.EligibleSpaces[0].PreselectedLevel},
+			{SpaceID: testTeamSpaceID, Level: chosenShareLevel},
 		},
 	})
 	if err != nil {

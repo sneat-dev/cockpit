@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -172,7 +174,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.handleHeartbeatPost(w, r, meta)
 
+	case const4desk.PathSpaces:
+		route = const4desk.PathSpaces
+		if r.Method != http.MethodGet {
+			writeError(w, meta, http.StatusMethodNotAllowed, "method_not_allowed")
+			return
+		}
+		h.handleSpacesGet(w, r, meta)
+
 	default:
+		if spaceID, ok := parseSpaceFleetPath(r.URL.Path); ok {
+			route = const4desk.PathSpaces + "/{space}/fleet"
+			if r.Method != http.MethodGet {
+				writeError(w, meta, http.StatusMethodNotAllowed, "method_not_allowed")
+				return
+			}
+			h.handleSpaceFleetGet(w, r, meta, spaceID)
+			return
+		}
 		route = "not_found"
 		writeError(w, meta, http.StatusNotFound, "not_found")
 	}
@@ -392,6 +411,101 @@ func (h *Handler) handleHeartbeatPost(w http.ResponseWriter, r *http.Request, me
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) handleSpacesGet(w http.ResponseWriter, r *http.Request, meta *requestMeta) {
+	viewer, ok := h.requireViewer(w, r, meta)
+	if !ok {
+		return
+	}
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitFleetRead, viewer.UserID) {
+		return
+	}
+	resp, err := h.service.ListViewerSpaces(r.Context(), viewer.UserID)
+	if err != nil {
+		h.writeServiceError(w, meta, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Vary", "Authorization")
+	writeJSON(w, meta, http.StatusOK, resp)
+}
+
+func (h *Handler) handleSpaceFleetGet(w http.ResponseWriter, r *http.Request, meta *requestMeta, spaceID string) {
+	viewer, ok := h.requireViewer(w, r, meta)
+	if !ok {
+		return
+	}
+	if !h.checkRateLimit(w, r, meta, facade4desk.LimitFleetRead, viewer.UserID) {
+		return
+	}
+	doc, err := h.service.GetSpaceFleet(r.Context(), viewer.UserID, spaceID)
+	if err != nil {
+		h.writeServiceError(w, meta, err)
+		return
+	}
+	data, _ := json.Marshal(doc)
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:]) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Vary", "Authorization")
+	if ifNoneMatchMatches(r.Header.Values("If-None-Match"), etag) {
+		meta.status = http.StatusNotModified
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	meta.status = http.StatusOK
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func parseSpaceFleetPath(path string) (string, bool) {
+	rest, found := strings.CutPrefix(path, const4desk.PathSpaces+"/")
+	if !found {
+		return "", false
+	}
+	spaceID, found := strings.CutSuffix(rest, "/fleet")
+	if !found || spaceID == "" || strings.Contains(spaceID, "/") {
+		return "", false
+	}
+	return spaceID, true
+}
+
+func ifNoneMatchMatches(headers []string, etag string) bool {
+	for _, header := range headers {
+		rest := strings.TrimSpace(header)
+		if rest == "*" {
+			return true
+		}
+		for rest != "" {
+			rest = strings.TrimLeft(rest, " \t,")
+			if rest == "" {
+				break
+			}
+			var token string
+			if strings.HasPrefix(rest, `W/"`) || strings.HasPrefix(rest, `"`) {
+				startQuote := strings.IndexByte(rest, '"')
+				endQuote := strings.IndexByte(rest[startQuote+1:], '"')
+				if endQuote < 0 {
+					break
+				}
+				token = rest[:startQuote+1+endQuote+1]
+				rest = rest[startQuote+1+endQuote+1:]
+			} else if comma := strings.IndexByte(rest, ','); comma >= 0 {
+				token = strings.TrimSpace(rest[:comma])
+				rest = rest[comma+1:]
+			} else {
+				token = strings.TrimSpace(rest)
+				rest = ""
+			}
+			if token == "*" || strings.TrimPrefix(token, "W/") == etag {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (h *Handler) requireViewer(w http.ResponseWriter, r *http.Request, meta *requestMeta) (facade4desk.ViewerInfo, bool) {
 	if h.viewer == nil {
 		writeError(w, meta, http.StatusUnauthorized, "unauthorized")
@@ -559,6 +673,10 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, er
 		writeError(w, meta, http.StatusUnprocessableEntity, "detail_exceeds_machine_level")
 	case errors.Is(err, facade4desk.ErrTaskKeyMismatch):
 		writeError(w, meta, http.StatusUnprocessableEntity, "task_key_id_mismatch")
+	case errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable):
+		// A permanent data state (e.g. the user record names only a foreign,
+		// mistyped or archived personal space), not a transient failure.
+		writeError(w, meta, http.StatusConflict, "personal_space_unavailable")
 	case errors.Is(err, facade4desk.ErrInvalidSpace):
 		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_space")
 	case errors.Is(err, facade4desk.ErrInvalidInput):

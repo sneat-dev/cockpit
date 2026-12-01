@@ -49,13 +49,28 @@ func (c *fakeClock) Advance(d time.Duration) {
 type fakeSpaces struct {
 	personal       map[string]string
 	spaces         map[string][]facade4desk.SpaceSummary
+	displayNames   map[string]string
+	personalTitles map[string]string
 	personalErr    error
+	personalErrFor map[string]error // per-user PersonalSpaceID error
+	// personalTypes overrides, per user, the space type SpaceMember reports
+	// for the personal space the user's record names.
+	personalTypes map[string]coretypes.SpaceType
+	// spaceOwners stands for the authoritative space record's sole user: when
+	// a space ID is listed, only that user is its PersonalOwner. Unlisted
+	// spaces are owned by the user whose record names them.
+	spaceOwners    map[string]string
 	ensureErr      error
 	listErr        error
+	spaceMemberErr error
 	memberRoleTxFn func(ctx context.Context, tx dal.ReadwriteTransaction, userID, spaceID string) (const4contactus.SpaceMemberRole, coretypes.SpaceType, error)
+	spaceMemberFn  func(ctx context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error)
 }
 
 func (f *fakeSpaces) PersonalSpaceID(_ context.Context, userID string) (string, error) {
+	if err := f.personalErrFor[userID]; err != nil {
+		return "", err
+	}
 	if f.personalErr != nil {
 		return "", f.personalErr
 	}
@@ -94,6 +109,41 @@ func (f *fakeSpaces) MemberRoleTx(ctx context.Context, tx dal.ReadwriteTransacti
 		}
 	}
 	return const4contactus.SpaceMemberRoleExcluded, "", nil
+}
+
+func (f *fakeSpaces) SpaceMember(ctx context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+	if f.spaceMemberFn != nil {
+		return f.spaceMemberFn(ctx, userID, spaceID)
+	}
+	if f.spaceMemberErr != nil {
+		return facade4desk.SpaceMemberInfo{}, f.spaceMemberErr
+	}
+	name := f.displayNames[userID]
+	if f.personal[userID] == spaceID && spaceID != "" {
+		spaceType := coretypes.SpaceTypePersonal
+		if override, ok := f.personalTypes[userID]; ok {
+			spaceType = override
+		}
+		owner, listed := f.spaceOwners[spaceID]
+		return facade4desk.SpaceMemberInfo{
+			SpaceType:     spaceType,
+			SpaceTitle:    f.personalTitles[userID],
+			Role:          const4contactus.SpaceMemberRoleOwner,
+			DisplayName:   name,
+			PersonalOwner: spaceType == coretypes.SpaceTypePersonal && (!listed || owner == userID),
+		}, nil
+	}
+	for _, sp := range f.spaces[userID] {
+		if sp.SpaceID == spaceID {
+			return facade4desk.SpaceMemberInfo{
+				SpaceType:   sp.SpaceType,
+				SpaceTitle:  sp.Title,
+				Role:        sp.Role,
+				DisplayName: name,
+			}, nil
+		}
+	}
+	return facade4desk.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}, nil
 }
 
 type fakeAccounts struct {

@@ -341,11 +341,11 @@ func TestPersonalSpaceValidationFailsClosedWhenMissingArchivedOrDeleted(t *testi
 	// Missing, archived, or deleted existing personal spaces must fail closed on BOTH
 	// PersonalSpaceID and EnsurePersonalSpace and never create a second space.
 	for _, uid := range []string{"u_missing_space", "u_archived_space", "u_deleted_space"} {
-		if id, err := adapter.PersonalSpaceID(ctx, uid); err == nil || id != "" {
-			t.Fatalf("PersonalSpaceID(%q) = %q, %v; want error", uid, id, err)
+		if id, err := adapter.PersonalSpaceID(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("PersonalSpaceID(%q) = %q, %v; want ErrPersonalSpaceUnavailable", uid, id, err)
 		}
-		if id, err := adapter.EnsurePersonalSpace(ctx, uid); err == nil || id != "" {
-			t.Fatalf("EnsurePersonalSpace(%q) = %q, %v; want error", uid, id, err)
+		if id, err := adapter.EnsurePersonalSpace(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("EnsurePersonalSpace(%q) = %q, %v; want ErrPersonalSpaceUnavailable", uid, id, err)
 		}
 		// Verify user record still has only its original 1 space (no duplicate created).
 		userEntry := dbo4userus.NewUserEntry(uid)
@@ -527,21 +527,105 @@ func TestUserSpacesUsesAuthoritativeContactusMembership(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserSpaces: %v", err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("expected 3 eligible spaces, got %d: %+v", len(got), got)
+	// Readable team/company spaces (spectator or above), sorted by SpaceID:
+	// corp_default (admin), team_creator_only (spectator via member), team_custom (owner),
+	// team_demoted_spectator (spectator), team_drifted_contact (spectator via minRole),
+	// team_promoted (contributor).
+	if len(got) != 6 {
+		t.Fatalf("expected 6 readable spaces, got %d: %+v", len(got), got)
 	}
-	// Sorted by SpaceID: corp_default, team_custom, team_promoted.
-	if got[0].SpaceID != "corp_default" || got[0].Role != const4contactus.SpaceMemberRoleAdmin ||
-		!got[0].RequireShareConfirmation || got[0].RequestedLevel != desk.ShareRepositories || got[0].SnapshotHistoryDays != 30 {
-		t.Fatalf("unexpected corp_default: %+v", got[0])
+	byID := make(map[string]facade4desk.SpaceSummary, len(got))
+	for _, sp := range got {
+		byID[sp.SpaceID] = sp
 	}
-	if got[1].SpaceID != "team_custom" || got[1].Role != const4contactus.SpaceMemberRoleOwner ||
-		!got[1].RequireShareConfirmation || got[1].RequestedLevel != desk.ShareSummary || got[1].SnapshotHistoryDays != 60 {
-		t.Fatalf("unexpected team_custom: %+v", got[1])
+	if sp := byID["corp_default"]; sp.Role != const4contactus.SpaceMemberRoleAdmin ||
+		!sp.RequireShareConfirmation || sp.RequestedLevel != desk.ShareRepositories || sp.SnapshotHistoryDays != 30 {
+		t.Fatalf("unexpected corp_default: %+v", sp)
 	}
-	if got[2].SpaceID != "team_promoted" || got[2].Title != "Promoted Team" || got[2].Role != const4contactus.SpaceMemberRoleContributor ||
-		got[2].RequireShareConfirmation || got[2].RequestedLevel != desk.ShareRepositories || got[2].SnapshotHistoryDays != 30 {
-		t.Fatalf("unexpected team_promoted: %+v", got[2])
+	if sp := byID["team_custom"]; sp.Role != const4contactus.SpaceMemberRoleOwner ||
+		!sp.RequireShareConfirmation || sp.RequestedLevel != desk.ShareSummary || sp.SnapshotHistoryDays != 60 {
+		t.Fatalf("unexpected team_custom: %+v", sp)
+	}
+	if sp := byID["team_promoted"]; sp.Title != "Promoted Team" || sp.Role != const4contactus.SpaceMemberRoleContributor ||
+		sp.RequireShareConfirmation || sp.RequestedLevel != desk.ShareRepositories || sp.SnapshotHistoryDays != 30 {
+		t.Fatalf("unexpected team_promoted: %+v", sp)
+	}
+	for _, specID := range []string{"team_creator_only", "team_demoted_spectator", "team_drifted_contact"} {
+		sp, ok := byID[specID]
+		if !ok || sp.Role != const4contactus.SpaceMemberRoleSpectator {
+			t.Fatalf("expected %s with spectator role, got ok=%v sp=%+v", specID, ok, sp)
+		}
+		if facade4desk.IsEligibleSpace(sp) {
+			t.Fatalf("spectator space %s must not be eligible for sharing", specID)
+		}
+	}
+
+	// SpaceMember returns role, space type, title, and display name from ext/contactus.
+	info, err := adapter.SpaceMember(ctx, "u1", "team_promoted")
+	if err != nil {
+		t.Fatalf("SpaceMember(team_promoted): %v", err)
+	}
+	if info.Role != const4contactus.SpaceMemberRoleContributor || info.SpaceType != coretypes.SpaceTypeTeam ||
+		info.SpaceTitle != "Promoted Team" || info.DisplayName != "Ada Lovelace" {
+		t.Fatalf("unexpected SpaceMember(team_promoted): %+v", info)
+	}
+	// SpaceMember on personal space without ext/contactus falls back to user record display name.
+	seedSpaceWithStatus(t, db, "personal_nocontact", coretypes.SpaceTypePersonal, "My Personal", dbmodels.StatusActive, []string{"u1"}, now)
+	personalInfo, err := adapter.SpaceMember(ctx, "u1", "personal_nocontact")
+	if err != nil {
+		t.Fatalf("SpaceMember(personal_nocontact): %v", err)
+	}
+	if personalInfo.SpaceType != coretypes.SpaceTypePersonal || personalInfo.SpaceTitle != "My Personal" || personalInfo.DisplayName != "Ada Lovelace" {
+		t.Fatalf("unexpected SpaceMember(personal_nocontact): %+v", personalInfo)
+	}
+	// PersonalOwner comes from the space record's user list: only its one and
+	// only user owns a personal space, never another user whose record names it.
+	if !personalInfo.PersonalOwner {
+		t.Fatalf("u1 must own personal_nocontact: %+v", personalInfo)
+	}
+	if other, err := adapter.SpaceMember(ctx, "u2", "personal_nocontact"); err != nil || other.PersonalOwner {
+		t.Fatalf("u2 must not own personal_nocontact: %+v err=%v", other, err)
+	}
+	seedSpaceWithStatus(t, db, "personal_shared", coretypes.SpaceTypePersonal, "Two Users", dbmodels.StatusActive, []string{"u1", "u2"}, now)
+	if shared, err := adapter.SpaceMember(ctx, "u1", "personal_shared"); err != nil || shared.PersonalOwner {
+		t.Fatalf("a personal space listing two users has no personal owner: %+v err=%v", shared, err)
+	}
+	if teamInfo, err := adapter.SpaceMember(ctx, "u1", "team_promoted"); err != nil || teamInfo.PersonalOwner {
+		t.Fatalf("a team space has no personal owner: %+v err=%v", teamInfo, err)
+	}
+	// A malformed space ID names no space: excluded, never a panic in the key builder.
+	for _, bad := range []string{"a-b", "a.b", "has space", strings.Repeat("x", 31)} {
+		badInfo, err := adapter.SpaceMember(ctx, "u1", bad)
+		if err != nil || badInfo.Role != const4contactus.SpaceMemberRoleExcluded || badInfo.SpaceType != "" {
+			t.Fatalf("SpaceMember(%q) = %+v err=%v, want excluded", bad, badInfo, err)
+		}
+	}
+	// SpaceMember on non-existent space fails closed with excluded.
+	missingInfo, err := adapter.SpaceMember(ctx, "u1", "no_such_space")
+	if err != nil || missingInfo.Role != const4contactus.SpaceMemberRoleExcluded || missingInfo.SpaceType != "" {
+		t.Fatalf("unexpected SpaceMember(missing): %+v err=%v", missingInfo, err)
+	}
+	// SpaceMember prefers brief.Title when set, and falls back to contact doc name if brief has no name.
+	seedSpaceWithStatus(t, db, "team_titled_brief", coretypes.SpaceTypeTeam, "Titled Team", dbmodels.StatusActive, []string{"u1"}, now)
+	{
+		cs := dal4contactus.NewContactusSpaceEntry("team_titled_brief")
+		b := newValidContactBrief("u1", []string{const4contactus.SpaceMemberRoleOwner})
+		b.Title = "Countess Ada"
+		cs.Data.AddContact("ct1", b)
+		cs.Data.AddUserID("u1")
+		c := dal4contactus.NewContactEntryWithData("team_titled_brief", "ct1", newValidContactDbo("u1", dbmodels.StatusActive, []string{const4contactus.SpaceMemberRoleOwner}, now))
+		if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			if err := tx.Set(txCtx, cs.Record); err != nil {
+				return err
+			}
+			return tx.Set(txCtx, c.Record)
+		}); err != nil {
+			t.Fatalf("seed team_titled_brief: %v", err)
+		}
+	}
+	titledInfo, err := adapter.SpaceMember(ctx, "u1", "team_titled_brief")
+	if err != nil || titledInfo.DisplayName != "Countess Ada" {
+		t.Fatalf("SpaceMember(team_titled_brief) = %+v, %v", titledInfo, err)
 	}
 
 	// Unknown user returns nil, nil.
@@ -1020,11 +1104,14 @@ func TestAdapterPropagatesDatabaseErrors(t *testing.T) {
 	if _, err := a1.UserSpaces(ctx, "u1"); !errors.Is(err, boom) {
 		t.Fatalf("UserSpaces err=%v want boom", err)
 	}
+	if _, err := a1.SpaceMember(ctx, "u1", "team_a"); !errors.Is(err, boom) {
+		t.Fatalf("SpaceMember err=%v want boom", err)
+	}
 
 	// Error loading personal space record.
 	aPersonal, _ := spaces4desk.NewAdapter(failingGetDB{DB: baseDB, failOnKey: "spaces/personal_u1", err: boom})
-	if _, err := aPersonal.PersonalSpaceID(ctx, "u1"); !errors.Is(err, boom) {
-		t.Fatalf("PersonalSpaceID space get err=%v want boom", err)
+	if _, err := aPersonal.PersonalSpaceID(ctx, "u1"); !errors.Is(err, boom) || errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) {
+		t.Fatalf("PersonalSpaceID space get err=%v want boom, not ErrPersonalSpaceUnavailable", err)
 	}
 
 	// Error checking authority claim before creating personal space.
@@ -1043,6 +1130,62 @@ func TestAdapterPropagatesDatabaseErrors(t *testing.T) {
 		a, _ := spaces4desk.NewAdapter(failingGetDB{DB: baseDB, failOnKey: key, err: boom})
 		if _, err := a.UserSpaces(ctx, "u1"); !errors.Is(err, boom) {
 			t.Fatalf("UserSpaces failOnKey=%s err=%v want boom", key, err)
+		}
+	}
+}
+
+// The personal space is located from the space record, not the user record:
+// a stale brief for another user's personal space, a team space typed
+// personal in the brief, or a malformed brief key never hides or replaces the
+// user's own personal space, whatever order the user record's map yields.
+func TestPersonalSpaceLookupTrustsOnlyTheSpaceRecord(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	adapter, err := spaces4desk.NewAdapter(db)
+	if err != nil {
+		t.Fatalf("NewAdapter: %v", err)
+	}
+	personalBrief := func() *dbo4userus.UserSpaceBrief {
+		return &dbo4userus.UserSpaceBrief{
+			SpaceBrief: dbo4spaceus.SpaceBrief{Type: coretypes.SpaceTypePersonal, Status: dbmodels.StatusActive},
+			Roles:      []string{const4contactus.SpaceMemberRoleOwner},
+		}
+	}
+	seedSpaceWithStatus(t, db, "personal_alice", coretypes.SpaceTypePersonal, "Alice", dbmodels.StatusActive, []string{"alice"}, now)
+	seedSpaceWithStatus(t, db, "personal_bob", coretypes.SpaceTypePersonal, "Bob", dbmodels.StatusActive, []string{"bob"}, now)
+	// Both list dave as their user, so only the type check and the sole-user
+	// check reject them.
+	seedSpaceWithStatus(t, db, "team_typed_personal", coretypes.SpaceTypeTeam, "Team", dbmodels.StatusActive, []string{"dave"}, now)
+	seedSpaceWithStatus(t, db, "personal_two_users", coretypes.SpaceTypePersonal, "Two", dbmodels.StatusActive, []string{"dave", "erin"}, now)
+
+	// bob: his own personal space plus a stale brief for alice's, sorting first.
+	seedUser(t, db, "bob", newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{
+		"personal_alice": personalBrief(),
+		"personal_bob":   personalBrief(),
+	}))
+	for range 20 {
+		if id, err := adapter.PersonalSpaceID(ctx, "bob"); err != nil || id != "personal_bob" {
+			t.Fatalf("PersonalSpaceID(bob) = %q, %v; want personal_bob", id, err)
+		}
+	}
+	if id, err := adapter.EnsurePersonalSpace(ctx, "bob"); err != nil || id != "personal_bob" {
+		t.Fatalf("EnsurePersonalSpace(bob) = %q, %v; want personal_bob", id, err)
+	}
+
+	// Each rejected brief on its own: foreign, mistyped (a team space listing
+	// the user), shared (a personal space listing two users) and malformed.
+	// Every lookup fails closed, and EnsurePersonalSpace never creates a
+	// second space.
+	for _, brief := range []string{"personal_alice", "team_typed_personal", "personal_two_users", "a-b"} {
+		const uid = "dave"
+		seedUser(t, db, uid, newValidUser(dbmodels.StatusActive, map[string]*dbo4userus.UserSpaceBrief{brief: personalBrief()}))
+		if id, err := adapter.PersonalSpaceID(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("PersonalSpaceID(%s with %s) = %q, %v; want ErrPersonalSpaceUnavailable", uid, brief, id, err)
+		}
+		if id, err := adapter.EnsurePersonalSpace(ctx, uid); !errors.Is(err, facade4desk.ErrPersonalSpaceUnavailable) || id != "" {
+			t.Fatalf("EnsurePersonalSpace(%s with %s) = %q, %v; want ErrPersonalSpaceUnavailable", uid, brief, id, err)
 		}
 	}
 }

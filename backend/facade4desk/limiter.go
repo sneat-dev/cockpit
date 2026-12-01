@@ -107,6 +107,12 @@ func policyForBucket(bucket LimitBucket) (bucketPolicy, bool) {
 			burst:  const4desk.ApprovalIPRateLimitPerHour,
 			window: time.Hour,
 		}, true
+	case LimitFleetRead:
+		return bucketPolicy{
+			limit:  const4desk.FleetReadRateLimitPerMinute,
+			burst:  const4desk.FleetReadRateLimitBurst,
+			window: time.Minute,
+		}, true
 	default:
 		return bucketPolicy{}, false
 	}

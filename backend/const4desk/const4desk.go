@@ -18,6 +18,7 @@ const (
 	RoutePrefix       = "/v0/desk"
 	PathConnectGrant  = "/v0/desk/connect/grant"
 	PathConnectDecide = "/v0/desk/connect/decide"
+	PathSpaces        = "/v0/desk/spaces"
 )
 
 // Environment variable and HTTP header names.
@@ -47,18 +48,20 @@ const (
 
 // Credential, grant, and retention constants.
 const (
-	CredentialPrefix              = "sdd_"
-	CredentialRandomBytes         = 32
-	DeviceCodeRandomBytes         = 32
-	UserCodeAlphabet              = "BCDFGHJKLMNPQRSTVWXZ"
-	UserCodeLength                = 8
-	DefaultPollIntervalSeconds    = 5
-	SlowDownIncrementSeconds      = 5
-	GrantRetentionDuration        = 24 * time.Hour
-	CredentialLastUsedMinInterval = time.Hour
-	HeartbeatMinWriteInterval     = time.Minute
-	DefaultSnapshotHistoryDays    = 30
-	MaxSnapshotHistoryDays        = 90
+	CredentialPrefix                = "sdd_"
+	CredentialRandomBytes           = 32
+	DeviceCodeRandomBytes           = 32
+	UserCodeAlphabet                = "BCDFGHJKLMNPQRSTVWXZ"
+	UserCodeLength                  = 8
+	DefaultPollIntervalSeconds      = 5
+	SlowDownIncrementSeconds        = 5
+	GrantRetentionDuration          = 24 * time.Hour
+	CredentialLastUsedMinInterval   = time.Hour
+	HeartbeatMinWriteInterval       = time.Minute
+	DefaultHeartbeatIntervalSeconds = 300
+	StaleHeartbeatWindow            = 24 * time.Hour
+	DefaultSnapshotHistoryDays      = 30
+	MaxSnapshotHistoryDays          = 90
 	// MaxStoredEnvelopeBytes caps the gzip-compressed envelope stored inside a
 	// Firestore snapshot document so the whole document stays safely under
 	// Firestore's 1 MiB document limit.
@@ -78,5 +81,7 @@ const (
 	ConnectStartRateLimitPerHour = 10
 	ApprovalUserRateLimitPerHour = 30
 	ApprovalIPRateLimitPerHour   = 60
+	FleetReadRateLimitPerMinute  = 120
+	FleetReadRateLimitBurst      = 20
 	MaxLimiterEntries            = 100_000
 )

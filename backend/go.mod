@@ -15,7 +15,7 @@ require (
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c
 	github.com/sneat-co/sneat-go-core v0.85.0
 	github.com/sneat-co/sneat-go-host v0.23.0
-	github.com/sneat-dev/wb v0.211.0
+	github.com/sneat-dev/wb v0.216.0
 	github.com/strongo/strongoapp v0.31.74
 	google.golang.org/api v0.317.0
 )

@@ -94,6 +94,31 @@ func DeleteMachine(ctx context.Context, deleter dal.Deleter, personalSpaceID, ma
 	return deleter.Delete(ctx, NewMachineKey(personalSpaceID, machineKeyID))
 }
 
+// ListMachines returns all machine records under spaces/{personalSpaceID}/ext/desk/machines.
+func ListMachines(ctx context.Context, qe dal.QueryExecutor, personalSpaceID string) ([]*dbo4desk.MachineDbo, error) {
+	ref := MachinesCollectionRef(personalSpaceID)
+	query := dal.NewQueryBuilder(dal.From(ref)).
+		SelectIntoRecord(func() record.Record {
+			return record.NewRecordWithData(record.NewIncompleteKey(ref.Name(), reflect.String, NewSpaceModuleKey(personalSpaceID)), new(dbo4desk.MachineDbo))
+		})
+	reader, err := qe.ExecuteQueryToRecordsReader(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	var machines []*dbo4desk.MachineDbo
+	for {
+		rec, err := reader.Next()
+		if err != nil {
+			if errors.Is(err, dal.ErrNoMoreRecords) {
+				return machines, nil
+			}
+			return nil, err
+		}
+		machines = append(machines, rec.Data().(*dbo4desk.MachineDbo))
+	}
+}
+
 // GetShare reads spaces/{spaceID}/ext/desk/shares/{machineKeyID}.
 func GetShare(ctx context.Context, getter dal.Getter, spaceID, machineKeyID string) (*dbo4desk.ShareDbo, bool, error) {
 	return getOptional[dbo4desk.ShareDbo](ctx, getter, NewShareKey(spaceID, machineKeyID))
@@ -107,6 +132,31 @@ func SetShare(ctx context.Context, setter dal.Setter, data *dbo4desk.ShareDbo) e
 // DeleteShare deletes spaces/{spaceID}/ext/desk/shares/{machineKeyID}.
 func DeleteShare(ctx context.Context, deleter dal.Deleter, spaceID, machineKeyID string) error {
 	return deleter.Delete(ctx, NewShareKey(spaceID, machineKeyID))
+}
+
+// ListShares returns all share records under spaces/{spaceID}/ext/desk/shares.
+func ListShares(ctx context.Context, qe dal.QueryExecutor, spaceID string) ([]*dbo4desk.ShareDbo, error) {
+	ref := SharesCollectionRef(spaceID)
+	query := dal.NewQueryBuilder(dal.From(ref)).
+		SelectIntoRecord(func() record.Record {
+			return record.NewRecordWithData(record.NewIncompleteKey(ref.Name(), reflect.String, NewSpaceModuleKey(spaceID)), new(dbo4desk.ShareDbo))
+		})
+	reader, err := qe.ExecuteQueryToRecordsReader(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	var shares []*dbo4desk.ShareDbo
+	for {
+		rec, err := reader.Next()
+		if err != nil {
+			if errors.Is(err, dal.ErrNoMoreRecords) {
+				return shares, nil
+			}
+			return nil, err
+		}
+		shares = append(shares, rec.Data().(*dbo4desk.ShareDbo))
+	}
 }
 
 // GetCredential reads desk_credentials/{digest}.
