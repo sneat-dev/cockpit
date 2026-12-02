@@ -45,6 +45,7 @@ describe('GitHub sign-in feedback', () => {
       const { fixture, host, button } = render(
         vi.fn().mockRejectedValue({
           code: 'auth/account-exists-with-different-credential',
+          customData: { email },
         }),
       );
       const reveal = vi.fn();
