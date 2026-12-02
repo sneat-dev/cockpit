@@ -1,11 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   ViewEncapsulation,
   computed,
   effect,
   inject,
   linkedSignal,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -106,7 +108,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                 @if (!isGitHubRecovery()) {
                   <desk-github-sign-in
                     [openAudit]="false"
-                    (showOtherMethods)="otherOptions.set(true)"
+                    (showOtherMethods)="openOtherMethods($event)"
                   />
                 }
                 @if (hasSneatAuthPanel) {
@@ -116,7 +118,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                     [open]="otherOptions()"
                     (toggle)="otherOptions.set(other.open)"
                   >
-                    <summary>Other sign-in options</summary>
+                    <summary #otherMethods>Other sign-in options</summary>
                     @if (otherOptions()) {
                       <sneat-auth-panel [showIntro]="false" />
                     }
@@ -180,6 +182,14 @@ export class DeskLoginPageComponent {
   protected readonly isAuditReturn = computed(
     () => this.returnUrl().split('?')[0] === '/github',
   );
+
+  private readonly otherMethods =
+    viewChild<ElementRef<HTMLElement>>('otherMethods');
+
+  protected openOtherMethods(focus: boolean): void {
+    this.otherOptions.set(true);
+    if (focus) this.otherMethods()?.nativeElement.focus();
+  }
 
   constructor() {
     effect(() => {

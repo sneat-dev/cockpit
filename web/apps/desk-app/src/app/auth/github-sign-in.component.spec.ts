@@ -42,20 +42,27 @@ describe('GitHub sign-in feedback', () => {
   it.each([undefined, 'developer@example.invalid'])(
     'reveals existing sign-in methods on an account collision with email %s',
     async (email) => {
-      const { fixture, host, button } = render(
-        vi.fn().mockRejectedValue({
-          code: 'auth/account-exists-with-different-credential',
-          customData: { email },
-        }),
-      );
+      const signIn = vi.fn().mockRejectedValue({
+        code: 'auth/account-exists-with-different-credential',
+        customData: { email },
+      });
+      const { fixture, host, button } = render(signIn);
       const reveal = vi.fn();
       fixture.componentInstance.showOtherMethods.subscribe(reveal);
       button.click();
       await fixture.whenStable();
       expect(reveal).toHaveBeenCalledOnce();
-      expect(host.querySelector('[role=status]')?.textContent).toContain(
+      expect(host.querySelector('section h2')?.textContent).toContain(
         'Sign in to your existing Sneat account',
       );
+      expect(fixture.nativeElement.ownerDocument.activeElement).toBe(
+        host.querySelector('section h2'),
+      );
+      expect(host.contains(button)).toBe(false);
+      expect(host.querySelector('section button')?.textContent).toContain(
+        'Retry after switching GitHub accounts',
+      );
+      expect(signIn).toHaveBeenCalledOnce();
       expect(host.querySelector('a')?.getAttribute('href')).toContain(
         'githubRecovery=1',
       );
