@@ -54,7 +54,12 @@ export class FirebaseDeskAuthService extends DeskAuthService {
   }
 
   override async signInWithGitHub(): Promise<void> {
-    await this.authStateService.signInWith('github.com');
+    const result = await this.authStateService.signInWith('github.com');
+    if (!result?.user) {
+      throw Object.assign(new Error('GitHub returned without a user.'), {
+        code: 'auth/no-sign-in-result',
+      });
+    }
   }
 
   override async linkGitHub(): Promise<void> {

@@ -15,7 +15,8 @@ describe('GitHub sign-in feedback', () => {
     const fixture = TestBed.createComponent(GitHubSignInComponent);
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
-    const button = host.querySelector('button')!;
+    const button = host.querySelector('button');
+    if (!button) throw new Error('Missing GitHub sign-in button.');
     return { fixture, host, button };
   }
 
@@ -29,7 +30,8 @@ describe('GitHub sign-in feedback', () => {
     const { host, fixture, button } = render(signIn);
     button.click();
     await fixture.whenStable();
-    const status = host.querySelector('[role=status]')!;
+    const status = host.querySelector('[role=status]');
+    if (!status) throw new Error('Missing sign-in status.');
     expect(status.textContent).toContain('window closed');
     expect(status.textContent).toContain('auth/popup-closed-by-user');
     expect(status.textContent).not.toContain('private error details');

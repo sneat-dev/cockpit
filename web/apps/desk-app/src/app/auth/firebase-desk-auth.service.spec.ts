@@ -22,6 +22,7 @@ function setup() {
     user,
   });
   const fbAuth = { currentUser: user };
+  const signInWith = vi.fn();
   const linkWith =
     vi.fn<(provider: string) => Promise<{ user: typeof user } | undefined>>();
   TestBed.configureTestingModule({
@@ -29,7 +30,7 @@ function setup() {
       FirebaseDeskAuthService,
       {
         provide: SneatAuthStateService,
-        useValue: { authState, fbAuth, linkWith },
+        useValue: { authState, fbAuth, linkWith, signInWith },
       },
     ],
   });
@@ -37,9 +38,18 @@ function setup() {
     service: TestBed.inject(FirebaseDeskAuthService),
     authState,
     fbAuth,
+    signInWith,
     linkWith,
   };
 }
+
+it('reports a popup that returned without a Firebase user', async () => {
+  const { service, signInWith } = setup();
+  signInWith.mockResolvedValue(undefined);
+  await expect(service.signInWithGitHub()).rejects.toMatchObject({
+    code: 'auth/no-sign-in-result',
+  });
+});
 
 describe('linking GitHub to the current Firebase account', () => {
   it('updates the same Cockpit identity with the provider UID', async () => {
