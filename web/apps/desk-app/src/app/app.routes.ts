@@ -1,17 +1,30 @@
+import { inject } from '@angular/core';
 import { Route } from '@angular/router';
+import { DeskAuthService } from './auth/desk-auth.service';
 import { deskAuthGuard } from './auth/desk-auth.guard';
 
 export const appRoutes: Route[] = [
   {
     path: '',
     pathMatch: 'full',
-    canActivate: [deskAuthGuard],
+    canMatch: [() => inject(DeskAuthService).waitForResolution().then((status) => status === 'authenticated')],
     loadComponent: () =>
       import('./home/desk-home-page.component').then(
         (m) => m.DeskHomePageComponent,
       ),
     title: 'Sneat Cockpit',
     data: { title: 'Home' },
+  },
+  {
+    path: '',
+    pathMatch: 'full',
+    loadComponent: () => import('./welcome/public-welcome.component').then((m) => m.PublicWelcomeComponent),
+    title: 'Sneat Cockpit',
+  },
+  {
+    path: 'explore',
+    loadComponent: () => import('./explore/explore.page').then((m) => m.ExplorePage),
+    title: 'Explore a public repository · Sneat Cockpit',
   },
   {
     path: 'github',

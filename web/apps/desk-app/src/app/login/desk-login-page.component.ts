@@ -1,9 +1,11 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ViewEncapsulation,
   computed,
   effect,
   inject,
+  linkedSignal,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -15,7 +17,12 @@ import { IonLabel } from '@ionic/angular/ion-label';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonText } from '@ionic/angular/ion-text';
 import { SneatAuthStateService } from '@sneat/auth-core';
-import { AuthPanelComponent } from '@sneat/auth-ui';
+import { GitHubSignInComponent } from '../auth/github-sign-in.component';
+import {
+  AUTH_PANEL_UI_CONFIG,
+  AuthPanelComponent,
+  type AuthPanelUiConfig,
+} from '@sneat/auth-ui';
 import {
   DeskAuthService,
   consumePendingReturnUrl,
@@ -29,9 +36,23 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
 @Component({
   selector: 'desk-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [
+    {
+      provide: AUTH_PANEL_UI_CONFIG,
+      useValue: {
+        quickLoginProviders: [
+          'google.com',
+          'apple.com',
+          'microsoft.com',
+          'facebook.com',
+        ],
+      } satisfies AuthPanelUiConfig,
+    },
+  ],
   imports: [
     DeskHeaderComponent,
     AuthPanelComponent,
+    GitHubSignInComponent,
     IonContent,
     IonCard,
     IonCardContent,
@@ -42,7 +63,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
   ],
   template: `
     <desk-header pageTitle="Sign in" [hideConnectLink]="true" />
-    <ion-content class="cardy">
+    <ion-content>
       <div class="desk-page-container">
         @if (isAuthenticating()) {
           <ion-card>
@@ -69,10 +90,29 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                 </p>
               }
               @if (isAuditReturn()) {
-                <p class="desk-return-note">Choose GitHub to explore your repositories and branches.</p>
+                <p class="desk-return-note">
+                  Choose your GitHub account or organization, then select a
+                  repository to review.
+                </p>
               }
-              @if (hasSneatAuthPanel) {
-                <sneat-auth-panel [showIntro]="!isConnectReturn() && !isAuditReturn()" />
+              @if (hasSneatAuthPanel || isAuditReturn()) {
+                <desk-github-sign-in
+                  [openAudit]="false"
+                  (showOtherMethods)="otherOptions.set(true)"
+                />
+                @if (hasSneatAuthPanel) {
+                  <details
+                    #other
+                    class="desk-other-sign-in"
+                    [open]="otherOptions()"
+                    (toggle)="otherOptions.set(other.open)"
+                  >
+                    <summary>Other sign-in options</summary>
+                    @if (otherOptions()) {
+                      <sneat-auth-panel [showIntro]="false" />
+                    }
+                  </details>
+                }
               } @else {
                 <p data-testid="signed-out-message">
                   <ion-text color="medium">
@@ -81,24 +121,18 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   </ion-text>
                 </p>
               }
-              <p><a href="https://sneat.dev/cockpit/">About Sneat Cockpit</a></p>
+              <p>
+                <a href="https://sneat.dev/cockpit/">About Sneat Cockpit</a>
+              </p>
             </ion-card-content>
           </ion-card>
         }
       </div>
     </ion-content>
   `,
-  styles: `
-    .desk-loading-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .desk-return-note {
-      margin: 0 0 12px;
-    }
-  `,
+  // The shared auth panel and Ionic controls inherit this route's palette.
+  encapsulation: ViewEncapsulation.None,
+  styleUrl: './desk-login-page.component.scss',
 })
 export class DeskLoginPageComponent {
   private readonly auth = inject(DeskAuthService);
@@ -109,12 +143,20 @@ export class DeskLoginPageComponent {
   });
 
   protected readonly hasSneatAuthPanel = this.sneatAuth !== null;
-  private readonly params = toSignal(this.route.queryParamMap, {initialValue: this.route.snapshot.queryParamMap});
+  private readonly params = toSignal(this.route.queryParamMap, {
+    initialValue: this.route.snapshot.queryParamMap,
+  });
+  protected readonly otherOptions = linkedSignal(
+    () => this.params().get('method') === 'other',
+  );
   private readonly returnUrl = computed(() => {
     const requested = this.params().get('returnUrl');
-    return requested ? sanitizeReturnUrl(requested) : (readPendingReturnUrl() ?? '/');
+    return requested
+      ? sanitizeReturnUrl(requested)
+      : (readPendingReturnUrl() ?? '/');
   });
   private navigated = false;
+  private sawSignedOut = false;
 
   protected readonly isAuthenticating = computed(
     () => this.auth.status() === 'authenticating',
@@ -123,7 +165,9 @@ export class DeskLoginPageComponent {
     this.returnUrl().startsWith('/connect'),
   );
 
-  protected readonly isAuditReturn = computed(() => this.returnUrl().split('?')[0] === '/github');
+  protected readonly isAuditReturn = computed(
+    () => this.returnUrl().split('?')[0] === '/github',
+  );
 
   constructor() {
     effect(() => {
@@ -131,12 +175,23 @@ export class DeskLoginPageComponent {
       const resolved = this.returnUrl();
       if (status !== 'authenticated') {
         this.navigated = false;
-        if (resolved !== '/') savePendingReturnUrl(resolved);
+        if (status === 'notAuthenticated') {
+          this.sawSignedOut = true;
+          if (resolved !== '/') savePendingReturnUrl(resolved);
+        }
       } else if (!this.navigated) {
         this.navigated = true;
-        markFreshSignIn();
-        const target = consumePendingReturnUrl() ?? resolved;
-        void this.router.navigateByUrl(target, { replaceUrl: true });
+        const pending = consumePendingReturnUrl();
+        // Only a connection that actually went through sign-in should suppress
+        // a second automatic reauthentication after a 401.
+        if (
+          resolved.split('?')[0] === '/connect' &&
+          (this.sawSignedOut || pending === resolved)
+        ) {
+          markFreshSignIn();
+        }
+        this.sawSignedOut = false;
+        void this.router.navigateByUrl(resolved, { replaceUrl: true });
       }
     });
   }

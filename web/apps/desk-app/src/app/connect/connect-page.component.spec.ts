@@ -49,6 +49,8 @@ class MockDeskAuthService extends DeskAuthService {
     this._user.set(null);
   });
 
+  override signInWithGitHub = vi.fn(async () => undefined);
+
   override async waitForResolution(): Promise<DeskAuthStatus> {
     return this._status();
   }

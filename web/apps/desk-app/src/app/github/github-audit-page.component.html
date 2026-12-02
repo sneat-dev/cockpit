@@ -7,10 +7,7 @@
       branch. This view reads directly from GitHub.
     </p>
     @if (!githubId()) {
-      <p>
-        Sign in to Cockpit with GitHub to open your account here. You can sign
-        out using the header.
-      </p>
+      <desk-github-connect />
     } @else if (self.error(); as err) {
       <p role="alert">{{ err.message }}</p>
       <button (click)="self.reload()">Retry account</button>

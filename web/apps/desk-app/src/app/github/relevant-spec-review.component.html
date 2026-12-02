@@ -5,7 +5,9 @@
     <label
       >Review target
       <select #target [value]="mode()" (change)="changeMode(target.value)">
-        <option value="branch">Selected branch against default</option>
+        @if (branch() || !initialReview()) {
+          <option value="branch">Selected branch against default</option>
+        }
         <option value="pull">Pull request</option>
         <option value="commit">Commit</option>
       </select>

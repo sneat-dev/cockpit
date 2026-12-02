@@ -1,0 +1,91 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { DeskAuthService } from './desk-auth.service';
+import { GitHubSignInComponent } from './github-sign-in.component';
+
+describe('GitHub sign-in feedback', () => {
+  function render(signInWithGitHub: () => Promise<void>) {
+    TestBed.configureTestingModule({
+      imports: [GitHubSignInComponent],
+      providers: [
+        provideRouter([]),
+        { provide: DeskAuthService, useValue: { signInWithGitHub } },
+      ],
+    });
+    const fixture = TestBed.createComponent(GitHubSignInComponent);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const button = host.querySelector('button');
+    if (!button) throw new Error('Missing GitHub sign-in button.');
+    return { fixture, host, button };
+  }
+
+  it('explains a closed popup in the original tab and allows a retry', async () => {
+    const signIn = vi
+      .fn()
+      .mockRejectedValue({
+        code: 'auth/popup-closed-by-user',
+        message: 'private error details',
+      });
+    const { host, fixture, button } = render(signIn);
+    button.click();
+    await fixture.whenStable();
+    const status = host.querySelector('[role=status]');
+    if (!status) throw new Error('Missing sign-in status.');
+    expect(status.textContent).toContain('window closed');
+    expect(status.textContent).toContain('auth/popup-closed-by-user');
+    expect(status.textContent).not.toContain('private error details');
+    expect(status.querySelector('a')?.getAttribute('href')).toContain(
+      'method=other',
+    );
+    expect(button.disabled).toBe(false);
+  });
+
+  it('reveals existing sign-in methods on an account collision', async () => {
+    const { fixture, host, button } = render(
+      vi
+        .fn()
+        .mockRejectedValue({
+          code: 'auth/account-exists-with-different-credential',
+        }),
+    );
+    const reveal = vi.fn();
+    fixture.componentInstance.showOtherMethods.subscribe(reveal);
+    button.click();
+    await fixture.whenStable();
+    expect(reveal).toHaveBeenCalledOnce();
+    expect(host.querySelector('code')?.textContent).toBe(
+      'auth/account-exists-with-different-credential',
+    );
+  });
+
+  it('keeps a slow popup pending and never submits it twice', async () => {
+    vi.useFakeTimers();
+    try {
+      let reject!: (error: Error) => void;
+      const signIn = vi.fn(
+        () =>
+          new Promise<void>((_, fail) => {
+            reject = fail;
+          }),
+      );
+      const { fixture, host, button } = render(signIn);
+      button.click();
+      button.click();
+      vi.advanceTimersByTime(30_000);
+      fixture.detectChanges();
+      expect(host.querySelector('[role=status]')?.textContent).toContain(
+        'Still waiting',
+      );
+      expect(button.disabled).toBe(true);
+      expect(signIn).toHaveBeenCalledOnce();
+      reject(new Error('private response body'));
+      await Promise.resolve();
+      fixture.detectChanges();
+      expect(button.disabled).toBe(false);
+      expect(host.textContent).not.toContain('private response body');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

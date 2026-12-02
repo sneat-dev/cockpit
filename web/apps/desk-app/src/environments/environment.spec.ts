@@ -1,14 +1,14 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
+import { deskAppEnvironmentConfig } from './environment';
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.resetModules();
+// The shared environment chooses its Firebase project when the module loads.
+vi.hoisted(() => {
+  vi.stubGlobal('location', new URL('https://cockpit.sneat.dev/github'));
 });
 
-it('uses a popup with the shared Firebase handler on the hosted Cockpit origin', async () => {
-  vi.stubGlobal('location', new URL('https://cockpit.sneat.dev/github'));
-  vi.resetModules();
-  const { deskAppEnvironmentConfig } = await import('./environment');
+afterAll(() => vi.unstubAllGlobals());
+
+it('uses a popup with the shared Firebase handler on the hosted Cockpit origin', () => {
   expect(deskAppEnvironmentConfig).toMatchObject({
     production: true,
     signInMethod: 'popup',

@@ -53,6 +53,36 @@ export class FirebaseDeskAuthService extends DeskAuthService {
       : 'notAuthenticated';
   }
 
+  override async signInWithGitHub(): Promise<void> {
+    const result = await this.authStateService.signInWith('github.com');
+    if (!result?.user) {
+      throw Object.assign(new Error('GitHub returned without a user.'), {
+        code: 'auth/no-sign-in-result',
+      });
+    }
+  }
+
+  override async linkGitHub(): Promise<void> {
+    const uid = this.user()?.uid;
+    if (!uid || this.authStateService.fbAuth.currentUser?.uid !== uid) {
+      throw new Error('Your signed-in account changed.');
+    }
+    const result = await this.authStateService.linkWith('github.com');
+    const current = this.user();
+    const githubId = result?.user.providerData.find(
+      (provider) => provider.providerId === 'github.com',
+    )?.uid;
+    if (
+      result?.user.uid !== uid ||
+      this.authStateService.fbAuth.currentUser?.uid !== uid ||
+      current?.uid !== uid ||
+      !githubId
+    ) {
+      throw new Error('GitHub account linking could not be confirmed.');
+    }
+    this._user.set({ ...current, githubId });
+  }
+
   override async authorizeGitHubOrganizations(): Promise<string> {
     const user = this.authStateService.fbAuth.currentUser;
     if (!user || !this.user()?.githubId) throw new Error('Sign in to Cockpit with GitHub first.');

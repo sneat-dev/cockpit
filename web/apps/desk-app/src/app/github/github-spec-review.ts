@@ -1,5 +1,5 @@
 import {
-  GitHubAuditService,
+  PublicGitHubReader,
   publicRepoRead,
   type RepoTree,
 } from './github-audit.service';
@@ -96,7 +96,7 @@ async function compare(base: Revision, head: Revision, signal: AbortSignal) {
 }
 
 export async function reviewSpecs(
-  api: GitHubAuditService,
+  api: PublicGitHubReader,
   owner: string,
   repo: string,
   choice: ReviewChoice,

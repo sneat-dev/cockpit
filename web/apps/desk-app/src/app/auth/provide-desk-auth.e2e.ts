@@ -55,6 +55,10 @@ class E2eStubDeskAuthService extends DeskAuthService {
     }
   }
 
+  override async signInWithGitHub(): Promise<void> {
+    this.signIn();
+  }
+
   override async authorizeGitHubOrganizations(): Promise<string> {
     return 'e2e-org-membership-fixture';
   }
