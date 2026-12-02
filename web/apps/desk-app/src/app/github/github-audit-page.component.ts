@@ -22,6 +22,7 @@ import {
 } from './github-audit.service';
 import { RepositoryArtifactsComponent } from './repository-artifacts.component';
 
+import { GitHubConnectComponent } from './github-connect.component';
 import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
 
 @Component({
@@ -29,6 +30,7 @@ import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DeskHeaderComponent,
+    GitHubConnectComponent,
     IonContent,
     RepositoryArtifactsComponent,
     RelevantSpecReviewComponent,

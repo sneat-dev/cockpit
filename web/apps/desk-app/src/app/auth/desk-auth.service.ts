@@ -19,6 +19,10 @@ export abstract class DeskAuthService {
   abstract signInWithGitHub(): Promise<void>;
   abstract signOut(): Promise<void>;
 
+  linkGitHub(): Promise<void> {
+    return Promise.reject(new Error('GitHub account linking is unavailable.'));
+  }
+
   authorizeGitHubOrganizations(): Promise<string> {
     return Promise.reject(new Error('GitHub organization authorization is unavailable.'));
   }
