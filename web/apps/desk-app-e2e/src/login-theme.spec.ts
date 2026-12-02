@@ -25,7 +25,7 @@ test('keeps native fields, cards and provider labels readable as the system them
     page.getByRole('button', { name: 'Continue with GitHub' }),
   ).toBeVisible();
   await page.getByText('Other sign-in options', { exact: true }).click();
-  const email = page.locator('ion-input#email input');
+  const email = page.locator('ion-input#email input:not(.cloned-input)');
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await expect(email).toHaveCSS('color-scheme', scheme);
