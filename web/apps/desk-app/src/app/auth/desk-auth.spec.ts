@@ -39,6 +39,8 @@ describe('desk auth return URL and guard', () => {
     class SignedOutAuth extends DeskAuthService {
       readonly status = signal<DeskAuthStatus>('notAuthenticated').asReadonly();
       readonly user = signal<DeskAuthUser | null>(null).asReadonly();
+      override signInWithGitHub = vi.fn(async () => {});
+
       override async waitForResolution(): Promise<DeskAuthStatus> {
         return 'notAuthenticated';
       }
@@ -78,6 +80,8 @@ describe('desk auth return URL and guard', () => {
     class ToggleableAuth extends DeskAuthService {
       override readonly status = statusSignal.asReadonly();
       override readonly user = userSignal.asReadonly();
+      override signInWithGitHub = vi.fn(async () => {});
+
       override async waitForResolution(): Promise<DeskAuthStatus> {
         return statusSignal();
       }

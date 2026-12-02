@@ -5,6 +5,7 @@ import {
   computed,
   effect,
   inject,
+  signal,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -16,6 +17,7 @@ import { IonLabel } from '@ionic/angular/ion-label';
 import { IonSpinner } from '@ionic/angular/ion-spinner';
 import { IonText } from '@ionic/angular/ion-text';
 import { SneatAuthStateService } from '@sneat/auth-core';
+import { GitHubSignInComponent } from '../auth/github-sign-in.component';
 import { AuthPanelComponent } from '@sneat/auth-ui';
 import {
   DeskAuthService,
@@ -33,6 +35,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
   imports: [
     DeskHeaderComponent,
     AuthPanelComponent,
+    GitHubSignInComponent,
     IonContent,
     IonCard,
     IonCardContent,
@@ -69,11 +72,17 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   </ion-text>
                 </p>
               }
-              @if (isAuditReturn()) {
-                <p class="desk-return-note">Choose GitHub to explore your repositories and branches.</p>
-              }
-              @if (hasSneatAuthPanel) {
-                <sneat-auth-panel [showIntro]="!isConnectReturn() && !isAuditReturn()" />
+              @if (isAuditReturn() && hasSneatAuthPanel) {
+                <p class="desk-return-note">Choose your GitHub account or organization, then select a repository to review.</p>
+                <desk-github-sign-in [openAudit]="false" />
+                <details #other class="desk-other-sign-in" (toggle)="otherOptions.set(other.open)">
+                  <summary>Other sign-in options</summary>
+                  @if (otherOptions()) {
+                    <sneat-auth-panel [showIntro]="false" />
+                  }
+                </details>
+              } @else if (hasSneatAuthPanel) {
+                <sneat-auth-panel [showIntro]="!isConnectReturn()" />
               } @else {
                 <p data-testid="signed-out-message">
                   <ion-text color="medium">
@@ -101,6 +110,7 @@ export class DeskLoginPageComponent {
     optional: true,
   });
 
+  protected readonly otherOptions = signal(false);
   protected readonly hasSneatAuthPanel = this.sneatAuth !== null;
   private readonly params = toSignal(this.route.queryParamMap, {initialValue: this.route.snapshot.queryParamMap});
   private readonly returnUrl = computed(() => {

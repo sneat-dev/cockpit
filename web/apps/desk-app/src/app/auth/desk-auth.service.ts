@@ -16,6 +16,7 @@ export abstract class DeskAuthService {
   abstract readonly status: Signal<DeskAuthStatus>;
   abstract readonly user: Signal<DeskAuthUser | null>;
   abstract waitForResolution(): Promise<DeskAuthStatus>;
+  abstract signInWithGitHub(): Promise<void>;
   abstract signOut(): Promise<void>;
 
   authorizeGitHubOrganizations(): Promise<string> {

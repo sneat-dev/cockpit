@@ -43,6 +43,22 @@ desk-login-page {
     gap: 12px;
   }
 
+  .desk-other-sign-in {
+    margin: 16px 0;
+    color: var(--ion-text-color);
+  }
+
+  .desk-other-sign-in summary {
+    cursor: pointer;
+    width: fit-content;
+    padding-block: 8px;
+  }
+
+  .desk-other-sign-in summary:focus-visible {
+    outline: 2px solid var(--ion-color-primary);
+    outline-offset: 2px;
+  }
+
   .desk-return-note {
     margin: 0 0 12px;
     color: var(--ion-color-medium);
