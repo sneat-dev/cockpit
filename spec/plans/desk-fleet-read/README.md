@@ -2,7 +2,7 @@
 format: https://specscore.md/plan-specification
 status: Draft
 ---
-# Plan: Desk fleet read API
+# Plan: Cockpit fleet read API
 
 **Status:** Draft
 **Source Feature:** desk-fleet-view
@@ -12,7 +12,7 @@ status: Draft
 
 ## Summary
 
-Implement the Desk backend's fleet read API (`desk-fleet-view#req:space-fleet-document`),
+Implement the Cockpit backend's fleet read API (`desk-fleet-view#req:space-fleet-document`),
 space list endpoint (`GET /v0/desk/spaces`), and the ingest storage updates needed to serve
 `repositories`-level shares of `full`-detail machines and machine freshness states without
 re-reducing snapshots on the server.
@@ -30,7 +30,7 @@ The work builds on the existing `backend/` package layout (`const4desk`, `dbo4de
    `last_error` changes.
 3. The `Spaces` port exposes authoritative space membership and display names from
    `ext/contactus`, and `UserSpaces` returns readable (`spectator` and above) spaces so
-   `GET /v0/desk/spaces` can list the viewer's Desk spaces without ever writing a personal space.
+   `GET /v0/desk/spaces` can list the viewer's Cockpit spaces without ever writing a personal space.
 4. `GET /v0/desk/spaces/{space}/fleet` enforces `desk-spaces#req:read-authorisation`, selects
    the exact stored envelope for each machine's effective level, computes non-identifying summary
    counts and freshness `desk_state`, enforces the `fleet_read` rate limit, and answers strong

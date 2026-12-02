@@ -3,7 +3,7 @@ format: https://specscore.md/feature-specification
 status: Draft
 ---
 
-# Feature: Desk Ingest
+# Feature: Cockpit Ingest
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-ingest?op=request-change) |
 **Status:** Draft
@@ -12,19 +12,19 @@ status: Draft
 
 ## Summary
 
-Desk Ingest is the server half of the public
+Cockpit Ingest is the server half of the public
 [desk-connect](https://github.com/sneat-dev/wb/blob/main/spec/features/desk-connect/README.md)
 contract. It serves the routes in `github.com/sneat-dev/wb/api/desk`:
 
 | Route | Method | Who calls |
 |---|---|---|
-| `/v0/desk/connect/start` | `POST` | `wb desk connect` (no credential) |
-| `/v0/desk/connect/token` | `POST` | `wb desk connect`, polling (no credential) |
-| `/v0/desk/machines/self` | `GET`, `DELETE` | `wb desk status`, `wb desk disconnect` |
-| `/v0/desk/machines/self/snapshot` | `PUT` | the daemon publisher, `wb desk push` |
+| `/v0/desk/connect/start` | `POST` | `wb cockpit connect` (no credential) |
+| `/v0/desk/connect/token` | `POST` | `wb cockpit connect`, polling (no credential) |
+| `/v0/desk/machines/self` | `GET`, `DELETE` | `wb cockpit status`, `wb cockpit disconnect` |
+| `/v0/desk/machines/self/snapshot` | `PUT` | the daemon publisher, `wb cockpit push` |
 | `/v0/desk/machines/self/heartbeat` | `POST` | the daemon publisher |
 
-It also serves the signed-in **approval page** at `desk.sneat.dev/connect`. There, a person sees
+It also serves the signed-in **approval page** at `cockpit.sneat.dev/connect`. There, a person sees
 what is connecting, chooses its space, and approves or denies it.
 
 Ingest owns enrollment, machine credentials, and the validation and storage of snapshots and
@@ -34,7 +34,7 @@ heartbeats. Where a machine and its snapshots live, and who may read them, is
 
 ## Problem
 
-A WB daemon publishes from machines Desk cannot see, over networks Desk does not control. Ingest
+A WB daemon publishes from machines Cockpit cannot see, over networks Cockpit does not control. Ingest
 must:
 
 - let a person connect a machine without copying a secret by hand;
@@ -92,7 +92,7 @@ the manner of RFC 8628:
   stored;
 - the `user_code` is eight characters from an alphabet without look-alikes (no `0`, `O`, `1`,
   `I`, `L`), shown as `XXXX-XXXX`;
-- `verification_uri` is `https://desk.sneat.dev/connect`, and `verification_uri_complete`
+- `verification_uri` is `https://cockpit.sneat.dev/connect`, and `verification_uri_complete`
   carries the user code;
 - `expires_in` is at most `desk.MaxGrantSeconds`, and `interval` is 5 seconds.
 
@@ -120,7 +120,7 @@ shows one message for all three, so the page cannot be used to probe codes.
 
 Approving MUST, in one transaction:
 
-- ensure the person's personal space and its Desk module record
+- ensure the person's personal space and its Cockpit module record
   (desk-spaces#req:personal-space-ensured);
 - create or update the machine record in the personal space
   (desk-spaces#req:machine-owned-in-personal-space);
@@ -144,7 +144,7 @@ be approved or denied once. Denying marks it denied and stores nothing else.
 - once approved, a `desk.ConnectTokenResponse` with the credential, the machine, the personal
   space id, the shares, and exactly `desk.Scopes()`.
 
-On the first poll after approval, in one transaction, Desk MUST mint the credential, write its
+On the first poll after approval, in one transaction, Cockpit MUST mint the credential, write its
 digest record, revoke the machine's previous credential on a reconnect, update the machine
 record's credential digest, and consume the grant. Only the latest approval of a machine can
 be picked up; if a later approval supersedes a grant, polling the earlier grant consumes it
@@ -189,7 +189,7 @@ A credential authorises only requests about its own machine. Each route checks i
 
 A credential MUST stop working, answering `401` from the next request on, when:
 
-- the machine is disconnected (`DELETE /machines/self`) or deleted in Desk;
+- the machine is disconnected (`DELETE /machines/self`) or deleted in Cockpit;
 - the machine is reconnected (REQ:reconnect-rotates);
 - the owner's Sneat account is deleted or disabled. Ingest checks the account when it
   authenticates a machine, and may cache the answer for up to 10 minutes.
@@ -214,7 +214,7 @@ It answers `204`, and `404` once the machine is already gone.
 3. refuse a `detail` above the machine's recorded detail level, with `422`;
 4. at `repositories` detail, refuse an envelope that carries a field the level withholds,
    with `422`. The check is `desk.CheckLevel` in `api/desk`, the same definition the daemon's
-   reduction is tested against, so Desk carries no copy of the list
+   reduction is tested against, so Cockpit carries no copy of the list
    (desk-spaces#req:snapshot-stored-once);
 5. refuse a `task_key_id` that differs from the machine's recorded one, with `422`, unless the
    machine has none yet, in which case it is recorded;
@@ -280,7 +280,7 @@ latency.
 Ingest MUST run as the `desk` extension, built in this repository's `backend/` Go module
 (`github.com/sneat-co/desk/backend`) and mounted by `sneat-co/sneat-go`. sneat-go only wires it:
 its AGENTS.md forbids domain logic and persistence in the host. The extension mounts on the
-`desk.sneat.dev` known host and checks an origin secret header the same way the workbench
+`cockpit.sneat.dev` known host and checks an origin secret header the same way the workbench
 extension checks its own. Local development hosts skip the origin secret only when
 `DESK_ALLOW_LOCAL_HOSTS=true` is set. It depends on `github.com/sneat-dev/wb/api/desk` and on nothing else
 from `wb`.

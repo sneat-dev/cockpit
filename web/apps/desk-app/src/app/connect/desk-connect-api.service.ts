@@ -20,7 +20,7 @@ import {
 } from './desk-connect.models';
 
 /**
- * Dedicated base-URL token for Desk API requests (`/v0/`). Kept separate from
+ * Dedicated base-URL token for Cockpit API requests (`/v0/`). Kept separate from
  * `@sneat/api`'s `SneatApiBaseUrl` so shared Sneat services (such as
  * `SneatUserService` and `users/init_user_record`) continue targeting the
  * default Sneat API (`https://api.sneat.cloud/v0/`).

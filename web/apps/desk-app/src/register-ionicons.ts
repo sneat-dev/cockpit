@@ -1,7 +1,7 @@
 import { addIcons } from 'ionicons';
 import * as ionicons from 'ionicons/icons';
 
-// Register the full ionicons set so icons referenced by both Desk pages and
+// Register the full ionicons set so icons referenced by both Cockpit pages and
 // @sneat/auth-ui components resolve without runtime SVG fetches.
 export function registerIonicons(): void {
   const icons = ionicons as unknown as Record<string, string>;

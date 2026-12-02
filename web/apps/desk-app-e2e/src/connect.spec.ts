@@ -86,8 +86,8 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
 
   // 1. Signed-in home page loads and links to /connect
   await page.goto('/');
-  await expect(page.getByText('Connected machines appear here')).toBeVisible();
-  await expect(page.getByText('wb desk connect')).toBeVisible();
+  await expect(page.getByText('Connect a development machine')).toBeVisible();
+  await expect(page.getByText('wb cockpit connect')).toBeVisible();
 
   // 2. Approve journey via /connect?code=BCDF-GHJK
   await page.goto('/connect?code=BCDF-GHJK');
@@ -185,7 +185,7 @@ test('401 signs out to /login keeping returnUrl and shows error state instead of
   //    verification error state instead of looping back to /login.
   await expect(page).toHaveURL(/\/connect\?code=BCDF-GHJK$/);
   await expect(page.getByTestId('auth-error-message')).toContainText(
-    'Sneat Dev Desk could not verify your sign-in',
+    'Sneat Cockpit could not verify your sign-in',
   );
   await expect(page.getByTestId('auth-error-sign-in-button')).toBeVisible();
   expect(grantRequests).toBeGreaterThan(requestsBeforeReauth);

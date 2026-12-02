@@ -1,11 +1,11 @@
-# Sneat Dev Desk Backend (`github.com/sneat-co/desk/backend`)
+# Sneat Cockpit Backend (`github.com/sneat-co/desk/backend`)
 
-This Go module implements the `desk` extension for Sneat Dev Desk (`spec/features/desk-ingest` and the Ingest-owned records of `spec/features/desk-spaces`). `sneat-co/sneat-go` mounts `deskext.Extension()` and only wires host configuration.
+This Go module implements the `desk` extension for Sneat Cockpit (`spec/features/desk-ingest` and the Ingest-owned records of `spec/features/desk-spaces`). `sneat-co/sneat-go` mounts `deskext.Extension()` and only wires host configuration.
 
 ## Hosting & Origin Secret
 
-- **Known host:** `desk.sneat.dev`.
-- **Cloud Run proxy forwarding:** requests to `*.run.app` with a single `X-Forwarded-Host: desk.sneat.dev` header are accepted when authenticated by the origin secret.
+- **Known hosts:** `cockpit.sneat.dev` and `desk.sneat.dev` (existing clients). Newly issued verification links always use the canonical Cockpit origin.
+- **Cloud Run proxy forwarding:** requests to `*.run.app` with a single `X-Forwarded-Host` naming either known host are accepted when authenticated by the origin secret.
 - **Origin secret header:** `X-Desk-Origin-Secret`, compared in constant time against `DESK_ORIGIN_SECRET`. Requests with a missing or invalid secret receive `404`.
 - **Local development hosts:** `localhost`, `127.0.0.1`, `::1`, and `local-api.sneat.ws` bypass the origin-secret check **only** when `DESK_ALLOW_LOCAL_HOSTS=true` (dev only). Otherwise they are refused with `404` like any other host.
 - **Client IP trust:** `CF-Connecting-IP` is used for per-IP rate limits only when `X-Desk-Origin-Secret` was verified; otherwise `RemoteAddr` is used. `X-Forwarded-For` is never trusted.
@@ -36,7 +36,7 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 | `const4desk` | Extension ID, collection names, env vars, headers, and protocol/limit constants |
 | `dbo4desk` | Firestore/dalgo record types and `Validate()` methods |
 | `dal4desk` | dalgo keys (`spaces/{space}/ext/desk/...`, `ext/desk/desk_grants`, `ext/desk/desk_credentials`) and typed access |
-| `spaces4desk` | Production `facade4desk.Spaces` adapter over Sneat `userus`/`spaceus` records and Desk space module settings |
+| `spaces4desk` | Production `facade4desk.Spaces` adapter over Sneat `userus`/`spaceus` records and Cockpit space module settings |
 | `facade4desk` | Ports (`Clock`, `Viewer`, `Spaces`, `AccountStatus`, `Limiter`) and transactional enrollment, approval, credential, snapshot, heartbeat, and pruning services |
 | `api4desk` | HTTP handlers, streaming schema-version gate, size bounds, gzip handling, rate limiting, and sanitized logging |
 | `deskext` | `Extension()`, host/origin-secret checks, retryable lazy Firestore init, pepper parser, and Firebase viewer & account status adapters |
@@ -45,7 +45,7 @@ Configure the following two Firestore TTL policies in the `sneat` database (in a
 
 Share eligibility is read authoritatively from `spaces/{space}`, `spaces/{space}/ext/contactus` (`UserIDs` and the user's contact brief), and `spaces/{space}/ext/contactus/contacts/{cid}` (`status == active`), and re-verified inside the approval transaction via `MemberRoleTx`. `users/{uid}.spaces` is used only to list candidate space IDs, never as an authority source.
 
-Sneat's `const4contactus` roles are mapped to Desk's five-step role ladder (`owner > admin > contributor > spectator > excluded`):
+Sneat's `const4contactus` roles are mapped to Cockpit's five-step role ladder (`owner > admin > contributor > spectator > excluded`):
 
 - `excluded`, `ex-member` → `excluded` (deny override regardless of other roles)
 - `owner` → `owner` (eligible to share)
@@ -57,12 +57,12 @@ Sneat's `const4contactus` roles are mapped to Desk's five-step role ladder (`own
 ## Open Integration Notes
 
 - **Personal space creation host requirement:** `spaces4desk.Adapter.EnsurePersonalSpace` delegates to `facade4spaceus.CreateSpace`, which requires the host (`sneat-go`) to have registered `contactus`'s `ContactusSpaceContributor` at startup (done by `contactus.Extension()`). If unregistered, personal space creation fails closed.
-- **Personal space creation and authority admission:** Users enrolled in Sneat's authority system (`ext/auth/authorityPrincipals/{uid}`) require a verified native authority admission on the context to create a new space. Because Desk handlers only hold a plain user ID, `EnsurePersonalSpace` fails closed with `spaces4desk: personal space requires authority admission; create it in Sneat first` when such a user has no personal space yet.
+- **Personal space creation and authority admission:** Users enrolled in Sneat's authority system (`ext/auth/authorityPrincipals/{uid}`) require a verified native authority admission on the context to create a new space. Because Cockpit handlers only hold a plain user ID, `EnsurePersonalSpace` fails closed with `spaces4desk: personal space requires authority admission; create it in Sneat first` when such a user has no personal space yet.
 - **Rate limiter:** `facade4desk.TokenBucketLimiter` enforces per-credential, per-user, and per-IP quotas in process (self-evicting idle entries and capped at 100k entries). Replacing it with a cross-instance limiter (Firestore sharded counters, Memorystore, or Cloud Armor) is tracked as an open question in `spec/plans/desk-server/README.md`.
 
 ## End-to-End Journey Test (`//go:build e2e`)
 
-`journey/journey_e2e_test.go` exercises the full Desk journey against a real `wb` CLI and daemon (`wb desk connect` → approval via `GET /v0/desk/connect/grant` and `POST /v0/desk/connect/decide` → daemon startup & automatic `repositories`-detail publish → `wb desk status` → `wb desk push` with throughput → `wb desk disconnect` and `401` on the revoked credential).
+`journey/journey_e2e_test.go` exercises the full Cockpit journey against a real `wb` CLI and daemon (`wb desk connect` → approval via `GET /v0/desk/connect/grant` and `POST /v0/desk/connect/decide` → daemon startup & automatic `repositories`-detail publish → `wb desk status` → `wb desk push` with throughput → `wb desk disconnect` and `401` on the revoked credential).
 
 It is guarded by `//go:build e2e` so the default `go test ./...` stays fast and hermetic.
 

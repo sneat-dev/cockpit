@@ -1,4 +1,4 @@
-// Package deskext wires the Sneat Dev Desk extension into a Sneat host,
+// Package deskext wires the Sneat Cockpit extension into a Sneat host,
 // enforcing known-host and origin-secret checks and providing production
 // Firebase, Firestore, pepper, and Spaces adapters.
 package deskext
@@ -111,7 +111,8 @@ func validOriginSecret(supplied string, expected []byte) bool {
 }
 
 func deskHost(host string) bool {
-	return strings.EqualFold(hostWithoutPort(host), const4desk.KnownHost)
+	name := hostWithoutPort(host)
+	return strings.EqualFold(name, const4desk.KnownHost) || strings.EqualFold(name, const4desk.LegacyHost)
 }
 
 func localHost(host string) bool {
@@ -225,6 +226,6 @@ func Extension() extension.Config {
 	return extension.NewExtension(
 		const4desk.ExtensionID,
 		extension.RegisterRoutes(RegisterHttpRoutes),
-		extension.RegisterKnownHosts(const4desk.KnownHost),
+		extension.RegisterKnownHosts(const4desk.KnownHost, const4desk.LegacyHost),
 	)
 }

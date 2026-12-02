@@ -1,5 +1,5 @@
 // Package const4desk defines extension identifiers, collection names,
-// environment variables, headers, and protocol constants for Sneat Dev Desk.
+// environment variables, headers, and protocol constants for Sneat Cockpit.
 package const4desk
 
 import (
@@ -13,8 +13,9 @@ const ExtensionID coretypes.ExtID = "desk"
 
 // Host, route, and URL constants.
 const (
-	KnownHost         = "desk.sneat.dev"
-	VerificationURI   = "https://desk.sneat.dev/connect"
+	KnownHost         = "cockpit.sneat.dev"
+	LegacyHost        = "desk.sneat.dev"
+	VerificationURI   = "https://" + KnownHost + "/connect"
 	RoutePrefix       = "/v0/desk"
 	PathConnectGrant  = "/v0/desk/connect/grant"
 	PathConnectDecide = "/v0/desk/connect/decide"

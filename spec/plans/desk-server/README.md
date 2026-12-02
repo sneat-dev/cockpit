@@ -2,7 +2,7 @@
 format: https://specscore.md/plan-specification
 status: Draft
 ---
-# Plan: Desk server module
+# Plan: Cockpit server module
 
 **Status:** Draft
 **Source Feature:** desk-ingest
@@ -12,7 +12,7 @@ status: Draft
 
 ## Summary
 
-Build the private Desk server as the `desk` extension, in this repository's `backend/` Go module
+Build the Cockpit server as the `desk` extension, in this repository's `backend/` Go module
 (`github.com/sneat-co/desk/backend`). `sneat-co/sneat-go` mounts it and only wires it, as its
 AGENTS.md requires of every module:
 
@@ -24,7 +24,7 @@ AGENTS.md requires of every module:
 
 The rest of desk-spaces (share changes, confirmation, leaving a space, invitations, directory
 connectors) and the [desk-fleet-view](../../features/desk-fleet-view/README.md) pages are later
-plans. This plan's journey ends when a real `wb` daemon publishes to a Desk running on the
+plans. This plan's journey ends when a real `wb` daemon publishes to a Cockpit running on the
 Firestore emulator.
 
 ## Approach
@@ -58,7 +58,7 @@ Three facts shape the order:
 - `api/desk` reaches `wb` main only when wb PRs #1013, #1015 and #1020 merge. Until then, task 2
   depends on a pseudo-version of the `desk-check-level` branch, and moves to a tagged release
   before this plan's PR leaves Draft.
-- Machine traffic carries a Desk credential, not a Firebase token, so it cannot go through
+- Machine traffic carries a Cockpit credential, not a Firebase token, so it cannot go through
   `apicore`'s user verification. Ingest gets its own bearer resolver (task 4), as workbench
   has.
 - The level check in desk-ingest#req:snapshot-acceptance step 4 shares one definition with the
@@ -90,7 +90,7 @@ is tested against, so the two cannot drift apart.
 **Status:** planning
 
 Create the `backend/` module with `deskext.Extension()`, wire it into sneat-go's
-`buildExtraModules` (wiring only), mount the five `api/desk` routes on the `desk.sneat.dev` known host behind the origin secret, and add the
+`buildExtraModules` (wiring only), mount the five `api/desk` routes on the `cockpit.sneat.dev` known host behind the origin secret, and add the
 `api/desk` dependency. Add the status mapping (desk-ingest#req:status-codes), the schema gate,
 and the size bounds as shared middleware, each answered from `api/desk` types.
 
@@ -166,13 +166,13 @@ with sharded per-window documents, because the service runs on several instances
 **Status:** complete
 **Implemented-by:** 297df807a9e68ff78d27450390ae0a0f250d23ee
 
-On the Firestore emulator, start Desk and drive `wb desk connect` against it, approving through
+On the Firestore emulator, start Cockpit and drive `wb cockpit connect` against it, approving through
 the approval API with a test user. Then check, in turn:
 
 - the daemon publishes;
-- `wb desk status` reports `published`;
-- `wb desk push` sends throughput;
-- `wb desk disconnect` makes the credential answer `401`.
+- `wb cockpit status` reports `published`;
+- `wb cockpit push` sends throughput;
+- `wb cockpit disconnect` makes the credential answer `401`.
 
 ## Open Questions
 

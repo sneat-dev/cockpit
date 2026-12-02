@@ -19,3 +19,6 @@ test-results
 vite.config.*.timestamp*
 vitest.config.*.timestamp*
 __screenshots__/
+
+# Local Cloudflare Worker state
+.wrangler

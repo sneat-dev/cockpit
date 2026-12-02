@@ -1,7 +1,8 @@
 {
   "name": "@sneat/desk-web",
   "version": "0.0.0",
-  "license": "UNLICENSED",
+  "description": "Sneat Cockpit web application",
+  "license": "Apache-2.0",
   "private": true,
   "scripts": {
     "build": "pnpm exec nx build desk-app --configuration=production",
