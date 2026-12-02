@@ -22,12 +22,13 @@ describe('App', () => {
     ).toBeTruthy();
   });
 
-  it('guards / and /connect with deskAuthGuard', () => {
+  it('guards the home, machine connection and GitHub audit routes', () => {
     const root = appRoutes.find((r) => r.path === '');
     const connect = appRoutes.find((r) => r.path === 'connect');
     const login = appRoutes.find((r) => r.path === 'login');
 
     expect(root?.canActivate).toContain(deskAuthGuard);
+    expect(appRoutes.find((r) => r.path === 'github')?.canActivate).toContain(deskAuthGuard);
     expect(connect?.canActivate).toContain(deskAuthGuard);
     expect(login?.canActivate).toBeUndefined();
   });

@@ -1,0 +1,202 @@
+<desk-header pageTitle="GitHub audit" />
+<ion-content>
+  <div class="audit">
+    <h1>GitHub repository audit</h1>
+    <p>
+      Explore public repositories and compare branch tips with the default
+      branch. This view reads directly from GitHub.
+    </p>
+    @if (!githubId()) {
+      <p>
+        Sign in to Cockpit with GitHub to open your account here. You can sign
+        out using the header.
+      </p>
+    } @else if (self.error(); as err) {
+      <p role="alert">{{ err.message }}</p>
+      <button (click)="self.reload()">Retry account</button>
+    } @else if (self.hasValue()) {
+      <section>
+        <h2>Account</h2>
+        <div class="choices">
+          <button
+            [attr.aria-pressed]="account()?.login === login()"
+            (click)="account.set(self.value())"
+          >
+            {{ login() }}
+          </button>
+          @if (orgs.hasValue()) {
+            @for (org of orgs.value().rows; track org.login) {
+              <button
+                [attr.aria-pressed]="account()?.login === org.login"
+                (click)="
+                  account.set({ login: org.login, type: 'Organization' })
+                "
+              >
+                {{ org.login }}
+              </button>
+            }
+          }
+        </div>
+        @if (orgs.error(); as err) {
+          <p role="alert">{{ err.message }}</p>
+          <button (click)="orgs.reload()">Retry organizations</button>
+        }
+        @if (orgPage() > 1) {
+          <button (click)="orgPage.set(orgPage() - 1)">
+            Previous organizations
+          </button>
+        }
+        @if (orgs.hasValue() && orgs.value().more) {
+          <button (click)="orgPage.set(orgPage() + 1)">
+            Next organizations
+          </button>
+        }
+        @if (!extraOrgs() || orgs.error()) {
+          <p>
+            Only public organization memberships are listed. You can authorize
+            GitHub to show your other memberships here.
+          </p>
+          <button (click)="authorize()" [disabled]="authorizing()">
+            Authorize organization access
+          </button>
+        }
+        @if (authorizationError()) {
+          <p role="status">{{ authorizationError() }}</p>
+        }
+      </section>
+      @if (account(); as owner) {
+        <section>
+          <h2>{{ owner.login }} repositories</h2>
+          @if (repos.error(); as err) {
+            <p role="alert">{{ err.message }}</p>
+            <button (click)="repos.reload()">Retry repositories</button>
+          } @else if (repos.hasValue()) {
+            <ul>
+              @for (r of repos.value().rows; track r.name) {
+                <li>
+                  <button
+                    [attr.aria-pressed]="repo()?.name === r.name"
+                    (click)="selectRepo(r)"
+                  >
+                    {{ r.name }}
+                  </button>
+                  <span
+                    >{{ r.archived ? 'Archived · ' : ''
+                    }}{{ r.fork ? 'Fork · ' : ''
+                    }}{{
+                      r.pushed_at
+                        ? 'Last push ' + r.pushed_at.slice(0, 10)
+                        : 'No push date reported'
+                    }}</span
+                  >
+                </li>
+              } @empty {
+                <li>No public repositories on this page.</li>
+              }
+            </ul>
+            @if (repoPage() > 1) {
+              <button (click)="repoPage.set(repoPage() - 1)">
+                Previous repositories
+              </button>
+            }
+            @if (repos.value().more) {
+              <button (click)="repoPage.set(repoPage() + 1)">
+                Next repositories
+              </button>
+            }
+          } @else {
+            <p role="status">Loading repositories…</p>
+          }
+        </section>
+      }
+      @if (repo(); as r) {
+        <section>
+          <h2 #branchHeading tabindex="-1">Branches in {{ r.name }}</h2>
+          <p>
+            Default branch <code>{{ r.default_branch }}</code>
+          </p>
+          @if (branches.error(); as err) {
+            <p role="alert">{{ err.message }}</p>
+            <button (click)="branches.reload()">Retry branches</button>
+          } @else if (branches.hasValue()) {
+            <ul>
+              @for (branch of branches.value().rows; track branch.name) {
+                <li>
+                  <button
+                    [attr.aria-pressed]="selectedBranch()?.name === branch.name"
+                    (click)="selectBranch(branch)"
+                  >
+                    {{ branch.name }}
+                  </button>
+                  <span
+                    ><code>{{ branch.commit.sha.slice(0, 8) }}</code>
+                    {{ branch.protected ? ' · Protected' : '' }}</span
+                  >
+                </li>
+              } @empty {
+                <li>No branches reported.</li>
+              }
+            </ul>
+            @if (branchPage() > 1) {
+              <button (click)="branchPage.set(branchPage() - 1)">
+                Previous branches
+              </button>
+            }
+            @if (branches.value().more) {
+              <button (click)="branchPage.set(branchPage() + 1)">
+                Next branches
+              </button>
+            }
+          } @else {
+            <p role="status">Loading branches…</p>
+          }
+        </section>
+        @if (selectedBranch(); as selected) {
+          <section aria-label="Branch audit" #auditPanel tabindex="-1">
+            <h2>{{ selected.name }} compared with {{ r.default_branch }}</h2>
+            @if (defaultBranch.error(); as err) {
+              <p role="alert">{{ err.message }}</p>
+              <button (click)="defaultBranch.reload()">
+                Retry default branch
+              </button>
+            } @else if (comparison.error(); as err) {
+              <p role="alert">{{ err.message }}</p>
+              <button (click)="comparison.reload()">Retry comparison</button>
+            } @else if (comparison.hasValue()) {
+              <p>
+                <strong
+                  >{{ comparison.value().ahead_by }} ahead ·
+                  {{ comparison.value().behind_by }} behind</strong
+                >
+              </p>
+              @if (comparison.value().ahead_by === 0) {
+                <p>The default branch contains this branch tip.</p>
+              } @else {
+                <p>
+                  This branch has commits outside the default branch’s history.
+                  Squashed or cherry-picked changes can have different commit
+                  IDs.
+                </p>
+              }
+            } @else {
+              <p role="status">Comparing commit history…</p>
+            }
+          </section>
+          <desk-repository-artifacts
+            [owner]="r.owner.login"
+            [repo]="r.name"
+            [branch]="selected.name"
+            [sha]="selected.commit.sha"
+            [defaultBranch]="r.default_branch"
+            [defaultSha]="
+              defaultBranch.hasValue() ? defaultBranch.value().commit.sha : ''
+            "
+            [privateRepo]="r.private"
+          />
+        }
+      }
+    } @else {
+      <p role="status">Loading GitHub account…</p>
+    }
+  </div>
+</ion-content>

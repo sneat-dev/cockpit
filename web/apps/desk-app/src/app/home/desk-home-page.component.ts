@@ -31,6 +31,18 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
       <div class="desk-page-container">
         <ion-card>
           <ion-item-divider color="light">
+            <ion-label>GitHub repository audit</ion-label>
+          </ion-item-divider>
+          <ion-card-content>
+            <p>Explore your public repositories and compare branches with their
+              default branch. Sign in with GitHub to get started in the browser.</p>
+            <ion-button routerLink="/github" data-testid="github-audit-link">
+              Explore GitHub repositories
+            </ion-button>
+          </ion-card-content>
+        </ion-card>
+        <ion-card>
+          <ion-item-divider color="light">
             <ion-icon
               name="desktop-outline"
               slot="start"

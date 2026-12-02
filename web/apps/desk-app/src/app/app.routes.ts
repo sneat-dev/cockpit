@@ -14,6 +14,12 @@ export const appRoutes: Route[] = [
     data: { title: 'Home' },
   },
   {
+    path: 'github',
+    canActivate: [deskAuthGuard],
+    loadComponent: () => import('./github/github-audit-page.component').then(m => m.GitHubAuditPageComponent),
+    title: 'GitHub repository audit · Sneat Cockpit',
+  },
+  {
     path: 'connect',
     canActivate: [deskAuthGuard],
     loadComponent: () =>
