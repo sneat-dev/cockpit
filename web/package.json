@@ -48,7 +48,8 @@
     "@sneat/ui": "0.27.53",
     "firebase": "13.1.0",
     "ionicons": "^8.0.13",
-    "rxjs": "~7.8.0"
+    "rxjs": "~7.8.0",
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "2.9.4",
