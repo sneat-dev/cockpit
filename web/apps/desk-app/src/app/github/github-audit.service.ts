@@ -115,6 +115,15 @@ async function pageOf<T>(
   };
 }
 
+export function publicRepoRead(
+  owner: string,
+  repo: string,
+  endpoint: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  return github(repository(owner, repo) + endpoint, signal);
+}
+
 @Injectable()
 export class GitHubAuditService {
   private readonly auth = inject(DeskAuthService);

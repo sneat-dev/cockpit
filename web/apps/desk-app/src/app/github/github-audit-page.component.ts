@@ -22,10 +22,17 @@ import {
 } from './github-audit.service';
 import { RepositoryArtifactsComponent } from './repository-artifacts.component';
 
+import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
+
 @Component({
   selector: 'desk-github-audit-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DeskHeaderComponent, IonContent, RepositoryArtifactsComponent],
+  imports: [
+    DeskHeaderComponent,
+    IonContent,
+    RepositoryArtifactsComponent,
+    RelevantSpecReviewComponent,
+  ],
   providers: [GitHubAuditService],
   templateUrl: './github-audit-page.component.html',
   styleUrl: './github-audit-page.component.scss',

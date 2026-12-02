@@ -151,6 +151,14 @@
             <p role="status">Loading branches…</p>
           }
         </section>
+        @if (!r.private) {
+          <desk-relevant-spec-review
+            [owner]="r.owner.login"
+            [repo]="r.name"
+            [branch]="selectedBranch()?.name ?? ''"
+            [defaultBranch]="r.default_branch"
+          />
+        }
         @if (selectedBranch(); as selected) {
           <section aria-label="Branch audit" #auditPanel tabindex="-1">
             <h2>{{ selected.name }} compared with {{ r.default_branch }}</h2>

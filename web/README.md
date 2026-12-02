@@ -76,6 +76,14 @@ Select a repository and branch to compare its observed commit with the observed 
 
 Deployment uses the existing Firebase GitHub provider, authorized origin and OAuth callback. Optional organization membership discovery may require GitHub organization approval. The audit does not require a GitHub App installation, a personal access token, a client secret or a new backend route.
 
+### Relevant specifications for a public GitHub change
+
+Select a public repository and open **Relevant specs**. Choose a pull request number, a full commit SHA, or a branch compared with the default branch. Branch and pull request results show the target tip, merge base and head. A commit uses its first parent, with an empty baseline for the initial commit. Cockpit rechecks PR identity after reading its file pages and keeps public fork head links in the fork.
+
+The list includes changed SpecScore documents and features explicitly referenced in the inspected sources. Each row gives the evidence, source paths and a revision-pinned GitHub link. Features also open at that revision in SpecScore Studio. Deleted specifications stay on the base revision. A source annotation identifies a relationship; evidence that acceptance tests passed must come from a test run.
+
+For each review Cockpit inspects up to 300 changed files and up to 12 whole file versions of 128 KiB each. Changed-line matching uses the available GitHub patches up to 512 KiB each. The UI flags skipped bodies, missing patches and truncated trees. Private repositories are outside the scope of this public read flow.
+
 ### Repository comparison components
 
 The GitHub repository audit bundles the same two browser modules used by SpecScore Studio and CodeGrapher. Their upstream sources are `code-grapher/codegrapher-dev:apps/codegrapher/public/components/repository-comparison.mjs` and `specscore/specscore-studio-app:apps/app/public/components/studio-review-links.mjs`. When upgrading, copy those exact modules to `apps/desk-app/public/components/` and verify the import and links in the GitHub browser journey. The renderer accepts CodeGrapher's versioned CLI JSON and processes imported files in the browser. The specialist links carry repository and revisions. GitHub credentials stay in Cockpit.

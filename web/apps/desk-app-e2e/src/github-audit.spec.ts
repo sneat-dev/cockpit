@@ -268,3 +268,185 @@ test('restores the requested audit after Sneat sign-in', async ({ page }) => {
     page.getByRole('heading', { name: 'alex repositories' }),
   ).toBeVisible();
 });
+
+test('reviews a fork pull request, a whole-file reference, and the initial commit in place', async ({
+  page,
+}) => {
+  const common = 'c'.repeat(40),
+    removed = 'spec/features/retired/README.md',
+    idea = 'spec/ideas/approval.md';
+  const unexpected: string[] = [];
+  let checks = 0;
+  await page.route('https://api.github.com/**', async (route) => {
+    const url = new URL(route.request().url()),
+      path = url.pathname;
+    const ok = (data: unknown) => route.fulfill({ json: data });
+    if (
+      route.request().method() !== 'GET' ||
+      route.request().headers()['authorization']
+    )
+      unexpected.push(path);
+    if (path === '/user/583231') return ok({ login: 'alex', type: 'User' });
+    if (path === '/users/alex/orgs') return ok([]);
+    if (path === '/users/alex/repos') return ok([repo('demo', 'alex')]);
+    if (path.endsWith('/branches'))
+      return ok([branch('main', mainSHA), branch('topic', topicSHA)]);
+    if (path.endsWith('/branches/main')) return ok(branch('main', mainSHA));
+    if (path.endsWith('/branches/topic')) return ok(branch('topic', topicSHA));
+    if (path === '/repos/alex/demo/pulls/4') {
+      checks++;
+      return ok({
+        number: 4,
+        changed_files: 2,
+        base: { sha: mainSHA, repo: repo('demo', 'alex') },
+        head: { sha: topicSHA, repo: repo('forked', 'dev') },
+      });
+    }
+    const files = [
+      {
+        filename: 'src/user.ts',
+        status: 'modified',
+        patch: '@@ -40 +40 @@\n-return 1;\n+return 2;',
+      },
+      { filename: removed, status: 'removed' },
+    ];
+    if (path === '/repos/alex/demo/pulls/4/files') return ok(files);
+    if (path.includes('/compare/'))
+      return ok({
+        ahead_by: 1,
+        behind_by: 1,
+        files,
+        merge_base_commit: { sha: common },
+      });
+    if (path.endsWith('/commits/' + mainSHA))
+      return ok({
+        sha: mainSHA,
+        parents: [],
+        files: [{ filename: idea, status: 'added' }],
+      });
+    if (path.includes('/git/trees/')) {
+      const paths = path.endsWith(common)
+        ? [removed]
+        : [featurePath, 'src/user.ts', idea];
+      return ok({
+        truncated: false,
+        tree: paths.map((p) => ({
+          type: 'blob',
+          path: p,
+          size: 123,
+          sha: topicSHA,
+        })),
+      });
+    }
+    if (path.includes('/contents/')) {
+      const content = path.endsWith('user.ts')
+        ? '// specscore:implements feature/login#req:auth\nconst value = 2;'
+        : '# Document';
+      return ok({
+        type: 'file',
+        size: content.length,
+        encoding: 'base64',
+        content: Buffer.from(content).toString('base64'),
+      });
+    }
+    unexpected.push(path);
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('/');
+  await page.getByTestId('github-audit-link').click();
+  await page.getByRole('button', { name: 'demo', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Relevant specs' });
+  const target = review.getByLabel('Review target'),
+    run = review.getByRole('button', { name: 'Find relevant specs' });
+  await target.selectOption('pull');
+  await review.getByLabel('Pull request number').fill('4');
+  await run.click();
+  const row = review.getByRole('listitem').filter({ hasText: featurePath });
+  await expect(
+    row.getByRole('link', { name: 'View pinned source' }),
+  ).toHaveAttribute(
+    'href',
+    'https://github.com/dev/forked/blob/' + topicSHA + '/' + featurePath,
+  );
+  await expect(
+    row.getByRole('link', { name: 'Open in Studio' }),
+  ).toHaveAttribute('href', new RegExp(topicSHA + '$'));
+  await expect(row.getByText('Evidence files')).toBeVisible();
+  const evidence = row.getByRole('link', { name: 'src/user.ts' });
+  const expectedEvidence =
+    'https://github.com/dev/forked/blob/' + topicSHA + '/src/user.ts';
+  await expect(evidence).toHaveAttribute('href', expectedEvidence);
+  // Only serve the pinned fixture in the separate source tab.
+  await page.context().route(expectedEvidence, (route) =>
+    route.fulfill({
+      contentType: 'text/plain',
+      body: 'source at fixture revision',
+    }),
+  );
+  const opened = page.waitForEvent('popup');
+  await evidence.click();
+  const sourceTab = await opened;
+  await expect(sourceTab).toHaveURL(expectedEvidence);
+  await sourceTab.close();
+  await expect(
+    review
+      .getByRole('listitem')
+      .filter({ hasText: removed })
+      .getByRole('link', { name: 'View pinned source' }),
+  ).toHaveAttribute(
+    'href',
+    'https://github.com/alex/demo/blob/' + common + '/' + removed,
+  );
+  expect(checks).toBe(2);
+  await target.selectOption('commit');
+  await review.getByLabel('Commit SHA').fill(mainSHA);
+  await run.click();
+  await expect(
+    review.getByText('Initial commit · empty baseline'),
+  ).toBeVisible();
+  await expect(
+    review.getByRole('link', { name: 'View pinned source' }),
+  ).toHaveAttribute(
+    'href',
+    'https://github.com/alex/demo/blob/' + mainSHA + '/' + idea,
+  );
+  await expect(
+    review.getByRole('link', { name: 'Open in Studio' }),
+  ).toHaveCount(0);
+  await target.selectOption('branch');
+  await page.getByRole('button', { name: 'topic', exact: true }).click();
+  await run.click();
+  await expect(review.getByText('Merge base')).toBeVisible();
+  await expect(
+    review.getByRole('listitem').filter({ hasText: featurePath }),
+  ).toBeVisible();
+  // Changing target cancels a read in flight and clears the previous evidence.
+  const slowSha = 'e'.repeat(40);
+  let release = () => {
+    /* assigned by the promise executor */
+  };
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/commits/' + slowSha + '?*', async (route) => {
+    await hold;
+    await route.fulfill({ json: { sha: slowSha, parents: [], files: [] } });
+  });
+  await target.selectOption('commit');
+  await review.getByLabel('Commit SHA').fill(slowSha);
+  const started = page.waitForRequest((request) =>
+    request.url().includes('/commits/' + slowSha),
+  );
+  await run.click();
+  await started;
+  await expect(
+    review.getByRole('button', { name: 'Cancel review' }),
+  ).toBeVisible();
+  await target.selectOption('pull');
+  release();
+  await expect(
+    review.getByRole('button', { name: 'Cancel review' }),
+  ).toHaveCount(0);
+  await expect(review.getByText('Reviewed head')).toHaveCount(0);
+  expect(unexpected).toEqual([]);
+});

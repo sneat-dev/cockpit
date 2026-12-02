@@ -53,7 +53,7 @@ import {
               </ion-button>
             }
             @if (userLabel()) {
-              <ion-text color="medium" class="desk-user-label">
+              <ion-text class="desk-user-label">
                 {{ userLabel() }}
               </ion-text>
             }
