@@ -1,0 +1,144 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DeskAuthService } from '../auth/desk-auth.service';
+import { GitHubAuditService } from './github-audit.service';
+
+const head = 'a'.repeat(40);
+const uid = signal({ uid: 'user-1', githubId: '123' });
+const transport = vi.fn<typeof fetch>();
+const ok = (value: unknown) =>
+  Promise.resolve(new Response(JSON.stringify(value), { status: 200 }));
+
+describe('GitHub audit access', () => {
+  let api: GitHubAuditService;
+  beforeEach(() => {
+    uid.set({ uid: 'user-1', githubId: '123' });
+    vi.stubGlobal('fetch', transport);
+    TestBed.configureTestingModule({
+      providers: [
+        GitHubAuditService,
+        {
+          provide: DeskAuthService,
+          useValue: {
+            user: uid,
+            authorizeGitHubOrganizations: async () => 'memberships-only',
+          },
+        },
+      ],
+    });
+    api = TestBed.inject(GitHubAuditService);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    transport.mockReset();
+  });
+
+  it('uses the organization credential only for the current member and official membership endpoint', async () => {
+    transport.mockImplementation(() => ok([]));
+    await api.authorizeOrganizations();
+    await api.organizations('alex', 1);
+    await api.repos({ login: 'private-membership', type: 'Organization' }, 1);
+    uid.set({ uid: 'different-user', githubId: '999' });
+    await api.organizations('another', 1);
+    const [org, repos, other] = transport.mock.calls;
+    expect(org[0]).toBe('https://api.github.com/user/orgs?per_page=30&page=1');
+    expect(org[1]?.headers).toHaveProperty(
+      'Authorization',
+      'Bearer memberships-only',
+    );
+    for (const call of [repos, other]) {
+      expect(call[1]?.headers).not.toHaveProperty('Authorization');
+      expect(call[1]).toMatchObject({
+        method: 'GET',
+        credentials: 'omit',
+        redirect: 'error',
+      });
+    }
+    expect(other[0]).toContain('/users/another/orgs?');
+  });
+
+  it('constructs same-origin public resource reads, decodes UTF-8, and never opens download URLs', async () => {
+    transport.mockImplementation(() =>
+      ok({
+        type: 'file',
+        encoding: 'base64',
+        size: 2,
+        content: 'w6k=',
+        download_url: 'https://elsewhere.invalid/data',
+      }),
+    );
+    expect(await api.readTextFile('o', 'r', head, 'dir/a #?.md')).toBe('é');
+    expect(transport.mock.calls[0][0]).toBe(
+      'https://api.github.com/repos/o/r/contents/dir/a%20%23%3F.md?ref=' + head,
+    );
+    await expect(api.readTextFile('o', 'r', head, '../secret')).rejects.toThrow(
+      'Invalid GitHub path',
+    );
+    await expect(api.readTree('o', 'r', 'main')).rejects.toThrow(
+      'Invalid commit identifier',
+    );
+    await expect(api.account('path/segments')).rejects.toThrow();
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the preview cap and private or unavailable files without returning credentials', async () => {
+    transport
+      .mockImplementationOnce(() =>
+        ok({
+          type: 'file',
+          size: 1024 * 1024,
+          encoding: 'base64',
+          content: 'AAAA',
+        }),
+      )
+      .mockImplementationOnce(async () => new Response(null, { status: 404 }));
+    await expect(api.readTextFile('o', 'r', head, 'big.yaml')).rejects.toThrow(
+      '512 KiB',
+    );
+    await expect(api.readParent('o', 'r', head)).rejects.toThrow(
+      'unavailable or no longer public',
+    );
+  });
+
+  it('drops private or cross-owner rows and constructs the next page locally', async () => {
+    transport.mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          { name: 'visible', owner: { login: 'ONE' }, private: false },
+          { name: 'private', owner: { login: 'one' }, private: true },
+          { name: 'other', owner: { login: 'other' }, private: false },
+        ]),
+        { headers: { link: '<https://unexpected.invalid/>; rel="next"' } },
+      ),
+    );
+    const page = await api.repos({ login: 'one', type: 'User' }, 1);
+    expect(page.rows.map((r) => r.name)).toEqual(['visible']);
+    expect(page.more).toBe(true);
+    expect(transport.mock.calls[0][0]).toContain(
+      '/users/one/repos?sort=pushed&type=owner&per_page=30&page=1',
+    );
+  });
+});
+
+describe('branch comparison', () => {
+  it('only reports an ahead/behind count when both counts were returned', async () => {
+    const api = TestBed.configureTestingModule({
+      providers: [
+        GitHubAuditService,
+        { provide: DeskAuthService, useValue: { user: signal(null) } },
+      ],
+    }).inject(GitHubAuditService);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    try {
+      fetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ahead_by: undefined, behind_by: 0 })),
+      );
+      await expect(api.compare('o', 'r', head, head)).rejects.toThrow(
+        'comparable commit history',
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});

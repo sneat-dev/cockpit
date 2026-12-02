@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthStatuses, SneatAuthStateService } from '@sneat/auth-core';
 import { filter, firstValueFrom } from 'rxjs';
+import { GithubAuthProvider, reauthenticateWithPopup } from 'firebase/auth';
 import {
   DeskAuthService,
   DeskAuthStatus,
@@ -28,6 +29,7 @@ export class FirebaseDeskAuthService extends DeskAuthService {
           this._status.set('authenticated');
           this._user.set({
             uid: state.user.uid,
+            githubId: state.user.providerData?.find(p => p.providerId === 'github.com')?.uid,
             email: state.user.email,
             displayName: state.user.displayName,
           });
@@ -49,6 +51,17 @@ export class FirebaseDeskAuthService extends DeskAuthService {
     return resolved === AuthStatuses.authenticated
       ? 'authenticated'
       : 'notAuthenticated';
+  }
+
+  override async authorizeGitHubOrganizations(): Promise<string> {
+    const user = this.authStateService.fbAuth.currentUser;
+    if (!user || !this.user()?.githubId) throw new Error('Sign in to Cockpit with GitHub first.');
+    const provider = new GithubAuthProvider();
+    provider.addScope('read:org');
+    const result = await reauthenticateWithPopup(user, provider);
+    const token = GithubAuthProvider.credentialFromResult(result)?.accessToken;
+    if (!token || result.user.uid !== user.uid) throw new Error('GitHub authorization was not completed.');
+    return token;
   }
 
   override async signOut(): Promise<void> {

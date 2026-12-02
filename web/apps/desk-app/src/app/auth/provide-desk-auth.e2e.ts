@@ -20,6 +20,7 @@ import {
 
 const E2E_STUB_USER: DeskAuthUser = {
   uid: 'e2e-user-1',
+  githubId: '583231',
   email: 'alex@sneat.dev',
   displayName: 'Alex Dev',
 };
@@ -52,6 +53,10 @@ class E2eStubDeskAuthService extends DeskAuthService {
         this.signIn();
       };
     }
+  }
+
+  override async authorizeGitHubOrganizations(): Promise<string> {
+    return 'e2e-org-membership-fixture';
   }
 
   override async waitForResolution(): Promise<DeskAuthStatus> {
