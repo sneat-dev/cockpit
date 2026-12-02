@@ -2,7 +2,7 @@
 format: https://specscore.md/plan-specification
 status: Draft
 ---
-# Plan: Desk web app
+# Plan: Cockpit web app
 
 **Status:** Draft
 **Source Feature:** desk-fleet-view
@@ -12,7 +12,7 @@ status: Draft
 
 ## Summary
 
-Build the hosted Desk web application at `desk.sneat.dev` in `web/` (Nx + pnpm, Angular 22 standalone components with signals and zoneless change detection, Ionic 9 standalone components, and `@sneat/*` libraries pinned from npm), deployed as an assets-only Cloudflare Worker attached via a `desk.sneat.dev/*` zone route so `desk.sneat.dev/v0/desk/*` reaches the API proxy Worker.
+Build the hosted Cockpit web application at `cockpit.sneat.dev` in `web/` (Nx + pnpm, Angular 22 standalone components with signals and zoneless change detection, Ionic 9 standalone components, and `@sneat/*` libraries pinned from npm), deployed as a Cloudflare Worker serving Angular assets on the `cockpit.sneat.dev/*` zone route and redirecting legacy browser URLs so `cockpit.sneat.dev/v0/desk/*` reaches the API proxy Worker.
 
 Task 1 delivers the signed-in shell, Sneat/Firebase authentication (`auth.sneat.co`), the signed-in home placeholder (`/`), and the device-code approval page (`/connect` and `/connect?code=XXXX-XXXX`) from [desk-ingest](../../features/desk-ingest/README.md). Tasks 2–7 deliver the read-only fleet views of [desk-fleet-view](../../features/desk-fleet-view/README.md): space switcher and polling shell, Overview ("Needs attention"), Machines, Repositories, Tasks and Pull requests, and the team/company Stage board and Repository matrix.
 
@@ -21,7 +21,7 @@ Task 1 delivers the signed-in shell, Sneat/Firebase authentication (`auth.sneat.
 Deliver the app incrementally in vertical slices:
 
 1. **Shell, sign-in, and `/connect` first (Task 1)** — unlocks end-to-end machine enrollment against the existing `desk-ingest` approval API (`GET /v0/desk/connect/grant` and `POST /v0/desk/connect/decide`) while establishing the workspace, auth wiring, hosting config, deploy workflow, and Vitest + Playwright harnesses.
-2. **Backend read-API dependency for Tasks 2–7** — every fleet-view page (Tasks 2–7) depends on the backend read API serving the space fleet document (`GET /v0/desk/spaces/{space}/fleet` with `ETag` / `304`, specified in `desk-fleet-view#req:space-fleet-document`) and the space list endpoint, which do not exist yet. Fleet derivations (merged repositories, tasks, "Needs attention", health) will consume `@cockpit/fleet-data`'s `FleetModel` as a published npm package (`desk-fleet-view#req:shared-derivation`) rather than re-implementing them in Desk.
+2. **Backend read-API dependency for Tasks 2–7** — every fleet-view page (Tasks 2–7) depends on the backend read API serving the space fleet document (`GET /v0/desk/spaces/{space}/fleet` with `ETag` / `304`, specified in `desk-fleet-view#req:space-fleet-document`) and the space list endpoint, which do not exist yet. Fleet derivations (merged repositories, tasks, "Needs attention", health) will consume `@cockpit/fleet-data`'s `FleetModel` as a published npm package (`desk-fleet-view#req:shared-derivation`) rather than re-implementing them in Cockpit.
 3. **Space shell before pages** — Task 2 wires `/s/{space}/…` routing, the space switcher, visibility-aware 30-second `If-None-Match` polling, and URL-backed filter/sort state so Tasks 3–7 each plug into one shared space data store.
 
 ## Tasks

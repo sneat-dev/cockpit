@@ -37,7 +37,7 @@ import {
       <ion-toolbar color="light" class="with-end-buttons">
         <ion-title>
           <a routerLink="/" class="desk-brand-link">
-            Sneat Dev Desk
+            Sneat Cockpit
             @if (pageTitle()) {
               <span class="desk-brand-sep" aria-hidden="true">/</span>
               <span class="desk-page-subtitle">{{ pageTitle() }}</span>

@@ -56,7 +56,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
         } @else {
           <ion-card>
             <ion-item-divider color="light">
-              <ion-label>Sign in to Sneat Dev Desk</ion-label>
+              <ion-label>Sign in to Sneat Cockpit</ion-label>
             </ion-item-divider>
             <ion-card-content>
               @if (isConnectReturn()) {
@@ -77,6 +77,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   </ion-text>
                 </p>
               }
+              <p><a href="https://sneat.dev/cockpit/">About Sneat Cockpit</a></p>
             </ion-card-content>
           </ion-card>
         }

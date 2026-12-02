@@ -1,5 +1,5 @@
 // Package api4desk implements the HTTP handlers, schema gate, size bounds,
-// rate limiting, and safe request logging for Sneat Dev Desk.
+// rate limiting, and safe request logging for Sneat Cockpit.
 package api4desk
 
 import (

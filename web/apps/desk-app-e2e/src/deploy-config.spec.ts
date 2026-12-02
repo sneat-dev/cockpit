@@ -23,3 +23,27 @@ test('web-deploy workflow triggers on workflow edits and pins cf-deploy.yml by c
   expect(workflow).not.toContain('cf-deploy.yml@main');
   expect(workflow).toMatch(/#\s*.*\b20\d{2}-\d{2}-\d{2}\b/);
 });
+
+test('application and compatibility routes preserve machine approval links', async () => {
+  const worker = (await import('../../../worker.mjs')).default;
+  const assets = { fetch: async () => new Response('app') };
+  for (const suffix of [
+    '/',
+    '/connect?user_code=ABCD-EFGH',
+    '/login?returnUrl=%2Fconnect%3Fcode%3DABCD-EFGH',
+  ]) {
+    const response = await worker.fetch(
+      new Request(`https://desk.sneat.dev${suffix}`),
+      { ASSETS: assets },
+    );
+    expect(response.status).toBe(308);
+    expect(response.headers.get('Location')).toBe(
+      `https://cockpit.sneat.dev${suffix}`,
+    );
+    const canonical = await worker.fetch(
+      new Request(`https://cockpit.sneat.dev${suffix}`),
+      { ASSETS: assets },
+    );
+    expect(await canonical.text()).toBe('app');
+  }
+});

@@ -1,7 +1,7 @@
 # SpecScore Repo Config Schema: https://specscore.md/repo-config
 
 project:
-    title: Sneat Dev Desk
+    title: Sneat Cockpit
     host: github.com
     org: sneat-co
     repo: desk

@@ -16,10 +16,11 @@
           </ion-item-divider>
           <ion-card-content>
             <p class="desk-intro">
-              Run <code class="desk-mono">wb desk connect</code> on the machine
+              Run <code class="desk-mono">wb cockpit connect</code> on the machine
               you want to connect, then enter the 8-character code displayed in
               your terminal.
             </p>
+            <p>Using an older Workbench release? See the <a href="https://sneat.dev/cockpit/docs/#connect">connection command for your version</a>.</p>
             <form (submit)="onCodeSubmit($event)" novalidate>
               <ion-item lines="full" class="desk-code-item">
                 <ion-input
@@ -108,7 +109,7 @@
               </ion-item>
               <ion-item>
                 <ion-label>
-                  <p>WB version</p>
+                  <p>Workbench version</p>
                   <p class="desk-mono desk-value" data-testid="grant-wb-version">
                     {{ g.wb_version }}
                   </p>
@@ -319,7 +320,7 @@
               <p>
                 <strong>{{ g.machine.name }}</strong>
                 (<span class="desk-mono">{{ g.machine.id }}</span>) is now
-                authorized to publish to Sneat Dev Desk.
+                authorized to publish to Sneat Cockpit.
               </p>
             }
             @if (decideResult(); as res) {
@@ -352,7 +353,7 @@
             }
             <div class="desk-result-actions">
               <ion-button routerLink="/" color="primary" fill="solid" expand="block">
-                Go to Desk home
+                Go to Cockpit home
               </ion-button>
               <ion-button fill="outline" expand="block" (click)="enterAnotherCode()">
                 Connect another machine
@@ -379,11 +380,11 @@
             </h2>
             <p>
               No machine was connected and no credentials were issued. You may
-              close this tab or return to Desk.
+              close this tab or return to Cockpit.
             </p>
             <div class="desk-result-actions">
               <ion-button routerLink="/" color="primary" fill="outline" expand="block">
-                Go to Desk home
+                Go to Cockpit home
               </ion-button>
               <ion-button fill="clear" expand="block" (click)="enterAnotherCode()">
                 Enter another code
@@ -410,8 +411,7 @@
             </p>
             <p>
               <ion-text color="medium">
-                Run <code class="desk-mono">wb desk connect</code> in your
-                terminal to start a fresh connection request.
+                Repeat the connection command in your terminal to request a fresh code.
               </ion-text>
             </p>
             <div class="desk-result-actions">
@@ -544,7 +544,7 @@
           </ion-item-divider>
           <ion-card-content>
             <p class="desk-error-message" role="alert" data-testid="network-error-message">
-              Could not reach Sneat Dev Desk. Check your network connection and
+              Could not reach Sneat Cockpit. Check your network connection and
               try again.
             </p>
             <div class="desk-result-actions">
