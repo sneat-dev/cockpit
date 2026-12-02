@@ -1,0 +1,112 @@
+<section aria-label="Relevant specs">
+  <h2>Relevant specs</h2>
+  <p>Find specifications changed or explicitly referenced by this work.</p>
+  <form (submit)="review($event)">
+    <label
+      >Review target
+      <select #target [value]="mode()" (change)="changeMode(target.value)">
+        <option value="branch">Selected branch against default</option>
+        <option value="pull">Pull request</option>
+        <option value="commit">Commit</option>
+      </select>
+    </label>
+    @if (mode() === 'commit' || mode() === 'pull') {
+      <label
+        >{{ mode() === 'pull' ? 'Pull request number' : 'Commit SHA' }}
+        <input
+          #entry
+          required
+          [value]="value()"
+          (input)="clear(); value.set(entry.value)"
+          [attr.inputmode]="mode() === 'pull' ? 'numeric' : 'text'"
+        />
+      </label>
+    }
+    <button
+      type="submit"
+      [disabled]="busy() || (mode() === 'branch' ? !branch() : !value().trim())"
+    >
+      Find relevant specs
+    </button>
+    @if (busy()) {
+      <button type="button" (click)="clear()">Cancel review</button>
+    }
+  </form>
+  @if (mode() === 'branch') {
+    <p>
+      {{
+        branch()
+          ? 'Comparing ' +
+            branch() +
+            ' with ' +
+            defaultBranch() +
+            ' from their common ancestor.'
+          : 'Select a branch above to compare it with the default branch.'
+      }}
+    </p>
+  }
+  @if (busy()) {
+    <p role="status">Reading revisions and changed files…</p>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  @if (result(); as review) {
+    <dl>
+      @if (review.target; as target) {
+        <dt>Target branch tip</dt>
+        <dd>
+          {{ target.owner }}/{{ target.repo }} <code>{{ target.sha }}</code>
+        </dd>
+      }
+      <dt>{{ mode() === 'commit' ? 'First parent' : 'Merge base' }}</dt>
+      <dd>
+        @if (review.base; as base) {
+          {{ base.owner }}/{{ base.repo }} <code>{{ base.sha }}</code>
+        } @else {
+          Initial commit · empty baseline
+        }
+      </dd>
+      <dt>Reviewed head</dt>
+      <dd>
+        {{ review.head.owner }}/{{ review.head.repo }}
+        <code>{{ review.head.sha }}</code>
+      </dd>
+    </dl>
+    <p>
+      {{ review.files }} changed files inspected. Matches describe source
+      references and changes. Acceptance-test results require separate evidence.
+    </p>
+    @for (note of review.notes; track note) {
+      <p>{{ note }}</p>
+    }
+    <ul>
+      @for (spec of review.rows; track spec.side + ':' + spec.path) {
+        <li>
+          <strong>{{ spec.path }}</strong> · {{ spec.side }}<br />
+          {{ spec.reasons.join(' · ') }}<br />
+          <div class="evidence">
+            <strong>Evidence files</strong>
+            @for (file of spec.evidence; track file.name) {
+              <a [href]="file.href" target="_blank" rel="noopener noreferrer">{{
+                file.name
+              }}</a>
+            }
+          </div>
+          <span class="links">
+            @if (spec.studio) {
+              <a [href]="spec.studio" target="_blank" rel="noopener noreferrer"
+                >Open in Studio</a
+              >
+            }
+            <a [href]="spec.source" target="_blank" rel="noopener noreferrer"
+              >View pinned source</a
+            ></span
+          >
+        </li>
+      } @empty {
+        <li>No relevant specs found in the files and references inspected.</li>
+      }
+    </ul>
+  }
+</section>

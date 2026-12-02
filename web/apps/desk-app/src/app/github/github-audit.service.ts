@@ -1,0 +1,297 @@
+import { Injectable, effect, inject } from '@angular/core';
+import { DeskAuthService } from '../auth/desk-auth.service';
+
+export interface GitHubAccount {
+  login: string;
+  type: 'User' | 'Organization';
+}
+export interface GitHubRepo {
+  name: string;
+  owner: { login: string };
+  private: boolean;
+  archived: boolean;
+  fork: boolean;
+  default_branch: string;
+  pushed_at: string | null;
+}
+export interface GitHubBranch {
+  name: string;
+  protected: boolean;
+  commit: { sha: string };
+}
+export interface BranchComparison {
+  ahead_by: number;
+  behind_by: number;
+}
+export interface RepoTree {
+  tree: { path: string; type: string; sha: string; size?: number }[];
+  truncated: boolean;
+}
+export interface Results<T> {
+  rows: T[];
+  more: boolean;
+}
+
+const API = 'https://api.github.com';
+const PAGE_SIZE = 30;
+const MAX_FILE_BYTES = 512 * 1024;
+
+function segment(value: string): string {
+  if (!value || value === '.' || value === '..')
+    throw new Error('Invalid GitHub path.');
+  return encodeURIComponent(value);
+}
+
+function commit(value: string): string {
+  if (!/^[a-f0-9]{40}$/i.test(value))
+    throw new Error('Invalid commit identifier.');
+  return value;
+}
+
+function repository(owner: string, repo: string): string {
+  return `/repos/${segment(owner)}/${segment(repo)}`;
+}
+
+async function github(
+  path: string,
+  signal?: AbortSignal,
+  token?: string,
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+  };
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const response = await fetch(API + path, {
+    method: 'GET',
+    headers,
+    signal,
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (response.status === 403 || response.status === 429) {
+      if (
+        response.status === 429 ||
+        response.headers.get('x-ratelimit-remaining') === '0' ||
+        response.headers.has('retry-after')
+      )
+        throw new Error(
+          'GitHub rate limit reached. Try again after the limit resets.',
+        );
+      throw new Error('GitHub restricted access to this resource.');
+    }
+    if (response.status === 404)
+      throw new Error(
+        'This GitHub resource is unavailable or no longer public.',
+      );
+    if (response.status === 401)
+      throw new Error(
+        'GitHub authorization has expired. Authorize organization access again.',
+      );
+    throw new Error('GitHub could not complete this read. Try again.');
+  }
+  return response;
+}
+
+async function pageOf<T>(
+  path: string,
+  page: number,
+  signal?: AbortSignal,
+  token?: string,
+): Promise<Results<T>> {
+  const response = await github(
+    path +
+      (path.includes('?') ? '&' : '?') +
+      `per_page=${PAGE_SIZE}&page=${page}`,
+    signal,
+    token,
+  );
+  // Only derive a continuation flag. All request URLs are constructed here.
+  return {
+    rows: (await response.json()) as T[],
+    more: /rel="next"/.test(response.headers.get('link') ?? ''),
+  };
+}
+
+export function publicRepoRead(
+  owner: string,
+  repo: string,
+  endpoint: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  return github(repository(owner, repo) + endpoint, signal);
+}
+
+@Injectable()
+export class GitHubAuditService {
+  private readonly auth = inject(DeskAuthService);
+  private membershipGrant?: { uid: string; token: string };
+
+  constructor() {
+    effect(() => {
+      if (this.membershipGrant?.uid !== this.auth.user()?.uid)
+        this.membershipGrant = undefined;
+    });
+  }
+
+  async account(id: string, signal?: AbortSignal): Promise<GitHubAccount> {
+    if (!/^\d+$/.test(id))
+      throw new Error(
+        'Sign in to Cockpit with GitHub to explore your repositories.',
+      );
+    return (await github('/user/' + id, signal)).json();
+  }
+
+  async authorizeOrganizations(): Promise<void> {
+    const uid = this.auth.user()?.uid;
+    if (!uid) throw new Error('Sign in to Cockpit first.');
+    const token = await this.auth.authorizeGitHubOrganizations();
+    if (this.auth.user()?.uid !== uid)
+      throw new Error('Your Cockpit account changed.');
+    this.membershipGrant = { uid, token };
+  }
+
+  organizations(
+    login: string,
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<Results<GitHubAccount>> {
+    const grant = this.membershipGrant;
+    if (grant && this.auth.user()?.uid === grant.uid)
+      return pageOf('/user/orgs', page, signal, grant.token);
+    return pageOf('/users/' + segment(login) + '/orgs', page, signal);
+  }
+
+  async repos(
+    account: GitHubAccount,
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<Results<GitHubRepo>> {
+    const root = account.type === 'Organization' ? 'orgs' : 'users';
+    const type = root === 'orgs' ? 'public' : 'owner';
+    const result = await pageOf<GitHubRepo>(
+      `/${root}/${segment(account.login)}/repos?sort=pushed&type=${type}`,
+      page,
+      signal,
+    );
+    return {
+      ...result,
+      rows: result.rows.filter(
+        (r) =>
+          r.private === false &&
+          r.owner.login.toLowerCase() === account.login.toLowerCase(),
+      ),
+    };
+  }
+
+  branches(
+    owner: string,
+    repo: string,
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<Results<GitHubBranch>> {
+    return pageOf(repository(owner, repo) + '/branches', page, signal);
+  }
+
+  async branch(
+    owner: string,
+    repo: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<GitHubBranch> {
+    return (
+      await github(
+        repository(owner, repo) + '/branches/' + segment(name),
+        signal,
+      )
+    ).json();
+  }
+
+  async compare(
+    owner: string,
+    repo: string,
+    base: string,
+    head: string,
+    signal?: AbortSignal,
+  ): Promise<BranchComparison> {
+    const response = await github(
+      repository(owner, repo) +
+        `/compare/${commit(base)}...${commit(head)}?per_page=1`,
+      signal,
+    );
+    const { ahead_by, behind_by } = (await response.json()) as BranchComparison;
+    if (
+      ![ahead_by, behind_by].every((n) => Number.isSafeInteger(n) && n >= 0)
+    ) {
+      throw new Error('GitHub did not report a comparable commit history.');
+    }
+    return { ahead_by, behind_by };
+  }
+
+  async readParent(
+    owner: string,
+    repo: string,
+    sha: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    const result = (await (
+      await github(
+        repository(owner, repo) + '/git/commits/' + commit(sha),
+        signal,
+      )
+    ).json()) as { parents: { sha: string }[] };
+    return result.parents[0]?.sha;
+  }
+
+  async readTree(
+    owner: string,
+    repo: string,
+    sha: string,
+    signal?: AbortSignal,
+  ): Promise<RepoTree> {
+    return (
+      await github(
+        repository(owner, repo) + '/git/trees/' + commit(sha) + '?recursive=1',
+        signal,
+      )
+    ).json();
+  }
+
+  async readTextFile(
+    owner: string,
+    repo: string,
+    sha: string,
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const result = (await (
+      await github(
+        repository(owner, repo) +
+          '/contents/' +
+          path.split('/').map(segment).join('/') +
+          '?ref=' +
+          commit(sha),
+        signal,
+      )
+    ).json()) as {
+      type: string;
+      size: number;
+      content: string;
+      encoding: string;
+    };
+    if (
+      result.type !== 'file' ||
+      result.encoding !== 'base64' ||
+      result.size > MAX_FILE_BYTES ||
+      typeof result.content !== 'string' ||
+      result.content.length > MAX_FILE_BYTES * 1.5
+    )
+      throw new Error(
+        'File is unavailable or exceeds the 512 KiB preview limit.',
+      );
+    const bytes = Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+}

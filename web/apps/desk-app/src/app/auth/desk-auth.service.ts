@@ -7,6 +7,7 @@ export type DeskAuthStatus =
 
 export interface DeskAuthUser {
   readonly uid: string;
+  readonly githubId?: string;
   readonly email?: string | null;
   readonly displayName?: string | null;
 }
@@ -16,6 +17,10 @@ export abstract class DeskAuthService {
   abstract readonly user: Signal<DeskAuthUser | null>;
   abstract waitForResolution(): Promise<DeskAuthStatus>;
   abstract signOut(): Promise<void>;
+
+  authorizeGitHubOrganizations(): Promise<string> {
+    return Promise.reject(new Error('GitHub organization authorization is unavailable.'));
+  }
 }
 
 const PENDING_RETURN_URL_KEY = 'desk:auth:returnUrl';

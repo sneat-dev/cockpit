@@ -13,7 +13,7 @@ export function provideDeskAuth(): readonly (Provider | EnvironmentProviders)[] 
     ...getStandardSneatProviders(deskAppEnvironmentConfig),
     // Keep SneatApiBaseUrl at its default so shared Sneat services (e.g.
     // SneatUserService, users/init_user_record) continue calling
-    // https://api.sneat.cloud/v0/. Desk API calls use DESK_API_BASE_URL (/v0/).
+    // https://api.sneat.cloud/v0/. Cockpit API calls use DESK_API_BASE_URL (/v0/).
     { provide: DESK_API_BASE_URL, useValue: deskApiBaseUrl() },
     { provide: DeskAuthService, useClass: FirebaseDeskAuthService },
   ];

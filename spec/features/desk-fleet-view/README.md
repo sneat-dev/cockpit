@@ -3,7 +3,7 @@ format: https://specscore.md/feature-specification
 status: Draft
 ---
 
-# Feature: Desk Fleet View
+# Feature: Cockpit Fleet View
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-fleet-view?op=request-change) |
 **Status:** Draft
@@ -12,7 +12,7 @@ status: Draft
 
 ## Summary
 
-The Desk web app at `desk.sneat.dev` shows the fleet of one space at a time: the viewer's
+The Cockpit web app at `cockpit.sneat.dev` shows the fleet of one space at a time: the viewer's
 personal space, or a team or company space they belong to. Its pages are:
 
 - **Overview**: what needs attention, across every visible machine.
@@ -24,7 +24,7 @@ personal space, or a team or company space they belong to. Its pages are:
 Team and company spaces add a **Stage board** (members × machines) and a **Matrix**
 (repositories × members).
 
-Desk is a read-only overview. Deep inspection and actions stay in Cockpit, on the machine
+Cockpit is a read-only overview. Deep inspection and actions stay in Cockpit, on the machine
 itself.
 
 ## Problem
@@ -46,12 +46,12 @@ Neither works across forges, offline machines, or people.
 
 #### REQ: space-fleet-document
 
-Desk MUST serve `GET /v0/desk/spaces` for a signed-in viewer, answering `{"spaces":[…]}` with
+Cockpit MUST serve `GET /v0/desk/spaces` for a signed-in viewer, answering `{"spaces":[…]}` with
 the viewer's existing personal space first (never creating one on a read) followed by their
 readable `team` and `company` spaces (`spectator` or above, excluding `excluded` members),
 sorted by title.
 
-For a space, Desk MUST serve `GET /v0/desk/spaces/{space}/fleet` returning
+For a space, Cockpit MUST serve `GET /v0/desk/spaces/{space}/fleet` returning
 `{"schema_version":1,"space":{"id","type","title"},"machines":[…]}` with no wall-clock fields of
 its own, built from the viewer's readable machines in that space, each at its effective level
 (desk-spaces#req:read-authorisation). Each machine entry carries `machine_id`, `name`,
@@ -68,8 +68,8 @@ and `Vary: Authorization`, and is answered `304` on a matching `If-None-Match`.
 
 The app MUST derive merged repositories, tasks, "Needs attention", and health with
 `@cockpit/fleet-data`'s `FleetModel`, consumed as a published npm package. It must not
-re-implement those derivations. A derivation Desk needs that Cockpit doesn't have is added to
-the library, not to Desk.
+re-implement those derivations. A derivation Cockpit needs that Cockpit doesn't have is added to
+the library, not to Cockpit.
 
 #### REQ: refresh-cadence
 
@@ -109,7 +109,7 @@ shown as if it were a name.
 #### REQ: space-switcher-and-addresses
 
 Every page MUST be scoped to one space, at `/s/{space}/…`, with a switcher listing the viewer's
-Desk spaces. The personal space is the default after sign-in. List state (filter, sort,
+Cockpit spaces. The personal space is the default after sign-in. List state (filter, sort,
 selected row) is held in the address, as in Cockpit.
 
 #### REQ: overview-needs-attention
@@ -189,14 +189,14 @@ a per-member "+N machines at summary level" note, never to a cell.
 #### REQ: read-only
 
 The app MUST NOT change machine state. It may offer, as text to copy, a `wb` command that the
-viewer would run on their own machine, and only for their own machines. Actions sent from Desk
+viewer would run on their own machine, and only for their own machines. Actions sent from Cockpit
 to machines are a separate, later Feature.
 
 ### Bench retirement
 
 #### REQ: bench-parity
 
-Before `sneat.work/bench/dashboard` redirects to Desk, Desk MUST cover what the bench dashboard
+Before `sneat.work/bench/dashboard` redirects to Cockpit, Cockpit MUST cover what the bench dashboard
 covers:
 
 - the GitHub connection and its installations;
@@ -205,7 +205,7 @@ covers:
 - latest merges.
 
 Each parity page lists which bench route it replaces, and the redirect maps each bench route to
-its Desk page.
+its Cockpit page.
 
 ### Quality
 
@@ -257,7 +257,7 @@ space shows only the viewer's own machines.
 **Requirements:** desk-fleet-view#req:read-only, desk-fleet-view#req:machines-page, desk-fleet-view#req:bench-parity, desk-fleet-view#req:responsive-and-accessible
 
 No page issues a state-changing request to a machine. Copy-command text appears only on the
-viewer's own machines. Every bench dashboard route has a mapped Desk page before the redirect
+viewer's own machines. Every bench dashboard route has a mapped Cockpit page before the redirect
 ships. Every page passes a 360 px layout check and a keyboard-only walkthrough in both themes.
 
 ## Open Questions

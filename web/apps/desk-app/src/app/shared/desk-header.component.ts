@@ -37,7 +37,7 @@ import {
       <ion-toolbar color="light" class="with-end-buttons">
         <ion-title>
           <a routerLink="/" class="desk-brand-link">
-            Sneat Dev Desk
+            Sneat Cockpit
             @if (pageTitle()) {
               <span class="desk-brand-sep" aria-hidden="true">/</span>
               <span class="desk-page-subtitle">{{ pageTitle() }}</span>
@@ -47,13 +47,13 @@ import {
         @if (isAuthenticated()) {
           <ion-buttons slot="end">
             @if (!hideConnectLink()) {
-              <ion-button routerLink="/connect" fill="clear" size="small">
+              <ion-button routerLink="/connect" fill="clear" size="small" aria-label="Connect a machine">
                 <ion-icon name="link-outline" slot="start" aria-hidden="true" />
-                Connect
+                <span class="action-label">Connect</span>
               </ion-button>
             }
             @if (userLabel()) {
-              <ion-text color="medium" class="desk-user-label">
+              <ion-text class="desk-user-label">
                 {{ userLabel() }}
               </ion-text>
             }
@@ -62,6 +62,7 @@ import {
               size="small"
               [disabled]="signingOut()"
               (click)="onSignOut()"
+              aria-label="Sign out"
               data-testid="sign-out-button"
             >
               <ion-icon
@@ -69,7 +70,7 @@ import {
                 slot="start"
                 aria-hidden="true"
               />
-              Sign out
+              <span class="action-label">Sign out</span>
             </ion-button>
           </ion-buttons>
         }
@@ -102,6 +103,15 @@ import {
       font-size: 0.85rem;
       padding: 0 8px;
       display: none;
+    }
+
+    @media (max-width: 599px) {
+      .desk-brand-sep, .desk-page-subtitle { display: none; }
+    }
+    @media (max-width: 479px) {
+      .action-label { display: none; }
+      ion-button { min-width: 44px; min-height: 44px; }
+      ion-button ion-icon { margin-inline: 0; }
     }
 
     @media (min-width: 600px) {

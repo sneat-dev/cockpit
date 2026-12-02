@@ -10,7 +10,14 @@ export const appRoutes: Route[] = [
       import('./home/desk-home-page.component').then(
         (m) => m.DeskHomePageComponent,
       ),
-    data: { title: 'Sneat Dev Desk' },
+    title: 'Sneat Cockpit',
+    data: { title: 'Home' },
+  },
+  {
+    path: 'github',
+    canActivate: [deskAuthGuard],
+    loadComponent: () => import('./github/github-audit-page.component').then(m => m.GitHubAuditPageComponent),
+    title: 'GitHub repository audit · Sneat Cockpit',
   },
   {
     path: 'connect',
@@ -19,6 +26,7 @@ export const appRoutes: Route[] = [
       import('./connect/connect-page.component').then(
         (m) => m.ConnectPageComponent,
       ),
+    title: 'Connect a machine | Sneat Cockpit',
     data: { title: 'Connect machine' },
   },
   {
@@ -27,6 +35,7 @@ export const appRoutes: Route[] = [
       import('./login/desk-login-page.component').then(
         (m) => m.DeskLoginPageComponent,
       ),
+    title: 'Sign in | Sneat Cockpit',
     data: { title: 'Sign in' },
   },
   {

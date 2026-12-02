@@ -31,26 +31,39 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
       <div class="desk-page-container">
         <ion-card>
           <ion-item-divider color="light">
+            <ion-label>GitHub repository audit</ion-label>
+          </ion-item-divider>
+          <ion-card-content>
+            <p>Explore your public repositories and compare branches with their
+              default branch. Sign in with GitHub to get started in the browser.</p>
+            <ion-button routerLink="/github" data-testid="github-audit-link">
+              Explore GitHub repositories
+            </ion-button>
+          </ion-card-content>
+        </ion-card>
+        <ion-card>
+          <ion-item-divider color="light">
             <ion-icon
               name="desktop-outline"
               slot="start"
               aria-hidden="true"
               class="ion-margin-end"
             />
-            <ion-label>Connected machines appear here</ion-label>
+            <ion-label>Connect a development machine</ion-label>
           </ion-item-divider>
           <ion-card-content>
             <p class="desk-home-lead">
-              Your fleet overview, machines, repositories, tasks, and pull
-              requests will appear here as Desk fleet views come online.
+              Connect a workstation to your Sneat account and choose which spaces
+              can see its published activity.
             </p>
             <p>
               <ion-text color="medium">
-                To connect a workstation now, run the following command in your
-                terminal and approve the code on the connection page:
+                On the workstation, run the connection command and approve the
+                code on the connection page.
               </ion-text>
             </p>
-            <pre class="desk-command desk-mono"><code>wb desk connect</code></pre>
+            <pre class="desk-command desk-mono"><code>wb cockpit connect</code></pre>
+            <p>Using an older Workbench release? See the <a href="https://sneat.dev/cockpit/docs/#connect">connection command for your version</a>.</p>
             <div class="desk-home-actions">
               <ion-button
                 routerLink="/connect"
@@ -63,6 +76,8 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                 Approve a machine connection
               </ion-button>
             </div>
+            <p>To view agents, worktrees and machine load locally, run <code>wb cockpit</code>.</p>
+            <p><a href="https://sneat.dev/cockpit/docs/">Read the Cockpit setup guide</a></p>
           </ion-card-content>
         </ion-card>
       </div>

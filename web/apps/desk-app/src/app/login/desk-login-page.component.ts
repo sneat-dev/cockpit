@@ -6,6 +6,7 @@ import {
   inject,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { IonCard } from '@ionic/angular/ion-card';
 import { IonCardContent } from '@ionic/angular/ion-card-content';
 import { IonContent } from '@ionic/angular/ion-content';
@@ -56,7 +57,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
         } @else {
           <ion-card>
             <ion-item-divider color="light">
-              <ion-label>Sign in to Sneat Dev Desk</ion-label>
+              <ion-label>Sign in to Sneat Cockpit</ion-label>
             </ion-item-divider>
             <ion-card-content>
               @if (isConnectReturn()) {
@@ -67,8 +68,11 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   </ion-text>
                 </p>
               }
+              @if (isAuditReturn()) {
+                <p class="desk-return-note">Choose GitHub to explore your repositories and branches.</p>
+              }
               @if (hasSneatAuthPanel) {
-                <sneat-auth-panel [showIntro]="!isConnectReturn()" />
+                <sneat-auth-panel [showIntro]="!isConnectReturn() && !isAuditReturn()" />
               } @else {
                 <p data-testid="signed-out-message">
                   <ion-text color="medium">
@@ -77,6 +81,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   </ion-text>
                 </p>
               }
+              <p><a href="https://sneat.dev/cockpit/">About Sneat Cockpit</a></p>
             </ion-card-content>
           </ion-card>
         }
@@ -104,31 +109,33 @@ export class DeskLoginPageComponent {
   });
 
   protected readonly hasSneatAuthPanel = this.sneatAuth !== null;
-  private readonly returnUrl: string;
+  private readonly params = toSignal(this.route.queryParamMap, {initialValue: this.route.snapshot.queryParamMap});
+  private readonly returnUrl = computed(() => {
+    const requested = this.params().get('returnUrl');
+    return requested ? sanitizeReturnUrl(requested) : (readPendingReturnUrl() ?? '/');
+  });
   private navigated = false;
 
   protected readonly isAuthenticating = computed(
     () => this.auth.status() === 'authenticating',
   );
   protected readonly isConnectReturn = computed(() =>
-    this.returnUrl.startsWith('/connect'),
+    this.returnUrl().startsWith('/connect'),
   );
 
-  constructor() {
-    const queryReturn = this.route.snapshot.queryParamMap.get('returnUrl');
-    const resolved = queryReturn
-      ? sanitizeReturnUrl(queryReturn)
-      : (readPendingReturnUrl() ?? '/');
-    this.returnUrl = resolved;
-    if (resolved !== '/') {
-      savePendingReturnUrl(resolved);
-    }
+  protected readonly isAuditReturn = computed(() => this.returnUrl().split('?')[0] === '/github');
 
+  constructor() {
     effect(() => {
-      if (this.auth.status() === 'authenticated' && !this.navigated) {
+      const status = this.auth.status();
+      const resolved = this.returnUrl();
+      if (status !== 'authenticated') {
+        this.navigated = false;
+        if (resolved !== '/') savePendingReturnUrl(resolved);
+      } else if (!this.navigated) {
         this.navigated = true;
         markFreshSignIn();
-        const target = consumePendingReturnUrl() ?? this.returnUrl;
+        const target = consumePendingReturnUrl() ?? resolved;
         void this.router.navigateByUrl(target, { replaceUrl: true });
       }
     });

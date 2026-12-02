@@ -1,0 +1,195 @@
+@if (!privateRepo()) {
+  <section aria-label="Repository artifacts">
+    <header>
+      <h3>Repository artifacts</h3>
+      <button (click)="scan()" [disabled]="busy()">Inspect repository</button>
+    </header>
+    <p>
+      Find feature specs, published code graphs and inGitDB collections at
+      <code>{{ sha().slice(0, 12) }}</code>.
+    </p>
+    @if (busy()) {
+      <p role="status">Reading from GitHub…</p>
+    }
+    @if (message()) {
+      <p role="status">{{ message() }}</p>
+    }
+    @if (inventory(); as artifacts) {
+      @if (truncated()) {
+        <p>GitHub returned a partial tree. Some artifacts may be missing.</p>
+      }
+      @if (!artifacts.length) {
+        <p>No supported artifacts found in the returned tree.</p>
+      } @else {
+        <div class="controls">
+          <label
+            >Artifact type
+            <select
+              #type
+              [value]="kind()"
+              (change)="selectKind($any(type.value))"
+            >
+              <option value="spec">SpecScore</option>
+              <option value="graph">CodeGrapher</option>
+              <option value="table">inGitDB</option>
+            </select></label
+          >
+          @if (choices().length) {
+            <select #file aria-label="Artifact path">
+              @for (item of choices(); track item.path) {
+                <option [value]="item.path">{{ item.path }}</option>
+              }
+            </select>
+            <button (click)="open(file.value)">Read artifact</button>
+          } @else {
+            <span>No matching artifacts.</span>
+          }
+        </div>
+      }
+    }
+    @if (selected(); as artifact) {
+      <p>
+        <code>{{ artifact.path }}</code>
+      </p>
+      <p class="links">
+        <a [href]="github()" rel="noreferrer">Source at this commit</a>
+        @if (artifact.kind !== 'table') {
+          <a [href]="specialist()" rel="noreferrer">{{
+            artifact.kind === 'spec'
+              ? 'Open feature in SpecScore Studio'
+              : 'Open published repository in CodeGrapher'
+          }}</a>
+        }
+      </p>
+    }
+    @if (spec(); as feature) {
+      <h4>{{ feature.title }}</h4>
+      <p>{{ feature.criteria.length }} acceptance criteria</p>
+      <ul>
+        @for (ac of feature.criteria.slice(0, 30); track $index) {
+          <li>{{ ac }}</li>
+        }
+      </ul>
+      @if (feature.criteria.length > 30) {
+        <p>First 30 shown.</p>
+      }
+    }
+    @if (graph(); as files) {
+      <h4>Published file index</h4>
+      <p>
+        {{ files.length }} indexed files · first
+        {{ files.slice(0, 50).length }} shown
+      </p>
+      <div class="table">
+        <table>
+          <thead>
+            <tr>
+              <th>Path</th>
+              <th>Language</th>
+              <th>Nodes</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (f of files.slice(0, 50); track $index) {
+              <tr>
+                <td>{{ f.path }}</td>
+                <td>{{ f.language }}</td>
+                <td>{{ f.nodes }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    @if (table(); as rows) {
+      <h4>Collection at selected commit</h4>
+      <p>
+        {{ rows.length }} records · first {{ rows.slice(0, 50).length }} shown
+      </p>
+      <div class="table">
+        <table>
+          <thead>
+            <tr>
+              <th>Record ID</th>
+              <th>Fields</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows.slice(0, 50); track r.id) {
+              <tr>
+                <th scope="row">{{ r.id }}</th>
+                <td>{{ r.value }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    @if (baseline()) {
+      <p>
+        Comparing <code>{{ baseline().slice(0, 12) }}</code> ({{
+          sha() === defaultSha() ? 'first parent' : defaultBranch()
+        }}) to <code>{{ sha().slice(0, 12) }}</code>.
+      </p>
+    }
+    @if (diff(); as changes) {
+      <h4>Record changes</h4>
+      <p>
+        {{ changes.length }} changed entries · first
+        {{ changes.slice(0, 50).length }} shown
+      </p>
+      @if (changes.length) {
+        <div class="table">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Field</th>
+                <th>Change</th>
+                <th>Before</th>
+                <th>After</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (c of changes.slice(0, 50); track $index) {
+                <tr>
+                  <th scope="row">{{ c.id }}</th>
+                  <td>{{ c.field }}</td>
+                  <td>{{ c.kind }}</td>
+                  <td>{{ c.before }}</td>
+                  <td>{{ c.after }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+    @if (inventory() && comparisonBase()) {
+      <details>
+        <summary>Compare two code states</summary>
+        <p>
+          Open a CodeGrapher CLI comparison from your device. The report
+          identifies the two states it actually compared.
+        </p>
+        <codegrapher-comparison
+          [attr.repository]="'github.com/' + owner() + '/' + repo()"
+          [attr.base-ref]="comparisonBase()"
+          [attr.head-ref]="sha()"
+        ></codegrapher-comparison>
+        <specscore-review-links
+          [attr.repository]="'github.com/' + owner() + '/' + repo()"
+          [attr.base-ref]="comparisonBase()"
+          [attr.head-ref]="sha()"
+          [attr.artifact-path]="
+            selected()?.kind === 'spec'
+              ? selected()?.path?.replace('/README.md', '')
+              : ''
+          "
+        ></specscore-review-links>
+      </details>
+    } @else if (inventory() && !busy()) {
+      <p>No baseline commit is available for this comparison.</p>
+    }
+  </section>
+}

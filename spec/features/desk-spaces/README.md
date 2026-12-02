@@ -3,7 +3,7 @@ format: https://specscore.md/feature-specification
 status: Draft
 ---
 
-# Feature: Desk Spaces
+# Feature: Cockpit Spaces
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/desk/spec/features/desk-spaces?op=request-change) |
 **Status:** Draft
@@ -12,9 +12,9 @@ status: Draft
 
 ## Summary
 
-Desk runs on Sneat spaces. It defines no tenancy of its own.
+Cockpit runs on Sneat spaces. It defines no tenancy of its own.
 
-- **Personal space.** Every person who signs in to Desk has one. Every machine they connect is
+- **Personal space.** Every person who signs in to Cockpit has one. Every machine they connect is
   owned by them and lives there. Only they see it.
 - **Team and company spaces.** The owner can **share** a machine into a `team` or `company`
   space at a **share level**: `summary`, `repositories`, or `full`. The level that takes effect
@@ -40,31 +40,31 @@ Tenancy that is all-or-nothing per account fails one of them. Sharing must be:
 
 ## Behavior
 
-### Spaces and the Desk module
+### Spaces and the Cockpit module
 
 #### REQ: desk-space-types
 
-Desk MUST operate only on spaces of type `personal`, `team`, and `company`
-(`sneat-go-core/coretypes`). Other space types are not offered in Desk and are refused by its
+Cockpit MUST operate only on spaces of type `personal`, `team`, and `company`
+(`sneat-go-core/coretypes`). Other space types are not offered in Cockpit and are refused by its
 API.
 
 #### REQ: personal-space-ensured
 
-On a person's first Desk sign-in, Desk MUST use their existing personal space or create it
-through the Sneat space lifecycle, and enable the Desk module on it. Every machine connection
+On a person's first Cockpit sign-in, Cockpit MUST use their existing personal space or create it
+through the Sneat space lifecycle, and enable the Cockpit module on it. Every machine connection
 binds to this space (desk-connect#req:space-chosen-at-approval). No one but the person may be a
-member of it in Desk's eyes. A personal space never has shares.
+member of it in Cockpit's eyes. A personal space never has shares.
 
 #### REQ: desk-module-record
 
-Enabling Desk on a space MUST create the space module record at
-`/spaces/{space}/ext/desk`. It holds the space's Desk settings:
+Enabling Cockpit on a space MUST create the space module record at
+`/spaces/{space}/ext/desk`. It holds the space's Cockpit settings:
 
 - `require_share_confirmation` (bool, default `false` for `team` and `true` for `company`);
 - `requested_level`, the level the space asks members to share at (default `repositories`);
 - `snapshot_history_days` (default 30, maximum 90).
 
-Only a space `owner` or `admin` may enable Desk on a `team` or `company` space or change these
+Only a space `owner` or `admin` may enable Cockpit on a `team` or `company` space or change these
 settings.
 
 ### Machines and snapshots
@@ -87,7 +87,7 @@ Shares refer to the machine.
 #### REQ: snapshot-stored-once
 
 A snapshot accepted under desk-connect MUST be validated against its declared level, and one
-that exceeds it is refused. Desk then stores it once, under the machine:
+that exceeds it is refused. Cockpit then stores it once, under the machine:
 
 - the latest snapshot;
 - history, kept for the longest `snapshot_history_days` among the machine's personal space and
@@ -148,12 +148,12 @@ share, which revokes it.
 
 The machine's owner MUST be able to revoke or lower a share at any time without approval. A
 space `owner` or `admin` MAY revoke a share in their space. Revocation takes effect on the next
-read: Desk never serves a revoked share's data, including from caches. Revoking a share doesn't
+read: Cockpit never serves a revoked share's data, including from caches. Revoking a share doesn't
 touch the machine, its credential, or other shares.
 
 #### REQ: leaving-a-space-revokes-shares
 
-When a person leaves a space, is removed from it, or becomes `excluded`, Desk MUST revoke all of
+When a person leaves a space, is removed from it, or becomes `excluded`, Cockpit MUST revoke all of
 that person's shares in that space in the same transaction as the membership change. Their
 machines, credentials, and other shares are untouched, and their machines keep publishing.
 
@@ -170,25 +170,25 @@ A read of machine data MUST be allowed only when the viewer is signed in and one
 
 The level is applied on the server before any response is built. Responses never carry data
 above the effective level, including in counts that would reveal a hidden identity. Every read
-names its space, and Desk never merges data across spaces in one response.
+names its space, and Cockpit never merges data across spaces in one response.
 
 #### REQ: no-anonymous-access
 
-Desk MUST serve no machine, repository, or space data without a signed-in viewer. There are no
+Cockpit MUST serve no machine, repository, or space data without a signed-in viewer. There are no
 public or link-shared fleet pages in this Feature.
 
 ### Membership and directories
 
 #### REQ: invitations-through-invitus
 
-Inviting members to a Desk space MUST use the Sneat invitation flow with the invite gate
-`desk.space_join`. Accepting an invite never shares a machine. Desk then offers the new member
+Inviting members to a Cockpit space MUST use the Sneat invitation flow with the invite gate
+`desk.space_join`. Accepting an invite never shares a machine. Cockpit then offers the new member
 a choice of their connected machines to share, with the space's `requested_level` preselected
 and nothing selected by default.
 
 #### REQ: membership-source-recorded
 
-Every Desk space membership MUST record its `source`: `manual`, or the name of a directory
+Every Cockpit space membership MUST record its `source`: `manual`, or the name of a directory
 connector. A directory-sourced membership can be created and removed by its connector and by a
 space `owner` or `admin`. A connector MUST never create, raise, or keep a share: shares remain
 the machine owner's acts, and REQ:leaving-a-space-revokes-shares applies to removals by
@@ -198,12 +198,12 @@ connectors too.
 
 #### REQ: audit-log
 
-Desk MUST append an audit event, and never update or delete one, for each of the following:
+Cockpit MUST append an audit event, and never update or delete one, for each of the following:
 
 - a machine connected, reconnected, disconnected, or deleted (in the personal space);
 - a share created, raised, lowered, confirmed, declined, or revoked;
 - a member joined, left, or changed role (with its source);
-- Desk settings changed (in the space concerned).
+- Cockpit settings changed (in the space concerned).
 
 Each event records the actor, the time, the subject ids, and the levels before and after. It
 records no snapshot content. A space `owner` or `admin` can read their space's audit log, and a
@@ -215,7 +215,7 @@ person can read their own personal space's log.
 
 **Requirements:** desk-spaces#req:personal-space-ensured, desk-spaces#req:machine-owned-in-personal-space, desk-spaces#req:snapshot-stored-once
 
-A person signing in for the first time gets a personal space with Desk enabled. A machine they
+A person signing in for the first time gets a personal space with Cockpit enabled. A machine they
 connect with "Personal only" is visible to them and to no one else. Its snapshot exists once.
 Deleting the machine removes its snapshots, shares, and credential.
 
@@ -258,7 +258,7 @@ machines. A request without a signed-in viewer receives no fleet data.
 
 Every share, membership, and settings change appears once in the right audit log with the
 actor and levels, and with no snapshot content. Only owners and admins of a team or company
-space can change its Desk settings. Desk refuses a `family` or `club` space.
+space can change its Cockpit settings. Cockpit refuses a `family` or `club` space.
 
 ## Open Questions
 

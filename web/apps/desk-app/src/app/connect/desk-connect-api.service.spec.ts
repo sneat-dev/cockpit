@@ -63,7 +63,7 @@ describe('DeskConnectApiService and base URL isolation', () => {
     expect(deskBaseUrlProvider?.useValue).toBe('/v0/');
   });
 
-  it('keeps shared SneatApiService calls on https://api.sneat.cloud/v0/ while routing Desk API calls through DESK_API_BASE_URL', async () => {
+  it('keeps shared SneatApiService calls on https://api.sneat.cloud/v0/ while routing Cockpit API calls through DESK_API_BASE_URL', async () => {
     TestBed.configureTestingModule({
       providers: [
         provideSneatPublicBootstrap(),
@@ -95,7 +95,7 @@ describe('DeskConnectApiService and base URL isolation', () => {
     sneatReq.flush({ ok: true });
     await expect(userInitPromise).resolves.toEqual({ ok: true });
 
-    // Desk API call uses DESK_API_BASE_URL (/v0/) with the same token bridge
+    // Cockpit API call uses DESK_API_BASE_URL (/v0/) with the same token bridge
     const grantPromise = firstValueFrom(deskApi.getGrant('BCDF-GHJK'));
     const deskReq = httpMock.expectOne(
       (req) =>

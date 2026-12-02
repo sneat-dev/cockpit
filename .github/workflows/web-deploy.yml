@@ -1,11 +1,10 @@
-name: Deploy Desk web app (Cloudflare)
+name: Deploy Sneat Cockpit web app (Cloudflare)
 
-# Deploys the Desk web SPA (web/; worker `desk-web`) to Cloudflare Workers
+# Deploys the Cockpit web SPA (web/; worker `desk-web`) to Cloudflare Workers
 # static assets via the shared reusable cf-deploy workflow (sneat-co/cicd).
 #
 # Runs ONLY on push to `main` touching `web/**` or this workflow file.
-# No `pull_request` trigger is configured so CI minutes on this private repo
-# stay minimal.
+# No `pull_request` trigger is configured.
 on:
   push:
     branches: [main]

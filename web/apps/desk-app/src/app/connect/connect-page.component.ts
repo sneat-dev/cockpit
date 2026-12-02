@@ -83,10 +83,10 @@ export const UNKNOWN_OR_EXPIRED_CODE_MESSAGE =
   'This code is invalid, expired, or has already been used.';
 
 export const REJECTED_REQUEST_MESSAGE =
-  'Desk refused this request; your space membership or the code may have changed.';
+  'Cockpit refused this request; your space membership or the code may have changed.';
 
 export const AUTH_VERIFICATION_ERROR_MESSAGE =
-  'Sneat Dev Desk could not verify your sign-in.';
+  'Sneat Cockpit could not verify your sign-in.';
 
 @Component({
   selector: 'desk-connect-page',

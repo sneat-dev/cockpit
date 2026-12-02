@@ -2,10 +2,10 @@ import { appEnvironmentConfig, SHARED_SNEAT_AUTH_DOMAIN } from '@sneat/app';
 import { IEnvironmentConfig } from '@sneat/core';
 
 /**
- * Resolves the Desk API base URL.
+ * Resolves the Cockpit API base URL.
  *
- * Uses same-origin `/v0/` in production on `desk.sneat.dev` (where Cloudflare
- * routes `desk.sneat.dev/v0/desk/*` to the Desk API proxy Worker) and `/v0/`
+ * Uses same-origin `/v0/` in production on `cockpit.sneat.dev` (where Cloudflare
+ * routes `cockpit.sneat.dev/v0/desk/*` to the Cockpit API proxy Worker) and `/v0/`
  * on localhost (where Angular's dev proxy `proxy.conf.cjs` forwards `/v0/desk/*`
  * to `http://localhost:4300` or `DESK_API_PROXY_TARGET`).
  */
@@ -14,7 +14,7 @@ export function deskApiBaseUrl(): string {
 }
 
 // Reuses the shared Sneat Firebase project (`sneat-eur3-1`) and shared auth
-// domain (`auth.sneat.co`) so OAuth completes on Cloudflare-hosted desk.sneat.dev.
+// domain (`auth.sneat.co`) so OAuth completes on Cloudflare-hosted cockpit.sneat.dev.
 // On localhost, appEnvironmentConfig selects the local Firebase emulator config.
 export const deskAppEnvironmentConfig: IEnvironmentConfig =
   appEnvironmentConfig({
@@ -28,5 +28,6 @@ export const deskAppEnvironmentConfig: IEnvironmentConfig =
       messagingSenderId: '588648831063',
       measurementId: 'G-TYBDTV738R',
     },
-    signInMethod: 'redirect',
+    // The Firebase handler lives on auth.sneat.co, across sites from the SPA.
+    signInMethod: 'popup',
   });

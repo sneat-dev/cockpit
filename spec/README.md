@@ -4,14 +4,14 @@ format: https://specscore.md/specification-index
 
 # Specifications
 
-SpecScore-formatted specifications for Sneat Dev Desk.
+SpecScore-formatted specifications for Sneat Cockpit.
 
 ## Contents
 
 | Directory | Purpose |
 |---|---|
-| [`features/`](features/README.md) | Desk capabilities, with requirements and acceptance criteria |
-| [`plans/`](plans/README.md) | Implementation plans for the Desk server and web app |
+| [`features/`](features/README.md) | Cockpit capabilities, with requirements and acceptance criteria |
+| [`plans/`](plans/README.md) | Implementation plans for the Cockpit server and web app |
 
 ## Open Questions
 

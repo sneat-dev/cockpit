@@ -50,7 +50,7 @@ func TestExtensionRegistrationAndKnownHosts(t *testing.T) {
 	if ext.ID() != const4desk.ExtensionID {
 		t.Fatalf("ID()=%q want %q", ext.ID(), const4desk.ExtensionID)
 	}
-	if !slices.Equal(ext.KnownHosts(), []string{const4desk.KnownHost}) {
+	if !slices.Equal(ext.KnownHosts(), []string{const4desk.KnownHost, const4desk.LegacyHost}) {
 		t.Fatalf("KnownHosts()=%v", ext.KnownHosts())
 	}
 
@@ -95,6 +95,9 @@ func TestAllowedRequestHostOriginSecretAndLocalHostsFlag(t *testing.T) {
 		{name: "127.0.0.1 allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "127.0.0.1:9000", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
 		{name: "ipv6 loopback allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "[::1]:8080", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
 		{name: "local-api.sneat.ws allowed when DESK_ALLOW_LOCAL_HOSTS=true", host: "local-api.sneat.ws", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
+		{name: "canonical host with valid secret", host: "cockpit.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
+		{name: "forwarded canonical host with valid secret", host: "sneat-api-abc.a.run.app", forwardedHost: "cockpit.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
+		{name: "canonical host without secret", host: "cockpit.sneat.dev", secret: secret, want: false},
 		{name: "desk host with valid secret", host: "desk.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
 		{name: "desk host with port and valid secret", host: "DESK.SNEAT.DEV:443", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
 		{name: "desk host with wrong secret", host: "desk.sneat.dev", originHeader: "wrong", secret: secret, want: false},

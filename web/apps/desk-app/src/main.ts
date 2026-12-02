@@ -12,7 +12,7 @@ bootstrapApplication(App, {
     ...provideDeskAuth(),
     provideAppInfo({
       appId: 'desk' as SneatApp,
-      appTitle: 'Sneat Dev Desk',
+      appTitle: 'Sneat Cockpit',
     }),
     provideRouter(appRoutes),
   ],

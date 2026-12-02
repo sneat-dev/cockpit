@@ -1,7 +1,8 @@
 {
   "name": "@sneat/desk-web",
   "version": "0.0.0",
-  "license": "UNLICENSED",
+  "description": "Sneat Cockpit web application",
+  "license": "Apache-2.0",
   "private": true,
   "scripts": {
     "build": "pnpm exec nx build desk-app --configuration=production",
@@ -47,7 +48,8 @@
     "@sneat/ui": "0.27.53",
     "firebase": "13.1.0",
     "ionicons": "^8.0.13",
-    "rxjs": "~7.8.0"
+    "rxjs": "~7.8.0",
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "2.9.4",
