@@ -60,7 +60,7 @@ describe('GitHub sign-in feedback', () => {
       );
       expect(host.contains(button)).toBe(false);
       expect(host.querySelector('section button')?.textContent).toContain(
-        'Try a different GitHub account',
+        'Retry after switching GitHub accounts',
       );
       expect(signIn).toHaveBeenCalledOnce();
       expect(host.querySelector('a')?.getAttribute('href')).toContain(

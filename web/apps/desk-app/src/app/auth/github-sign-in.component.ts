@@ -56,7 +56,7 @@ import { DeskAuthService } from './desk-auth.service';
             </button>
           }
           <button type="button" class="secondary" (click)="signIn()">
-            Try a different GitHub account
+            Retry after switching GitHub accounts
           </button>
         </div>
         <small
