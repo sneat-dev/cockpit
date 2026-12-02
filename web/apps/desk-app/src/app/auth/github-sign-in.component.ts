@@ -2,10 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   inject,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { IonIcon } from '@ionic/angular/ion-icon';
@@ -18,77 +22,136 @@ import { DeskAuthService } from './desk-auth.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IonIcon, RouterLink],
   template: `
-    <button type="button" (click)="signIn()" [disabled]="pending()">
-      <ion-icon [icon]="githubIcon" aria-hidden="true" />
-      {{ pending() ? 'Waiting for GitHub…' : 'Continue with GitHub' }}
-    </button>
-    <div role="status" aria-atomic="true" class="sign-in-feedback">
-      @if (message()) {
-        <div class="notice" [class.notice-action]="recoveryRequired()">
-          @if (recoveryRequired()) {
-            <strong>Sign in to your existing Sneat account</strong>
-            @if (recoveryEmail(); as email) {
-              <p class="recovery-email">
-                Email to use <b>{{ email }}</b>
-              </p>
-            }
-          }
-          <p>{{ message() }}</p>
-          @if (errorCode()) {
-            <small
-              >Sign-in code <code>{{ errorCode() }}</code></small
+    @if (recoveryRequired()) {
+      <section class="recovery-card" aria-labelledby="github-recovery-heading">
+        <h2 #recoveryHeading id="github-recovery-heading" tabindex="-1">
+          Sign in to your existing Sneat account
+        </h2>
+        @if (recoveryEmail(); as email) {
+          <p class="recovery-email">
+            Email to use <b>{{ email }}</b>
+          </p>
+        }
+        <p>{{ message() }}</p>
+        <div class="recovery-actions">
+          @if (openAudit()) {
+            <a
+              class="primary"
+              routerLink="/login"
+              [queryParams]="{
+                returnUrl: '/github',
+                method: 'other',
+                githubRecovery: '1',
+              }"
             >
+              Sign in to your existing account
+            </a>
+          } @else {
+            <button
+              type="button"
+              class="primary"
+              (click)="showOtherMethods.emit(true)"
+            >
+              Choose a sign-in method
+            </button>
           }
+          <button type="button" class="secondary" (click)="signIn()">
+            Try a different GitHub account
+          </button>
         </div>
+        <small
+          >Sign-in code <code>{{ errorCode() }}</code></small
+        >
+      </section>
+    } @else {
+      <button
+        type="button"
+        class="primary"
+        (click)="signIn()"
+        [disabled]="pending()"
+      >
+        <ion-icon [icon]="githubIcon" aria-hidden="true" />
+        {{ pending() ? 'Waiting for GitHub…' : 'Continue with GitHub' }}
+      </button>
+    }
+    <div role="status" aria-atomic="true" class="sign-in-feedback">
+      @if (message() && !recoveryRequired()) {
+        <p>{{ message() }}</p>
+        @if (errorCode()) {
+          <small
+            >Sign-in code <code>{{ errorCode() }}</code></small
+          >
+        }
       }
     </div>
-    @if (offerRecovery() && openAudit()) {
+    @if (offerRecovery() && openAudit() && !recoveryRequired()) {
       <a
         class="recovery-link"
         routerLink="/login"
-        [queryParams]="{
-          returnUrl: '/github',
-          method: 'other',
-          githubRecovery: recoveryRequired() ? '1' : null,
-        }"
+        [queryParams]="{ returnUrl: '/github', method: 'other' }"
       >
-        {{
-          recoveryRequired()
-            ? 'Sign in to your existing account'
-            : 'Use another sign-in method'
-        }}
+        Use another sign-in method
       </a>
     }
   `,
   styles: `
-    .notice {
-      max-width: 46ch;
-      margin-top: 0.75rem;
+    .recovery-card {
+      max-width: 32rem;
+      padding: clamp(0.9rem, 3vw, 1.4rem);
+      border: 1px solid #827648;
+      border-inline-start-width: 5px;
+      border-radius: 0.65rem;
+      background: #fff5d8;
+      color: #302813;
     }
-    .notice-action {
-      border-inline-start: 3px solid currentColor;
-      padding-inline-start: 0.8rem;
-    }
-    .notice p {
+    .recovery-card h2 {
       margin: 0;
+      font-size: 1.3rem;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .recovery-card h2:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 3px;
+    }
+    .recovery-card p,
+    .sign-in-feedback p {
+      max-width: 50ch;
+      margin: 0.65rem 0 0;
     }
     .recovery-email {
       overflow-wrap: anywhere;
     }
-    .sign-in-feedback small,
+    small,
     .recovery-link {
       display: block;
-      margin-top: 0.4rem;
+      margin-top: 0.55rem;
     }
+    .recovery-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.85rem;
+      margin-top: 0.85rem;
+      align-items: center;
+    }
+    .secondary,
     .recovery-link {
-      width: fit-content;
       color: inherit;
       text-decoration: underline;
+      width: fit-content;
+    }
+    .secondary {
+      min-height: 44px;
+      padding: 0;
+      background: transparent;
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
     }
     :host {
       display: block;
     }
-    button {
+    .primary {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -100,14 +163,17 @@ import { DeskAuthService } from './desk-auth.service';
       background: #193d51;
       color: white;
       font: inherit;
+      text-align: center;
+      text-decoration: none;
       font-weight: 650;
       line-height: 1.3;
       cursor: pointer;
     }
-    button:hover {
+    .primary:hover {
       background: #24556e;
     }
-    button:focus-visible {
+    .primary:focus-visible,
+    .secondary:focus-visible {
       outline: 3px solid #4679bd;
       outline-offset: 3px;
     }
@@ -118,14 +184,20 @@ import { DeskAuthService } from './desk-auth.service';
       font-size: 1.2em;
     }
     @media (prefers-color-scheme: dark) {
-      button {
+      .recovery-card {
+        background: #332a19;
+        color: #fff0c8;
+        border-color: #bda768;
+      }
+      .primary {
         background: #b7e5df;
         color: #122831;
       }
-      button:hover {
+      .primary:hover {
         background: #d3f4ef;
       }
-      button:focus-visible {
+      .primary:focus-visible,
+      .secondary:focus-visible {
         outline-color: #9ac8fc;
       }
     }
@@ -133,11 +205,14 @@ import { DeskAuthService } from './desk-auth.service';
 })
 export class GitHubSignInComponent {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly recoveryHeading =
+    viewChild<ElementRef<HTMLHeadingElement>>('recoveryHeading');
   private readonly auth = inject(DeskAuthService);
   private readonly router = inject(Router);
   // The login route already handles its return URL when auth state changes.
   readonly openAudit = input(true);
-  readonly showOtherMethods = output<void>();
+  readonly showOtherMethods = output<boolean>();
   protected readonly githubIcon = logoGithub;
   protected readonly pending = signal(false);
   protected readonly message = signal('');
@@ -182,9 +257,14 @@ export class GitHubSignInComponent {
           this.recoveryEmail.set(email);
         }
         this.message.set(
-          'GitHub uses the same email as an existing Sneat account. Use your usual sign-in method, such as Google. In the repository picker, select Connect GitHub if prompted.',
+          this.openAudit()
+            ? 'Use your usual sign-in method for this account, such as Google. Cockpit will then open the repository picker.'
+            : 'Choose your usual sign-in method below, such as Google. Then select Connect GitHub in the repository picker if prompted.',
         );
-        this.showOtherMethods.emit();
+        this.showOtherMethods.emit(false);
+        afterNextRender(() => this.recoveryHeading()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
       } else {
         this.message.set(
           isSignInCancelled(error)
