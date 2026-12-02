@@ -118,6 +118,7 @@ export class RepositoryComparison extends HTMLElement {
       const current = ++this.#fileGeneration
       const selected = file.files?.[0]
       if (!selected) return
+      file.value = ''
       try {
         if (selected.size > 16 * 1024 * 1024)
           throw new Error('Choose a comparison smaller than 16 MiB.')
@@ -132,8 +133,6 @@ export class RepositoryComparison extends HTMLElement {
               ? 'The file does not contain valid JSON.'
               : error.message,
           )
-      } finally {
-        if (current === this.#fileGeneration) file.value = ''
       }
     })
     label.append(file)
@@ -162,7 +161,10 @@ export class RepositoryComparison extends HTMLElement {
     this.#context()
   }
   attributeChangedCallback(name, previous, next) {
-    if (previous !== next && this.#report) this.comparison = null
+    if (previous !== next) {
+      ++this.#fileGeneration
+      if (this.#report || this.#error) this.#replace(null, '')
+    }
     this.#context()
   }
   set comparison(value) {

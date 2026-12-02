@@ -179,6 +179,44 @@ test('GitHub-linked user audits public branches and switches organization withou
   await expect(
     viewer.getByRole('heading', { name: 'Code comparison' }),
   ).toBeVisible();
+  // Angular supplies these revision attributes to the locally bundled viewer.
+  // Change the requested revision while the very first file is still reading.
+  const input = viewer.locator('input[type=file]');
+  await input.evaluate(async (element, originalHead) => {
+    const picker = element as HTMLInputElement;
+    const host = (picker.getRootNode() as ShadowRoot).host;
+    const pending = new File([], 'pending-first.json');
+    let complete = (text: string) => {
+      void text;
+    };
+    pending.text = () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      });
+    const files = new DataTransfer();
+    files.items.add(pending);
+    picker.files = files.files;
+    picker.dispatchEvent(new Event('change'));
+    host.setAttribute('head-ref', 'f'.repeat(40));
+    complete(
+      JSON.stringify({
+        schemaVersion: 1,
+        base: { ref: 'main' },
+        head: { ref: originalHead },
+        files: [{ status: 'modified', path: 'obsolete-first-result.ts' }],
+        symbols: [],
+        relationships: [],
+        warnings: [],
+      }),
+    );
+    // Allow the File.text continuation and ensuing rendering to finish.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }, topicSHA);
+  await expect(viewer.getByText('obsolete-first-result.ts')).toHaveCount(0);
+  await viewer.evaluate(
+    (host, head) => host.setAttribute('head-ref', head),
+    topicSHA,
+  );
   await viewer.locator('input[type=file]').setInputFiles({
     name: 'comparison.json',
     mimeType: 'application/json',
