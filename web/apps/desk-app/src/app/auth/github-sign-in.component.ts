@@ -1,11 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   inject,
   input,
+  output,
   signal,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { IonIcon } from '@ionic/angular/ion-icon';
 import { isSignInCancelled, signInFailureFromError } from '@sneat/auth-core';
 import { logoGithub } from 'ionicons/icons';
@@ -14,17 +16,41 @@ import { DeskAuthService } from './desk-auth.service';
 @Component({
   selector: 'desk-github-sign-in',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IonIcon],
+  imports: [IonIcon, RouterLink],
   template: `
     <button type="button" (click)="signIn()" [disabled]="pending()">
       <ion-icon [icon]="githubIcon" aria-hidden="true" />
       {{ pending() ? 'Waiting for GitHub…' : 'Continue with GitHub' }}
     </button>
     @if (message()) {
-      <p role="status">{{ message() }}</p>
+      <div role="status" class="sign-in-feedback">
+        <p>{{ message() }}</p>
+        @if (errorCode()) {
+          <small
+            >Sign-in code: <code>{{ errorCode() }}</code></small
+          >
+        }
+        @if (openAudit()) {
+          <a
+            routerLink="/login"
+            [queryParams]="{ returnUrl: '/github', method: 'other' }"
+          >
+            Use another sign-in method
+          </a>
+        }
+      </div>
     }
   `,
   styles: `
+    .sign-in-feedback small,
+    .sign-in-feedback a {
+      display: block;
+      margin-top: 0.4rem;
+    }
+    .sign-in-feedback a {
+      color: inherit;
+      text-decoration: underline;
+    }
     :host {
       display: block;
     }
@@ -76,19 +102,29 @@ import { DeskAuthService } from './desk-auth.service';
   `,
 })
 export class GitHubSignInComponent {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(DeskAuthService);
   private readonly router = inject(Router);
   // The login route already handles its return URL when auth state changes.
   readonly openAudit = input(true);
+  readonly showOtherMethods = output<void>();
   protected readonly githubIcon = logoGithub;
   protected readonly pending = signal(false);
   protected readonly message = signal('');
+  protected readonly errorCode = signal('');
 
   protected async signIn(): Promise<void> {
     if (this.pending()) return;
     this.pending.set(true);
     this.message.set('');
+    this.errorCode.set('');
     const enteredFrom = this.router.url;
+    const reminder = setTimeout(() => {
+      this.message.set(
+        'Still waiting for GitHub. If the window has already closed, you can choose another sign-in method.',
+      );
+    }, 30_000);
+    const unregister = this.destroyRef.onDestroy(() => clearTimeout(reminder));
     try {
       await this.auth.signInWithGitHub();
       if (this.openAudit() && this.router.url === enteredFrom) {
@@ -96,12 +132,23 @@ export class GitHubSignInComponent {
       }
     } catch (error) {
       const failure = signInFailureFromError(error, 'github.com');
-      this.message.set(
-        isSignInCancelled(error)
-          ? 'Sign-in was cancelled. You can try again.'
-          : [failure.summary, ...failure.hints].join(' '),
-      );
+      const code = failure.code ?? '';
+      if (/^auth\/[a-z0-9-]{1,70}$/.test(code)) this.errorCode.set(code);
+      if (code === 'auth/account-exists-with-different-credential') {
+        this.message.set(
+          'Your email already belongs to a Sneat account. Sign in with the method you used before, then open the GitHub audit to connect GitHub.',
+        );
+        this.showOtherMethods.emit();
+      } else {
+        this.message.set(
+          isSignInCancelled(error)
+            ? 'The GitHub window closed before Cockpit received a sign-in result. Try again or choose another sign-in method.'
+            : [failure.summary, ...failure.hints].join(' '),
+        );
+      }
     } finally {
+      clearTimeout(reminder);
+      if (!this.destroyRef.destroyed) unregister();
       this.pending.set(false);
     }
   }
