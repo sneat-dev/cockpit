@@ -3,13 +3,13 @@ package facade4desk_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
@@ -1638,13 +1638,17 @@ func TestTokenBucketLimiterEvictsIdleEntriesAndEnforcesCap(t *testing.T) {
 	}
 
 	// Incompressible envelope > 900 KiB compressed returns ErrPayloadTooLarge before DB write.
+	// The blob is the Base64 of 1 MiB from a fixed-seed ChaCha8 stream: about
+	// 1.4 MB gzipped, far over the cap on every run. (Random 710 KiB landed
+	// within a few KiB of the cap, and one draw compressed to 920733 bytes,
+	// under it.)
 	svc, _, _, _ := newTestService(t)
 	s, _ := svc.ConnectStart(ctx, startReq("723456789abcdef0123456789abcdef0", desk.LevelFull, ""))
 	_, _ = svc.DecideGrant(ctx, "u1", facade4desk.DecideGrantRequest{UserCode: s.UserCode, Approve: true})
 	tok, _ := svc.ConnectToken(ctx, desk.ConnectTokenRequest{DeviceCode: s.DeviceCode})
 	auth, _ := svc.AuthenticateMachine(ctx, tok.Credential, desk.ScopeSnapshotPublish)
-	rawRand := make([]byte, 710<<10)
-	_, _ = rand.Read(rawRand)
+	rawRand := make([]byte, 1<<20)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(rawRand)
 	bigEnv := json.RawMessage(`{"blob":"` + base64.RawStdEncoding.EncodeToString(rawRand) + `"}`)
 	if _, err := svc.PublishSnapshot(ctx, auth, desk.SnapshotRequest{
 		SchemaVersion: 1, Detail: desk.LevelFull, ObservedAt: clock.Now(), Hash: testHash("big"), Envelope: bigEnv,
