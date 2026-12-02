@@ -1,0 +1,64 @@
+<header>
+  <div class="page-width masthead">
+    <a class="brand" href="/" aria-label="Sneat Cockpit home">
+      <img src="/favicon.svg" width="32" height="32" alt="" /> Sneat Cockpit
+    </a>
+    <nav aria-label="About Cockpit">
+      <a href="https://sneat.dev/cockpit/docs/">Docs</a>
+      <a href="https://sneat.dev/">Sneat.dev</a>
+    </nav>
+  </div>
+</header>
+<main class="page-width">
+  <div class="workspace">
+    <section class="intro" aria-labelledby="welcome-title">
+      <h1 id="welcome-title">Pick up where<br class="desktop-break" /> you left off.</h1>
+      <p class="lead">Sign in to choose from your GitHub organizations and repositories, then follow a change to the specs and files it touches.</p>
+      <desk-github-sign-in />
+      <a class="example-jump" href="#public-example" (click)="evidence.open = true">Try a public example <span aria-hidden="true">↘</span></a>
+      <form (submit)="explore($event, repository)">
+        <label for="public-repository">Explore a public GitHub repository</label>
+        <div class="form-controls">
+          <input #repository id="public-repository" type="text" name="url" required autocomplete="off" autocapitalize="off" spellcheck="false"
+            placeholder="e.g. code-grapher/codegrapher" aria-describedby="repo-hint" (input)="repository.setCustomValidity('')" />
+          <button type="submit">Explore repository</button>
+        </div>
+        <p id="repo-hint">Paste a GitHub URL, owner/repo or numeric repository ID. No sign-in or installation needed.</p>
+      </form>
+    </section>
+    <section id="public-example" class="review" tabindex="-1" aria-labelledby="example-title">
+      <div class="review-bar"><span class="activity" aria-hidden="true"></span> Public example <span class="review-kind">Commit review</span></div>
+      <div class="review-content">
+        <p class="repository">{{ repo }}</p>
+        <h2 id="example-title">From a commit to its spec</h2>
+        <div class="trail">
+          <div class="step commit">
+            <div class="step-label">Commit <a [href]="commitUrl" aria-label="View commit 93e8b5a on GitHub">93e8b5a</a></div>
+            <p>fix(trace): resolve canonical SpecScore targets</p>
+          </div>
+          <div class="step feature">
+            <div class="step-label">Related feature</div>
+            <h3>SpecScore Source Traceability</h3>
+            <p>The commit adds this feature spec. Its tracing code and tests link back to the same feature.</p>
+          </div>
+        </div>
+        <details #evidence>
+          <summary><span class="disclosure" aria-hidden="true">›</span> 5 evidence files</summary>
+          <ul>
+            @for (file of evidenceFiles; track file) {
+              <li><a [href]="sourceBase + file">{{ file }}</a></li>
+            }
+          </ul>
+        </details>
+        <div class="example-links"><a routerLink="/explore" [queryParams]="{url: commitUrl}">Explore this commit <span aria-hidden="true">→</span></a><a [href]="studioUrl">Read the spec in Studio <span aria-hidden="true">↗</span></a></div>
+      </div>
+    </section>
+  </div>
+  <section class="local" aria-labelledby="local-title">
+    <div><h2 id="local-title">Working on your machine?</h2>
+      <p>With Sneat Workbench installed, open the local Cockpit to see your worktrees, agents and machine load.</p>
+    </div>
+    <code><span aria-hidden="true">$ </span>wb cockpit</code>
+    <a href="https://sneat.dev/cockpit/docs/">Local setup guide <span aria-hidden="true">→</span></a>
+  </section>
+</main>
