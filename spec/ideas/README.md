@@ -8,7 +8,8 @@ format: https://specscore.md/ideas-index-specification
 
 | Idea | Status | Date | Owner | Promotes To |
 |------|--------|------|-------|-------------|
-| [Event-driven repository audits](github-event-driven-repository-audits.md) | Draft | 2026-12-02 | ai | — |
+| [blast-radius](blast-radius.md) | Specifying | 2026-12-02 | Sneat Cockpit | blast-radius |
+| [github-event-driven-repository-audits](github-event-driven-repository-audits.md) | Draft | 2026-12-02 | ai | — |
 
 ## Open Questions
 
