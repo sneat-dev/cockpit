@@ -21,12 +21,10 @@ describe('GitHub sign-in feedback', () => {
   }
 
   it('explains a closed popup in the original tab and allows a retry', async () => {
-    const signIn = vi
-      .fn()
-      .mockRejectedValue({
-        code: 'auth/popup-closed-by-user',
-        message: 'private error details',
-      });
+    const signIn = vi.fn().mockRejectedValue({
+      code: 'auth/popup-closed-by-user',
+      message: 'private error details',
+    });
     const { host, fixture, button } = render(signIn);
     button.click();
     await fixture.whenStable();
@@ -35,7 +33,7 @@ describe('GitHub sign-in feedback', () => {
     expect(status.textContent).toContain('window closed');
     expect(status.textContent).toContain('auth/popup-closed-by-user');
     expect(status.textContent).not.toContain('private error details');
-    expect(status.querySelector('a')?.getAttribute('href')).toContain(
+    expect(host.querySelector('a')?.getAttribute('href')).toContain(
       'method=other',
     );
     expect(button.disabled).toBe(false);
@@ -43,17 +41,21 @@ describe('GitHub sign-in feedback', () => {
 
   it('reveals existing sign-in methods on an account collision', async () => {
     const { fixture, host, button } = render(
-      vi
-        .fn()
-        .mockRejectedValue({
-          code: 'auth/account-exists-with-different-credential',
-        }),
+      vi.fn().mockRejectedValue({
+        code: 'auth/account-exists-with-different-credential',
+      }),
     );
     const reveal = vi.fn();
     fixture.componentInstance.showOtherMethods.subscribe(reveal);
     button.click();
     await fixture.whenStable();
     expect(reveal).toHaveBeenCalledOnce();
+    expect(host.querySelector('[role=status]')?.textContent).toContain(
+      'Sign in to your existing Sneat account',
+    );
+    expect(host.querySelector('a')?.getAttribute('href')).toContain(
+      'githubRecovery=1',
+    );
     expect(host.querySelector('code')?.textContent).toBe(
       'auth/account-exists-with-different-credential',
     );
@@ -71,8 +73,12 @@ describe('GitHub sign-in feedback', () => {
       );
       const { fixture, host, button } = render(signIn);
       button.click();
+      fixture.detectChanges();
+      expect(host.querySelector('[role=status]')?.textContent).toContain(
+        'Finish signing in in the GitHub window',
+      );
       button.click();
-      vi.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(15_000);
       fixture.detectChanges();
       expect(host.querySelector('[role=status]')?.textContent).toContain(
         'Still waiting',

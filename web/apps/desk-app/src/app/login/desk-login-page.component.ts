@@ -95,11 +95,20 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   repository to review.
                 </p>
               }
+              @if (isGitHubRecovery()) {
+                <p class="desk-return-note" role="status">
+                  Sign in with the method you used for your Sneat account.
+                  Cockpit will open the repository picker so you can connect
+                  GitHub.
+                </p>
+              }
               @if (hasSneatAuthPanel || isAuditReturn()) {
-                <desk-github-sign-in
-                  [openAudit]="false"
-                  (showOtherMethods)="otherOptions.set(true)"
-                />
+                @if (!isGitHubRecovery()) {
+                  <desk-github-sign-in
+                    [openAudit]="false"
+                    (showOtherMethods)="otherOptions.set(true)"
+                  />
+                }
                 @if (hasSneatAuthPanel) {
                   <details
                     #other
@@ -148,6 +157,9 @@ export class DeskLoginPageComponent {
   });
   protected readonly otherOptions = linkedSignal(
     () => this.params().get('method') === 'other',
+  );
+  protected readonly isGitHubRecovery = computed(
+    () => this.params().get('githubRecovery') === '1' && this.isAuditReturn(),
   );
   private readonly returnUrl = computed(() => {
     const requested = this.params().get('returnUrl');

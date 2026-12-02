@@ -22,32 +22,58 @@ import { DeskAuthService } from './desk-auth.service';
       <ion-icon [icon]="githubIcon" aria-hidden="true" />
       {{ pending() ? 'Waiting for GitHub…' : 'Continue with GitHub' }}
     </button>
-    @if (message()) {
-      <div role="status" class="sign-in-feedback">
-        <p>{{ message() }}</p>
-        @if (errorCode()) {
-          <small
-            >Sign-in code: <code>{{ errorCode() }}</code></small
-          >
-        }
-        @if (openAudit()) {
-          <a
-            routerLink="/login"
-            [queryParams]="{ returnUrl: '/github', method: 'other' }"
-          >
-            Use another sign-in method
-          </a>
-        }
-      </div>
+    <div role="status" aria-atomic="true" class="sign-in-feedback">
+      @if (message()) {
+        <div class="notice" [class.notice-action]="recoveryRequired()">
+          @if (recoveryRequired()) {
+            <strong>Sign in to your existing Sneat account</strong>
+          }
+          <p>{{ message() }}</p>
+          @if (errorCode()) {
+            <small
+              >Sign-in code <code>{{ errorCode() }}</code></small
+            >
+          }
+        </div>
+      }
+    </div>
+    @if (offerRecovery() && openAudit()) {
+      <a
+        class="recovery-link"
+        routerLink="/login"
+        [queryParams]="{
+          returnUrl: '/github',
+          method: 'other',
+          githubRecovery: recoveryRequired() ? '1' : null,
+        }"
+      >
+        {{
+          recoveryRequired()
+            ? 'Sign in to your existing account'
+            : 'Use another sign-in method'
+        }}
+      </a>
     }
   `,
   styles: `
+    .notice {
+      max-width: 46ch;
+      margin-top: 0.75rem;
+    }
+    .notice-action {
+      border-inline-start: 3px solid currentColor;
+      padding-inline-start: 0.8rem;
+    }
+    .notice p {
+      margin: 0;
+    }
     .sign-in-feedback small,
-    .sign-in-feedback a {
+    .recovery-link {
       display: block;
       margin-top: 0.4rem;
     }
-    .sign-in-feedback a {
+    .recovery-link {
+      width: fit-content;
       color: inherit;
       text-decoration: underline;
     }
@@ -83,10 +109,6 @@ import { DeskAuthService } from './desk-auth.service';
     ion-icon {
       font-size: 1.2em;
     }
-    p {
-      margin: 0.6rem 0 0;
-      max-width: 46ch;
-    }
     @media (prefers-color-scheme: dark) {
       button {
         background: #b7e5df;
@@ -112,31 +134,40 @@ export class GitHubSignInComponent {
   protected readonly pending = signal(false);
   protected readonly message = signal('');
   protected readonly errorCode = signal('');
+  protected readonly recoveryRequired = signal(false);
+  protected readonly offerRecovery = signal(false);
 
   protected async signIn(): Promise<void> {
     if (this.pending()) return;
     this.pending.set(true);
-    this.message.set('');
+    this.message.set('Finish signing in in the GitHub window.');
+    this.recoveryRequired.set(false);
+    this.offerRecovery.set(false);
     this.errorCode.set('');
     const enteredFrom = this.router.url;
     const reminder = setTimeout(() => {
+      this.offerRecovery.set(true);
       this.message.set(
         'Still waiting for GitHub. If the window has already closed, you can choose another sign-in method.',
       );
-    }, 30_000);
+    }, 15_000);
     const unregister = this.destroyRef.onDestroy(() => clearTimeout(reminder));
     try {
       await this.auth.signInWithGitHub();
+      this.offerRecovery.set(false);
+      this.message.set('GitHub sign-in complete. Opening Cockpit…');
       if (this.openAudit() && this.router.url === enteredFrom) {
         await this.router.navigateByUrl('/github');
       }
     } catch (error) {
+      this.offerRecovery.set(true);
       const failure = signInFailureFromError(error, 'github.com');
       const code = failure.code ?? '';
       if (/^auth\/[a-z0-9-]{1,70}$/.test(code)) this.errorCode.set(code);
       if (code === 'auth/account-exists-with-different-credential') {
+        this.recoveryRequired.set(true);
         this.message.set(
-          'Your email already belongs to a Sneat account. Sign in with the method you used before, then open the GitHub audit to connect GitHub.',
+          'GitHub uses the same email as an existing Sneat account. Use your usual sign-in method, such as Google. In the repository picker, select Connect GitHub if prompted.',
         );
         this.showOtherMethods.emit();
       } else {

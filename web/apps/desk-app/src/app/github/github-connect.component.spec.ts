@@ -31,6 +31,8 @@ describe('Connect GitHub', () => {
       'already in use by another Sneat account',
     ],
     ['auth/popup-blocked', 'Allow pop-ups'],
+    ['auth/provider-already-linked', 'already connected'],
+    ['auth/user-token-expired', 'session expired'],
     ['other', 'could not confirm'],
   ])(
     'reports %s and allows retry without exposing raw provider details',
@@ -43,10 +45,33 @@ describe('Connect GitHub', () => {
       button.click();
       await fixture.whenStable();
       expect(element.textContent).toContain(message);
+      expect(element.querySelector('code')?.textContent).toBe(
+        code.startsWith('auth/') ? code : undefined,
+      );
       expect(element.textContent).not.toContain('private-provider-details');
       expect(button.disabled).toBe(false);
     },
   );
+
+  it('shows popup instructions and reports success for the initiating account', async () => {
+    const { fixture, linkGitHub, button, element } = setup();
+    let complete!: () => void;
+    linkGitHub.mockReturnValue(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const notify = vi.fn();
+    fixture.componentInstance.connected.subscribe(notify);
+    button.click();
+    await fixture.whenStable();
+    expect(element.querySelector('[role=status]')?.textContent).toContain(
+      'Confirm the connection in the GitHub window',
+    );
+    complete();
+    await fixture.whenStable();
+    expect(notify).toHaveBeenCalledExactlyOnceWith('original');
+  });
 
   it('separates pending and failure messages across account changes', async () => {
     const { fixture, linkGitHub, button, user, element } = setup();
