@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ViewEncapsulation,
   computed,
   effect,
   inject,
@@ -42,7 +43,7 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
   ],
   template: `
     <desk-header pageTitle="Sign in" [hideConnectLink]="true" />
-    <ion-content class="cardy">
+    <ion-content>
       <div class="desk-page-container">
         @if (isAuthenticating()) {
           <ion-card>
@@ -88,17 +89,9 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
       </div>
     </ion-content>
   `,
-  styles: `
-    .desk-loading-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .desk-return-note {
-      margin: 0 0 12px;
-    }
-  `,
+  // The shared auth panel and Ionic controls inherit this route's palette.
+  encapsulation: ViewEncapsulation.None,
+  styleUrl: './desk-login-page.component.scss',
 })
 export class DeskLoginPageComponent {
   private readonly auth = inject(DeskAuthService);

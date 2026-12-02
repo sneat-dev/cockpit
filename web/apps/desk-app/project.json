@@ -85,6 +85,7 @@
     },
     "serve-static": {
       "continuous": true,
+      "configurations": { "login-test": { "port": 4215 } },
       "executor": "@nx/web:file-server",
       "options": {
         "buildTarget": "desk-app:build:production",
