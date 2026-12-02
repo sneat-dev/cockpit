@@ -25,7 +25,8 @@ test('web-deploy workflow triggers on workflow edits and pins cf-deploy.yml by c
 });
 
 test('application and compatibility routes preserve machine approval links', async () => {
-  const worker = (await import('../../../worker.mjs')).default;
+  const workerPath = resolve(REPO_ROOT, 'web/worker.mjs');
+  const worker = (await import(workerPath)).default;
   const assets = { fetch: async () => new Response('app') };
   for (const suffix of [
     '/',
