@@ -28,5 +28,6 @@ export const deskAppEnvironmentConfig: IEnvironmentConfig =
       messagingSenderId: '588648831063',
       measurementId: 'G-TYBDTV738R',
     },
-    signInMethod: 'redirect',
+    // The Firebase handler lives on auth.sneat.co, across sites from the SPA.
+    signInMethod: 'popup',
   });

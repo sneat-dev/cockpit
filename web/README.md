@@ -30,7 +30,7 @@ DESK_API_PROXY_TARGET=http://localhost:8080 pnpm serve
 
 `apps/desk-app/src/environments/environment.ts` uses `@sneat/app`'s `appEnvironmentConfig`:
 
-- On non-localhost hosts (`cockpit.sneat.dev`, `*.workers.dev`), it uses the shared Sneat Firebase project (`sneat-eur3-1`) with `authDomain: 'auth.sneat.co'` and full-page redirect sign-in.
+- On non-localhost hosts (`cockpit.sneat.dev`, `*.workers.dev`), it uses the shared Sneat Firebase project (`sneat-eur3-1`) with `authDomain: 'auth.sneat.co'`. A sign-in button opens the shared Firebase handler in a popup and returns the signed-in user to the existing Cockpit tab. Allow the popup when prompted. This configuration follows Firebase’s guidance for cross-site handlers on browsers that partition storage. [Firebase redirect best practices](https://firebase.google.com/docs/auth/web/redirect-best-practices#option_2_switch_to_signinwithpopup).
 - On `localhost` / `127.0.0.1`, `appEnvironmentConfig` switches at runtime to the local Firebase Auth (`127.0.0.1:9099`) and Firestore (`127.0.0.1:8080`) emulators.
 
 ## Verification
