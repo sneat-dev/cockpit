@@ -86,6 +86,14 @@ async function github(
       throw new Error(
         'This GitHub resource is unavailable or no longer public.',
       );
+    if (response.status === 409)
+      throw new Error(
+        'GitHub has no available history for this resource. The repository may be empty.',
+      );
+    if (response.status === 401 && !token)
+      throw new Error(
+        'GitHub did not allow anonymous access to this resource.',
+      );
     if (response.status === 401)
       throw new Error(
         'GitHub authorization has expired. Authorize organization access again.',
@@ -124,66 +132,13 @@ export function publicRepoRead(
   return github(repository(owner, repo) + endpoint, signal);
 }
 
-@Injectable()
-export class GitHubAuditService {
-  private readonly auth = inject(DeskAuthService);
-  private membershipGrant?: { uid: string; token: string };
-
-  constructor() {
-    effect(() => {
-      if (this.membershipGrant?.uid !== this.auth.user()?.uid)
-        this.membershipGrant = undefined;
-    });
-  }
-
-  async account(id: string, signal?: AbortSignal): Promise<GitHubAccount> {
-    if (!/^\d+$/.test(id))
-      throw new Error(
-        'Sign in to Cockpit with GitHub to explore your repositories.',
-      );
-    return (await github('/user/' + id, signal)).json();
-  }
-
-  async authorizeOrganizations(): Promise<void> {
-    const uid = this.auth.user()?.uid;
-    if (!uid) throw new Error('Sign in to Cockpit first.');
-    const token = await this.auth.authorizeGitHubOrganizations();
-    if (this.auth.user()?.uid !== uid)
-      throw new Error('Your Cockpit account changed.');
-    this.membershipGrant = { uid, token };
-  }
-
-  organizations(
-    login: string,
-    page: number,
-    signal?: AbortSignal,
-  ): Promise<Results<GitHubAccount>> {
-    const grant = this.membershipGrant;
-    if (grant && this.auth.user()?.uid === grant.uid)
-      return pageOf('/user/orgs', page, signal, grant.token);
-    return pageOf('/users/' + segment(login) + '/orgs', page, signal);
-  }
-
-  async repos(
-    account: GitHubAccount,
-    page: number,
-    signal?: AbortSignal,
-  ): Promise<Results<GitHubRepo>> {
-    const root = account.type === 'Organization' ? 'orgs' : 'users';
-    const type = root === 'orgs' ? 'public' : 'owner';
-    const result = await pageOf<GitHubRepo>(
-      `/${root}/${segment(account.login)}/repos?sort=pushed&type=${type}`,
-      page,
-      signal,
-    );
-    return {
-      ...result,
-      rows: result.rows.filter(
-        (r) =>
-          r.private === false &&
-          r.owner.login.toLowerCase() === account.login.toLowerCase(),
-      ),
-    };
+// Shared, anonymous transport for repository inspection in both entry points.
+@Injectable({ providedIn: 'root' })
+export class PublicGitHubReader {
+  async repositoryById(id: string, signal: AbortSignal): Promise<Response> {
+    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))
+      throw new Error('Enter a positive numeric GitHub repository ID.');
+    return github('/repositories/' + id, signal);
   }
 
   branches(
@@ -293,5 +248,69 @@ export class GitHubAuditService {
       );
     const bytes = Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0));
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  }
+}
+
+@Injectable()
+export class GitHubAuditService extends PublicGitHubReader {
+  private readonly auth = inject(DeskAuthService);
+  private membershipGrant?: { uid: string; token: string };
+
+  constructor() {
+    super();
+    effect(() => {
+      if (this.membershipGrant?.uid !== this.auth.user()?.uid)
+        this.membershipGrant = undefined;
+    });
+  }
+
+  async account(id: string, signal?: AbortSignal): Promise<GitHubAccount> {
+    if (!/^\d+$/.test(id))
+      throw new Error(
+        'Sign in to Cockpit with GitHub to explore your repositories.',
+      );
+    return (await github('/user/' + id, signal)).json();
+  }
+
+  async authorizeOrganizations(): Promise<void> {
+    const uid = this.auth.user()?.uid;
+    if (!uid) throw new Error('Sign in to Cockpit first.');
+    const token = await this.auth.authorizeGitHubOrganizations();
+    if (this.auth.user()?.uid !== uid)
+      throw new Error('Your Cockpit account changed.');
+    this.membershipGrant = { uid, token };
+  }
+
+  organizations(
+    login: string,
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<Results<GitHubAccount>> {
+    const grant = this.membershipGrant;
+    if (grant && this.auth.user()?.uid === grant.uid)
+      return pageOf('/user/orgs', page, signal, grant.token);
+    return pageOf('/users/' + segment(login) + '/orgs', page, signal);
+  }
+
+  async repos(
+    account: GitHubAccount,
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<Results<GitHubRepo>> {
+    const root = account.type === 'Organization' ? 'orgs' : 'users';
+    const type = root === 'orgs' ? 'public' : 'owner';
+    const result = await pageOf<GitHubRepo>(
+      `/${root}/${segment(account.login)}/repos?sort=pushed&type=${type}`,
+      page,
+      signal,
+    );
+    return {
+      ...result,
+      rows: result.rows.filter(
+        (r) =>
+          r.private === false &&
+          r.owner.login.toLowerCase() === account.login.toLowerCase(),
+      ),
+    };
   }
 }

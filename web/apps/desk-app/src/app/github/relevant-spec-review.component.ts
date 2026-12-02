@@ -6,7 +6,7 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { GitHubAuditService } from './github-audit.service';
+import { PublicGitHubReader } from './github-audit.service';
 import { reviewSpecs, type ReviewChoice } from './github-spec-review';
 
 @Component({
@@ -82,6 +82,7 @@ export class RelevantSpecReviewComponent {
   readonly repo = input.required<string>();
   readonly branch = input.required<string>();
   readonly defaultBranch = input.required<string>();
+  readonly initialReview = input<ReviewChoice>();
   readonly mode = signal<ReviewChoice['kind']>('branch');
   readonly value = signal('');
   readonly busy = signal(false);
@@ -89,7 +90,7 @@ export class RelevantSpecReviewComponent {
   readonly result = signal<Awaited<ReturnType<typeof reviewSpecs>> | undefined>(
     undefined,
   );
-  private readonly api = inject(GitHubAuditService);
+  private readonly api = inject(PublicGitHubReader);
   private request?: AbortController;
 
   constructor() {
@@ -99,7 +100,18 @@ export class RelevantSpecReviewComponent {
       this.repo();
       this.branch();
       this.defaultBranch();
+      const initial = this.initialReview();
       this.clear();
+      if (initial) {
+        this.mode.set(initial.kind);
+        this.value.set(
+          initial.kind === 'commit'
+            ? initial.sha
+            : initial.kind === 'pull'
+              ? initial.number
+              : '',
+        );
+      }
     });
   }
   clear() {

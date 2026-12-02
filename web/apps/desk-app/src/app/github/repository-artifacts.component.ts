@@ -8,7 +8,7 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { GitHubAuditService } from './github-audit.service';
+import { PublicGitHubReader } from './github-audit.service';
 import {
   type Artifact,
   compareRows,
@@ -103,7 +103,7 @@ export class RepositoryArtifactsComponent {
   readonly defaultBranch = input.required<string>();
   readonly defaultSha = input.required<string>();
   readonly privateRepo = input.required<boolean>();
-  private readonly api = inject(GitHubAuditService);
+  private readonly api = inject(PublicGitHubReader);
   private request?: AbortController;
   readonly inventory = signal<Artifact[] | null>(null);
   readonly truncated = signal(false);
