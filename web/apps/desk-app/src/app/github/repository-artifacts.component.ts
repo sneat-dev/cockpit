@@ -198,6 +198,7 @@ export class RepositoryArtifactsComponent {
     }
   }
   scan() {
+    this.comparisonBase.set('');
     this.inventory.set(null);
     this.selected.set(null);
     this.clear();
@@ -213,6 +214,7 @@ export class RepositoryArtifactsComponent {
         tree.tree.filter((t) => t.type === 'blob').map((t) => t.path),
       );
       this.truncated.set(tree.truncated);
+      this.kind.set(artifacts[0]?.kind ?? 'spec');
       this.inventory.set(artifacts);
       const base =
         this.sha() === this.defaultSha()
@@ -224,7 +226,6 @@ export class RepositoryArtifactsComponent {
             )
           : this.defaultSha();
       if (!signal.aborted) this.comparisonBase.set(base ?? '');
-      this.kind.set(artifacts[0]?.kind ?? 'spec');
     });
   }
   selectKind(kind: Artifact['kind']) {

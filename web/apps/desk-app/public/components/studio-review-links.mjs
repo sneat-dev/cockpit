@@ -5,7 +5,8 @@ export function reviewLinks(repository, base = 'HEAD', head = 'WORKTREE', path =
   if (segments?.length !== 3 || segments[0] !== 'github.com' ||
     segments.slice(1).some(part => !/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/.test(part))) return null
   const files = path ? path.split('/') : []
-  if (files.some(part => !part || ['.', '..'].includes(part) || /[\\\u0000-\u001f]/.test(part))) return null
+  if (files.some(part => !part || ['.', '..'].includes(part) || part.includes('\\') ||
+    Array.from(part).some(character => character.codePointAt(0) < 32))) return null
   const studio = new URL('/app/' + [...segments, ...files].map(encodeURIComponent).join('/'), 'https://specscore.studio')
   // Only resolvable forge refs belong in Studio's README/content request.
   if (!['HEAD','WORKTREE'].includes(head)) studio.searchParams.set('ref', head)

@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import {
   ActivatedRoute,
@@ -86,6 +87,7 @@ describe('desk auth return URL and guard', () => {
       }
     }
 
+    const queryParamMap = convertToParamMap({returnUrl: '/connect?code=BCDF-GHJK'});
     await TestBed.configureTestingModule({
       imports: [DeskLoginPageComponent],
       providers: [
@@ -93,11 +95,8 @@ describe('desk auth return URL and guard', () => {
         {
           provide: ActivatedRoute,
           useValue: {
-            snapshot: {
-              queryParamMap: convertToParamMap({
-                returnUrl: '/connect?code=BCDF-GHJK',
-              }),
-            },
+            snapshot: {queryParamMap},
+            queryParamMap: of(queryParamMap),
           },
         },
         { provide: DeskAuthService, useClass: ToggleableAuth },

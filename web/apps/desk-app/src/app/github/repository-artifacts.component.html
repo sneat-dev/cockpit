@@ -165,7 +165,7 @@
         </div>
       }
     }
-    @if (inventory()) {
+    @if (inventory() && comparisonBase()) {
       <details>
         <summary>Compare two code states</summary>
         <p>
@@ -177,19 +177,19 @@
           [attr.base-ref]="comparisonBase()"
           [attr.head-ref]="sha()"
         ></codegrapher-comparison>
-        @if (comparisonBase()) {
-          <specscore-review-links
-            [attr.repository]="'github.com/' + owner() + '/' + repo()"
-            [attr.base-ref]="comparisonBase()"
-            [attr.head-ref]="sha()"
-            [attr.artifact-path]="
-              selected()?.kind === 'spec'
-                ? selected()?.path?.replace('/README.md', '')
-                : ''
-            "
-          ></specscore-review-links>
-        }
+        <specscore-review-links
+          [attr.repository]="'github.com/' + owner() + '/' + repo()"
+          [attr.base-ref]="comparisonBase()"
+          [attr.head-ref]="sha()"
+          [attr.artifact-path]="
+            selected()?.kind === 'spec'
+              ? selected()?.path?.replace('/README.md', '')
+              : ''
+          "
+        ></specscore-review-links>
       </details>
+    } @else if (inventory() && !busy()) {
+      <p>No baseline commit is available for this comparison.</p>
     }
   </section>
 }

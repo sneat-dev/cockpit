@@ -153,7 +153,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   const studio = new URL(
     (await links
       .getByRole('link', { name: 'Open specification in SpecScore Studio' })
-      .getAttribute('href'))!,
+      .getAttribute('href')) ?? '',
   );
   expect(studio.origin + studio.pathname).toBe(
     'https://specscore.studio/app/github.com/alex/demo/spec/features/login',
@@ -165,7 +165,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   const graphLink = new URL(
     (await links
       .getByRole('link', { name: 'Compare revisions in CodeGrapher' })
-      .getAttribute('href'))!,
+      .getAttribute('href')) ?? '',
   );
   expect(graphLink.origin + graphLink.pathname).toBe(
     'https://codegrapher.dev/compare/',
@@ -216,6 +216,12 @@ test('GitHub-linked user audits public branches and switches organization withou
   await expect(
     page.getByText('The default branch contains this branch tip.'),
   ).toBeVisible();
+  await inspector.getByRole('button', { name: 'Inspect repository' }).click();
+  await expect(
+    inspector.getByText('No baseline commit is available for this comparison.'),
+  ).toBeVisible();
+  await expect(inspector.locator('codegrapher-comparison')).toHaveCount(0);
+  await expect(inspector.locator('specscore-review-links')).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Authorize organization access' })
     .click();
