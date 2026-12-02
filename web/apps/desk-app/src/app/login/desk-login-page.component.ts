@@ -120,6 +120,7 @@ export class DeskLoginPageComponent {
     return requested ? sanitizeReturnUrl(requested) : (readPendingReturnUrl() ?? '/');
   });
   private navigated = false;
+  private sawSignedOut = false;
 
   protected readonly isAuthenticating = computed(
     () => this.auth.status() === 'authenticating',
@@ -136,12 +137,20 @@ export class DeskLoginPageComponent {
       const resolved = this.returnUrl();
       if (status !== 'authenticated') {
         this.navigated = false;
-        if (resolved !== '/') savePendingReturnUrl(resolved);
+        if (status === 'notAuthenticated') {
+          this.sawSignedOut = true;
+          if (resolved !== '/') savePendingReturnUrl(resolved);
+        }
       } else if (!this.navigated) {
         this.navigated = true;
-        markFreshSignIn();
-        const target = consumePendingReturnUrl() ?? resolved;
-        void this.router.navigateByUrl(target, { replaceUrl: true });
+        const pending = consumePendingReturnUrl();
+        // Only a connection that actually went through sign-in should suppress
+        // a second automatic reauthentication after a 401.
+        if (resolved.split('?')[0] === '/connect' && (this.sawSignedOut || pending === resolved)) {
+          markFreshSignIn();
+        }
+        this.sawSignedOut = false;
+        void this.router.navigateByUrl(resolved, { replaceUrl: true });
       }
     });
   }

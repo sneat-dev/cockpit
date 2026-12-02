@@ -39,7 +39,7 @@ describe('desk auth return URL and guard', () => {
     class SignedOutAuth extends DeskAuthService {
       readonly status = signal<DeskAuthStatus>('notAuthenticated').asReadonly();
       readonly user = signal<DeskAuthUser | null>(null).asReadonly();
-      override signInWithGitHub = vi.fn(async () => {});
+      override signInWithGitHub = vi.fn(async () => undefined);
 
       override async waitForResolution(): Promise<DeskAuthStatus> {
         return 'notAuthenticated';
@@ -80,7 +80,7 @@ describe('desk auth return URL and guard', () => {
     class ToggleableAuth extends DeskAuthService {
       override readonly status = statusSignal.asReadonly();
       override readonly user = userSignal.asReadonly();
-      override signInWithGitHub = vi.fn(async () => {});
+      override signInWithGitHub = vi.fn(async () => undefined);
 
       override async waitForResolution(): Promise<DeskAuthStatus> {
         return statusSignal();
@@ -128,4 +128,24 @@ describe('desk auth return URL and guard', () => {
 
     sessionStorage.clear();
   });
+  it('uses the explicit audit link ahead of an old machine approval on an existing session', async () => {
+    sessionStorage.setItem('desk:auth:returnUrl', '/connect?code=OLD');
+    clearFreshSignIn();
+    const queryParamMap = convertToParamMap({ returnUrl: '/github?review=next' });
+    await TestBed.configureTestingModule({
+      imports: [DeskLoginPageComponent],
+      providers: [
+        provideRouter([]),
+        { provide: DeskAuthService, useValue: { status: signal('authenticated') } },
+        { provide: ActivatedRoute, useValue: { snapshot: {queryParamMap}, queryParamMap: of(queryParamMap) } },
+      ],
+    }).compileComponents();
+
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    TestBed.createComponent(DeskLoginPageComponent).detectChanges();
+    expect(navigate).toHaveBeenCalledWith('/github?review=next', { replaceUrl: true });
+    expect(sessionStorage.getItem('desk:auth:returnUrl')).toBeNull();
+    expect(hasFreshSignIn()).toBe(false);
+  });
+
 });
