@@ -42,6 +42,10 @@ import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
 export class GitHubAuditPageComponent {
   private readonly api = inject(GitHubAuditService);
   private readonly auth = inject(DeskAuthService);
+  protected readonly connectedUid = signal('');
+  protected readonly justConnectedGitHub = computed(
+    () => !!this.connectedUid() && this.auth.user()?.uid === this.connectedUid() && !!this.githubId(),
+  );
   protected readonly githubId = computed(() => this.auth.user()?.githubId);
   protected readonly self = resource({
     params: this.githubId,

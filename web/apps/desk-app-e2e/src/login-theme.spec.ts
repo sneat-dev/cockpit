@@ -74,3 +74,20 @@ test('keeps native fields, cards and provider labels readable as the system them
   const input = page.locator('ion-input input[type=password]');
   expect((await input.boundingBox())?.width).toBeGreaterThan(85);
 });
+
+test('opens the existing-account sign-in options from GitHub recovery', async ({
+  page,
+}) => {
+  await page.goto('/login?returnUrl=%2Fgithub&method=other&githubRecovery=1');
+  await expect(
+    page.getByText('Sign in with the method you used for your Sneat account.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Login with Google', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Continue with GitHub' }),
+  ).toHaveCount(0);
+});

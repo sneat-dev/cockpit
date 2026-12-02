@@ -6,8 +6,15 @@
       Explore public repositories and compare branch tips with the default
       branch. This view reads directly from GitHub.
     </p>
+    <div role="status">
+      @if (justConnectedGitHub()) {
+        <p>GitHub connected to your Sneat account.</p>
+      }
+    </div>
     @if (!githubId()) {
-      <desk-github-connect />
+      <desk-github-connect (connected)="connectedUid.set($event)" />
+    } @else if (self.isLoading()) {
+      <p role="status">Loading your GitHub account…</p>
     } @else if (self.error(); as err) {
       <p role="alert">{{ err.message }}</p>
       <button (click)="self.reload()">Retry account</button>
