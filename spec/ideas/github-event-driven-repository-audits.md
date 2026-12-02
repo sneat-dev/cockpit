@@ -35,6 +35,14 @@ Watch one selected repository. Subscribe to branch pushes, PR state changes and 
 
 The hosted service must recheck the user's repository access, installation selection and workspace binding before exposing private data or related links. The proposed paid hosted tier would add a separate entitlement for private repositories. Public browsing stays free without an installation. Self-hosted Cockpit remains free under Apache 2.0. On revocation, suspension or visibility change, suppress cached content until access is revalidated and expire data according to the retention policy. Only send authorized, minimal revision identifiers downstream. Keep App tokens and raw webhook bodies out of the browser and specialist links.
 
+### Optional public pull-request change report
+
+A maintainer can separately enable a named **CodeGrapher change report**. Publish a GitHub Check on the reviewed commit with a useful summary and a public link to the exact base and head. Keep interactive public browsing free without enrollment. Request checks write permission only for this feature. Offer one updated PR comment for actionable findings if maintainers explicitly enable comments, and an author-triggered follow-up issue. Avoid automatic promotional issues, repeated comments and new CI requirements.
+
+Start the downstream section with “Consumers to check” for a Go library whose exported interface changed. Reuse SpecScore Studio's indexed direct manifest dependencies. Display the package, declared version and a permalink to each known consumer's manifest. Where a resolved symbol or implementation reference exists at the consumer commit, link to that file and line. Label this as usage evidence. Manifest-only evidence cannot show whether adopting the candidate will break a build. Report the scope of the index and its revision. Publish only public consumer evidence in a public check, including the counts.
+
+Offer a manual verification for a selected consumer. Run its baseline and candidate under equivalent toolchains and dependency settings in an isolated checkout. Report a verified incompatibility only when the baseline passes and the candidate fails with a diagnostic attributable to the interface change. An already failing baseline or unavailable dependencies gives an inconclusive result. This expensive step is optional. [GitHub Checks API](https://docs.github.com/en/rest/checks/runs#create-a-check-run).
+
 ## Not Doing (and Why)
 
 - Automatic land, retire, close, comment or agent dispatch — events invalidate evidence and every mutation still requires a deliberate action.
