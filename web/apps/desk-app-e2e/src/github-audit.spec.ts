@@ -295,12 +295,7 @@ test('restores the requested audit after Sneat sign-in', async ({ page }) => {
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page).toHaveURL(/login\?returnUrl=%2Fgithub/);
-  await expect(
-    page.getByText('Choose GitHub to explore your repositories and branches.'),
-  ).toBeVisible();
-  await page.evaluate(() =>
-    (window as Window & { __deskE2eSignIn(): void }).__deskE2eSignIn(),
-  );
+  await page.getByRole('button', { name: 'Continue with GitHub' }).click();
   await expect(page).toHaveURL(/\/github$/);
   await expect(
     page.getByRole('heading', { name: 'alex repositories' }),

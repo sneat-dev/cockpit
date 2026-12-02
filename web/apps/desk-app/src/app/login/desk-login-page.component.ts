@@ -72,15 +72,17 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
                   </ion-text>
                 </p>
               }
-              @if (isAuditReturn() && hasSneatAuthPanel) {
+              @if (isAuditReturn()) {
                 <p class="desk-return-note">Choose your GitHub account or organization, then select a repository to review.</p>
                 <desk-github-sign-in [openAudit]="false" />
-                <details #other class="desk-other-sign-in" (toggle)="otherOptions.set(other.open)">
-                  <summary>Other sign-in options</summary>
-                  @if (otherOptions()) {
-                    <sneat-auth-panel [showIntro]="false" />
-                  }
-                </details>
+                @if (hasSneatAuthPanel) {
+                  <details #other class="desk-other-sign-in" (toggle)="otherOptions.set(other.open)">
+                    <summary>Other sign-in options</summary>
+                    @if (otherOptions()) {
+                      <sneat-auth-panel [showIntro]="false" />
+                    }
+                  </details>
+                }
               } @else if (hasSneatAuthPanel) {
                 <sneat-auth-panel [showIntro]="!isConnectReturn()" />
               } @else {
