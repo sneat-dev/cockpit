@@ -136,7 +136,7 @@ describe('desk auth return URL and guard', () => {
       imports: [DeskLoginPageComponent],
       providers: [
         provideRouter([]),
-        { provide: DeskAuthService, useValue: { status: signal('authenticated') } },
+        { provide: DeskAuthService, useValue: { status: signal('authenticated'), user: signal({uid: 'existing-user'}) } },
         { provide: ActivatedRoute, useValue: { snapshot: {queryParamMap}, queryParamMap: of(queryParamMap) } },
       ],
     }).compileComponents();
