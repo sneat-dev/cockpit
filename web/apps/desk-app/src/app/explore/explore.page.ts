@@ -5,6 +5,7 @@ import {
   inject,
   linkedSignal,
   resource,
+  signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -40,9 +41,13 @@ export class ExplorePage {
     () => this.params().get('url')?.trim() || '',
   );
   protected readonly entry = linkedSignal(this.query);
+  private readonly submission = signal(0);
   protected readonly selection = resource({
-    params: () => this.query() || undefined,
-    loader: async ({ params: input, abortSignal }) => {
+    params: () => {
+      const input = this.query();
+      return input ? { input, submission: this.submission() } : undefined;
+    },
+    loader: async ({ params: { input }, abortSignal }) => {
       const target = parseGitHubTarget(input);
       const repo = await resolveRepository(
         this.reader,
@@ -67,8 +72,7 @@ export class ExplorePage {
     event.preventDefault();
     const url = this.entry().trim();
     if (url === this.query()) {
-      if (this.selection.error()) this.selection.reload();
-      else if (this.details.error()) this.details.reload();
+      this.submission.update((n) => n + 1);
       return;
     }
     void this.router.navigate(['/explore'], { queryParams: { url } });
