@@ -27,6 +27,11 @@ import { DeskAuthService } from './desk-auth.service';
         <div class="notice" [class.notice-action]="recoveryRequired()">
           @if (recoveryRequired()) {
             <strong>Sign in to your existing Sneat account</strong>
+            @if (recoveryEmail(); as email) {
+              <p class="recovery-email">
+                Email to use <b>{{ email }}</b>
+              </p>
+            }
           }
           <p>{{ message() }}</p>
           @if (errorCode()) {
@@ -66,6 +71,9 @@ import { DeskAuthService } from './desk-auth.service';
     }
     .notice p {
       margin: 0;
+    }
+    .recovery-email {
+      overflow-wrap: anywhere;
     }
     .sign-in-feedback small,
     .recovery-link {
@@ -135,6 +143,7 @@ export class GitHubSignInComponent {
   protected readonly message = signal('');
   protected readonly errorCode = signal('');
   protected readonly recoveryRequired = signal(false);
+  protected readonly recoveryEmail = signal('');
   protected readonly offerRecovery = signal(false);
 
   protected async signIn(): Promise<void> {
@@ -142,6 +151,7 @@ export class GitHubSignInComponent {
     this.pending.set(true);
     this.message.set('Finish signing in in the GitHub window.');
     this.recoveryRequired.set(false);
+    this.recoveryEmail.set('');
     this.offerRecovery.set(false);
     this.errorCode.set('');
     const enteredFrom = this.router.url;
@@ -166,6 +176,11 @@ export class GitHubSignInComponent {
       if (/^auth\/[a-z0-9-]{1,70}$/.test(code)) this.errorCode.set(code);
       if (code === 'auth/account-exists-with-different-credential') {
         this.recoveryRequired.set(true);
+        const email = (error as { customData?: { email?: unknown } })
+          ?.customData?.email;
+        if (typeof email === 'string' && /^[^\s@]+@[^\s@]+$/.test(email)) {
+          this.recoveryEmail.set(email);
+        }
         this.message.set(
           'GitHub uses the same email as an existing Sneat account. Use your usual sign-in method, such as Google. In the repository picker, select Connect GitHub if prompted.',
         );

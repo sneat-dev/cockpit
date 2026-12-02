@@ -39,27 +39,34 @@ describe('GitHub sign-in feedback', () => {
     expect(button.disabled).toBe(false);
   });
 
-  it('reveals existing sign-in methods on an account collision', async () => {
-    const { fixture, host, button } = render(
-      vi.fn().mockRejectedValue({
-        code: 'auth/account-exists-with-different-credential',
-      }),
-    );
-    const reveal = vi.fn();
-    fixture.componentInstance.showOtherMethods.subscribe(reveal);
-    button.click();
-    await fixture.whenStable();
-    expect(reveal).toHaveBeenCalledOnce();
-    expect(host.querySelector('[role=status]')?.textContent).toContain(
-      'Sign in to your existing Sneat account',
-    );
-    expect(host.querySelector('a')?.getAttribute('href')).toContain(
-      'githubRecovery=1',
-    );
-    expect(host.querySelector('code')?.textContent).toBe(
-      'auth/account-exists-with-different-credential',
-    );
-  });
+  it.each([undefined, 'developer@example.invalid'])(
+    'reveals existing sign-in methods on an account collision with email %s',
+    async (email) => {
+      const { fixture, host, button } = render(
+        vi.fn().mockRejectedValue({
+          code: 'auth/account-exists-with-different-credential',
+        }),
+      );
+      const reveal = vi.fn();
+      fixture.componentInstance.showOtherMethods.subscribe(reveal);
+      button.click();
+      await fixture.whenStable();
+      expect(reveal).toHaveBeenCalledOnce();
+      expect(host.querySelector('[role=status]')?.textContent).toContain(
+        'Sign in to your existing Sneat account',
+      );
+      expect(host.querySelector('a')?.getAttribute('href')).toContain(
+        'githubRecovery=1',
+      );
+      expect(host.querySelector('code')?.textContent).toBe(
+        'auth/account-exists-with-different-credential',
+      );
+      expect(host.querySelector('.recovery-email b')?.textContent).toBe(email);
+      expect(host.querySelector('a')?.getAttribute('href')).not.toContain(
+        'example.invalid',
+      );
+    },
+  );
 
   it('keeps a slow popup pending and never submits it twice', async () => {
     vi.useFakeTimers();
