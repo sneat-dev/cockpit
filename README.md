@@ -1,12 +1,20 @@
 # Sneat Cockpit
 
-Sneat Cockpit is a development control centre for machines, repositories, worktrees and AI coding agents. This repository contains the signed-in web application and its Go service. Cockpit is open source and free to self-host under the [Apache License 2.0](LICENSE).
+Sneat Cockpit is a development control centre for machines, repositories, worktrees and AI coding agents. This repository contains the hosted web application and its Go service. Cockpit is open source and free to self-host under the [Apache License 2.0](LICENSE).
 
 [Explore Cockpit](https://sneat.dev/cockpit/) · [Open the app](https://cockpit.sneat.dev/) · [Getting started](https://sneat.dev/cockpit/docs/)
 
 ## Connect a machine
 
-Install [Sneat Workbench](https://sneat.dev/workbench/#install) on the machine. If `wb cockpit --help` lists `connect`, run `wb cockpit connect`. For releases that expose `wb desk connect`, use `wb desk connect --desk https://cockpit.sneat.dev`. Sign in to Sneat and review the machine, sharing level and eligible spaces before approving its code. The running CLI receives the result. For the local workspace, run `wb cockpit` to inspect tasks, repositories, worktrees, agents and machine metrics. The local web app is [embedded in Workbench](https://github.com/sneat-dev/wb/tree/main/cockpit/web) and runs independently of the hosted sign-in flow.
+Install the [current Sneat Workbench release](https://sneat.dev/workbench/#install) on the machine. Run:
+
+```sh
+wb desk connect --desk https://cockpit.sneat.dev
+```
+
+Sign in to Cockpit in the browser, review what the machine will share, and approve its code. The running CLI receives the result. In Cockpit, **My machines** shows your connected machines. Use **Connect machine** to connect another one.
+
+The released Workbench CLI uses the `desk` subcommand for hosted machine enrollment. The `wb cockpit` command opens the [local control centre](https://github.com/sneat-dev/wb/tree/main/cockpit/web) for tasks, repositories, worktrees, agents and machine metrics.
 
 ## Run your own copy
 

@@ -59,14 +59,8 @@ import { reviewSpecs, type ReviewChoice } from './github-spec-review';
         display: inline-flex;
         align-items: center;
         min-height: 2rem;
-        color: #174e9c;
+        color: var(--desk-link, LinkText);
         text-decoration: underline;
-      }
-      @media (prefers-color-scheme: dark) {
-        .links a,
-        .evidence a {
-          color: #9bc9ff;
-        }
       }
       dt {
         font-weight: 600;

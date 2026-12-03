@@ -2,6 +2,23 @@
 
 This Go module implements the `desk` extension for Sneat Cockpit (`spec/features/desk-ingest` and the Ingest-owned records of `spec/features/desk-spaces`). `sneat-co/sneat-go` mounts `deskext.Extension()` and only wires host configuration.
 
+## Cockpit appearance
+
+The browser reads `GET /v0/desk/preferences/theme` with a Firebase ID token in
+the Authorization bearer header. A new account receives `{}`. To save a theme,
+send `PUT` to the same URL with a body such as `{"theme":"dark"}`. The available
+choices are `system`, `light`, and `dark`. Success returns the saved choice.
+Both methods return `Cache-Control: private, no-store`.
+
+The backend selects `users/{verifiedFirebaseUID}/ext/desk/preferences/appearance`
+using the authenticated viewer. The Firestore document contains only the theme.
+Signed-out choices remain in browser storage. The browser caches signed-in
+choices separately per account. A failed account save can be retried from the
+switcher or on the next sign-in to that account.
+
+Cross-device settings require the host to run a backend version containing this
+route. The switcher reports when account synchronization is unavailable.
+
 ## Hosting & Origin Secret
 
 - **Known hosts:** `cockpit.sneat.dev` and `desk.sneat.dev` (existing clients). Newly issued verification links always use the canonical Cockpit origin.

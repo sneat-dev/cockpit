@@ -33,7 +33,6 @@ import {
   consumeFreshSignIn,
   savePendingReturnUrl,
 } from '../auth/desk-auth.service';
-import { DeskHeaderComponent } from '../shared/desk-header.component';
 import {
   DeskConnectApiService,
   classifyDeskApiError,
@@ -94,7 +93,6 @@ export const AUTH_VERIFICATION_ERROR_MESSAGE =
   imports: [
     DatePipe,
     RouterLink,
-    DeskHeaderComponent,
     IonContent,
     IonCard,
     IonCardContent,

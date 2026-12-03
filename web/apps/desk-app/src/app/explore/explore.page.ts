@@ -10,7 +10,6 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { IonContent } from '@ionic/angular/ion-content';
-import { DeskHeaderComponent } from '../shared/desk-header.component';
 import { PublicGitHubReader } from '../github/github-audit.service';
 import { RepositoryArtifactsComponent } from '../github/repository-artifacts.component';
 import { RelevantSpecReviewComponent } from '../github/relevant-spec-review.component';
@@ -21,7 +20,6 @@ import { inspectRevision, resolveRepository } from './public-inspection';
   selector: 'desk-explore-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DeskHeaderComponent,
     IonContent,
     RouterLink,
     RelevantSpecReviewComponent,

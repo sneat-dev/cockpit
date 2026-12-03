@@ -86,8 +86,10 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
 
   // 1. Signed-in home page loads and links to /connect
   await page.goto('/');
-  await expect(page.getByText('Connect a development machine')).toBeVisible();
-  await expect(page.getByText('wb cockpit connect')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My machines' })).toBeVisible();
+  await page.getByTestId('home-connect-link').click();
+  await expect(page.getByText('wb desk connect --desk https://cockpit.sneat.dev', { exact: true })).toBeVisible();
+  await expect(page.getByText('Using an older Workbench release?', { exact: false })).toHaveCount(0);
 
   // 2. Approve journey via /connect?code=BCDF-GHJK
   await page.goto('/connect?code=BCDF-GHJK');
@@ -141,6 +143,7 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
   );
 
   // 5. Sign out from the header
+  await page.getByTestId('account-menu-button').click();
   await page.getByTestId('sign-out-button').click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByTestId('signed-out-message')).toBeVisible();
