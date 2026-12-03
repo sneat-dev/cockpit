@@ -43,6 +43,7 @@ describe('Public GitHub repository targets', () => {
       url,
       url + '/',
       url + '.git/',
+      'github.com/' + slug,
       '  ' + url + '  ',
     ]) {
       expect(parseGitHubTarget(input)).toEqual({

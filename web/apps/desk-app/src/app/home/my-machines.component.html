@@ -1,0 +1,33 @@
+<section class="machines" aria-label="My machines">
+  <header class="card-heading">
+    <h2>My machines</h2>
+    <a data-testid="home-connect-link" routerLink="/connect"><span aria-hidden="true">+</span> Connect machine</a>
+  </header>
+  @if (machines.error()) {
+    <div class="machine-status" role="status">
+      <h3>Machine list unavailable</h3>
+      <p>Cockpit couldn’t load the machines connected to your account.</p>
+      <button type="button" (click)="machines.reload()">Retry</button>
+    </div>
+  } @else if (machines.hasValue()) {
+    @if (machines.value().length) {
+      <ul class="machine-list">
+        @for (machine of machines.value(); track machine.id) {
+          <li><div><strong>{{ machine.name }}</strong>
+              @if (machine.platform) { <small>{{ machine.platform }}</small> }
+            </div>
+            @if (machine.state) { <span class="state">{{ machine.state }}</span> }
+          </li>
+        }
+      </ul>
+    } @else {
+      <div class="machine-status">
+        <h3>No machines connected yet.</h3>
+        <p>Connect your workstation to publish its activity to your account.</p>
+        <a class="empty-connect" routerLink="/connect">Connect machine</a>
+      </div>
+    }
+  } @else {
+    <p class="machine-status" role="status">Loading your machines…</p>
+  }
+</section>

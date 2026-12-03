@@ -37,6 +37,9 @@ test('signed-out repository ID and deep link inspect public data without credent
   await expect(
     page.getByRole('heading', { name: 'example/demo' }),
   ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Explore a public repository' }),
+  ).toBeHidden();
   await expect(page.getByRole('link', { name: head })).toHaveAttribute(
     'href',
     'https://github.com/example/demo/commit/' + head,
@@ -93,6 +96,9 @@ test('a late read cannot replace the next repository or invalid URL', async ({
   await expect(
     page.getByRole('heading', { name: 'example/empty' }),
   ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Explore a public repository' }),
+  ).toBeHidden();
   await page
     .getByLabel('GitHub repository URL or ID')
     .fill('https://other.example/o/r');
@@ -144,9 +150,8 @@ test('resubmitting the same branch retries failed reads and observes a moved tip
   expect([metadataReads, branchReads]).toEqual([4, 3]);
   await expect(page).toHaveURL(
     (url) =>
-      url.pathname === '/explore' &&
-      url.searchParams.get('url') ===
-        'https://github.com/example/demo/tree/main',
+      url.pathname === '/repo/github.com/example/demo' &&
+      url.searchParams.get('branch') === 'main',
   );
 });
 

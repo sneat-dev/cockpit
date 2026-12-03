@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { repositoryCommands } from '../../explore/repository-navigation.service';
 
 @Component({
   selector: 'desk-public-demo-repositories',
@@ -11,7 +12,7 @@ import { RouterLink } from '@angular/router';
       <ul>
         @for (example of examples; track example.repo) {
           <li>
-            <a routerLink="/explore" [queryParams]="{ url: example.repo }">
+            <a [routerLink]="example.commands">
               {{ example.name }} <span aria-hidden="true">→</span>
             </a>
             <p>{{ example.subject }}</p>
@@ -45,5 +46,11 @@ export class PublicDemoRepositoriesComponent {
       repo: 'ingitdb/ingitdb',
       subject: 'Git-backed database',
     },
-  ];
+  ].map((example) => {
+    const [org, repo] = example.repo.split('/');
+    return {
+      ...example,
+      commands: repositoryCommands({ host: 'github.com', org, repo }),
+    };
+  });
 }

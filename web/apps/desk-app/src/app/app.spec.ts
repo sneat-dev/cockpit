@@ -47,13 +47,14 @@ describe('App', () => {
     expect(welcome.canMatch).toBeUndefined();
   });
 
-  it('keeps machine connection and repository selection protected and public exploration accessible', () => {
-    const connect = appRoutes.find((r) => r.path === 'connect');
-    const login = appRoutes.find((r) => r.path === 'login');
-
-    expect(appRoutes.find((r) => r.path === 'explore')?.canActivate).toBeUndefined();
-    expect(appRoutes.find((r) => r.path === 'github')?.canActivate).toContain(deskAuthGuard);
-    expect(connect?.canActivate).toContain(deskAuthGuard);
-    expect(login?.canActivate).toBeUndefined();
+  it('protects connection approval and leaves repository and machine navigation accessible', () => {
+    const route = (path: string) => appRoutes.find((candidate) => candidate.path === path);
+    for (const path of ['explore', 'repo/:host/:org/:repo', 'repositories', 'machines']) {
+      expect(route(path)).toBeDefined();
+      expect(route(path)?.canActivate ?? []).not.toContain(deskAuthGuard);
+    }
+    expect(route('github')?.redirectTo).toBeDefined();
+    expect(route('connect')?.canActivate).toContain(deskAuthGuard);
+    expect(route('login')?.canActivate).toBeUndefined();
   });
 });

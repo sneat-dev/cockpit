@@ -1,4 +1,11 @@
 .audit {
+  --paper: var(--desk-surface);
+  --surface: var(--desk-surface-raised);
+  --ink: var(--desk-text);
+  --muted: var(--desk-text-muted);
+  --accent: var(--desk-link);
+  --line: var(--desk-border);
+  --field-line: var(--desk-text-muted);
   max-width: 60rem;
   margin-inline: auto;
   padding: 1.25rem clamp(1rem, 3vw, 2rem) 4rem;

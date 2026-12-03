@@ -1,13 +1,23 @@
 import { inject } from '@angular/core';
-import { Route } from '@angular/router';
+import { Route, Router } from '@angular/router';
 import { DeskAuthService } from './auth/desk-auth.service';
 import { deskAuthGuard } from './auth/desk-auth.guard';
+
+import {
+  normalizeRepositoryPath,
+  redirectNamedExplore,
+} from './explore/repository-navigation.service';
 
 export const appRoutes: Route[] = [
   {
     path: '',
     pathMatch: 'full',
-    canMatch: [() => inject(DeskAuthService).waitForResolution().then((status) => status === 'authenticated')],
+    canMatch: [
+      () =>
+        inject(DeskAuthService)
+          .waitForResolution()
+          .then((status) => status === 'authenticated'),
+    ],
     loadComponent: () =>
       import('./home/desk-home-page.component').then(
         (m) => m.DeskHomePageComponent,
@@ -18,19 +28,51 @@ export const appRoutes: Route[] = [
   {
     path: '',
     pathMatch: 'full',
-    loadComponent: () => import('./welcome/public-welcome.component').then((m) => m.PublicWelcomeComponent),
+    loadComponent: () =>
+      import('./welcome/public-welcome.component').then(
+        (m) => m.PublicWelcomeComponent,
+      ),
     title: 'Sneat Cockpit',
   },
   {
     path: 'explore',
-    loadComponent: () => import('./explore/explore.page').then((m) => m.ExplorePage),
+    canActivate: [redirectNamedExplore],
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+    loadComponent: () =>
+      import('./explore/explore.page').then((m) => m.ExplorePage),
     title: 'Explore a public repository · Sneat Cockpit',
   },
   {
+    path: 'repo/:host/:org/:repo',
+    canActivate: [normalizeRepositoryPath],
+    loadComponent: () =>
+      import('./explore/explore.page').then((m) => m.ExplorePage),
+    title: 'Repository · Sneat Cockpit',
+  },
+  {
     path: 'github',
-    canActivate: [deskAuthGuard],
-    loadComponent: () => import('./github/github-audit-page.component').then(m => m.GitHubAuditPageComponent),
-    title: 'GitHub repository audit · Sneat Cockpit',
+    pathMatch: 'full',
+    redirectTo: ({ queryParams, fragment }) =>
+      inject(Router).createUrlTree(['/repositories'], {
+        queryParams,
+        fragment: fragment ?? undefined,
+      }),
+  },
+  {
+    path: 'repositories',
+    loadComponent: () =>
+      import('./github/github-audit-page.component').then(
+        (m) => m.GitHubAuditPageComponent,
+      ),
+    title: 'Repositories · Sneat Cockpit',
+  },
+  {
+    path: 'machines',
+    loadComponent: () =>
+      import('./home/machines-page.component').then(
+        (m) => m.MachinesPageComponent,
+      ),
+    title: 'Machines · Sneat Cockpit',
   },
   {
     path: 'connect',

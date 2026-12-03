@@ -177,7 +177,7 @@ export class DeskLoginPageComponent {
   );
 
   protected readonly isAuditReturn = computed(
-    () => this.returnUrl().split('?')[0] === '/github',
+    () => ['/repositories', '/github'].includes(this.returnUrl().split(/[?#]/, 1)[0]),
   );
 
   private readonly otherMethods =

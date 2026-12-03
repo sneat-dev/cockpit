@@ -31,7 +31,7 @@
             }
           </ul>
         </details>
-        <div class="example-links"><a routerLink="/explore" [queryParams]="{url: commitUrl}">Explore this commit <span aria-hidden="true">→</span></a><a [href]="studioUrl">Read the spec in Studio <span aria-hidden="true">↗</span></a></div>
+        <div class="example-links"><a [routerLink]="commitRepository" [queryParams]="{commit: revision}">Explore this commit <span aria-hidden="true">→</span></a><a [href]="studioUrl">Read the spec in Studio <span aria-hidden="true">↗</span></a></div>
       </div>
     </section>
   </div>

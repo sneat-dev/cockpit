@@ -118,7 +118,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   await page.goto('/');
   await page.getByTestId('github-audit-link').click();
   await expect(
-    page.getByRole('heading', { name: 'GitHub repository audit' }),
+    page.getByRole('heading', { name: 'Repositories', exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'open-tools' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'secret' })).toHaveCount(0);
@@ -292,12 +292,12 @@ test('restores the requested audit after Sneat sign-in', async ({ page }) => {
   // A full reload initializes the E2E auth fixture again: navigate in this tab
   // through Angular's router by preserving the return URL on the login route.
   await page.evaluate(() => {
-    window.history.pushState(null, '', '/github');
+    window.history.pushState(null, '', '/login?returnUrl=%2Frepositories');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page).toHaveURL(/login\?returnUrl=%2Fgithub/);
+  await expect(page).toHaveURL(/login\?returnUrl=%2Frepositories/);
   await page.getByRole('button', { name: 'Continue with GitHub' }).click();
-  await expect(page).toHaveURL(/\/github$/);
+  await expect(page).toHaveURL(/\/repositories$/);
   await expect(
     page.getByRole('heading', { name: 'alex repositories' }),
   ).toBeVisible();

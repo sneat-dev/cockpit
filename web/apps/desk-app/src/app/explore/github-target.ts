@@ -18,7 +18,10 @@ export const validRepo = (value: string) =>
   value !== '..';
 
 export function parseGitHubTarget(input: string): GitHubTarget {
-  const value = input.trim();
+  const trimmed = input.trim();
+  const value = /^github\.com\//i.test(trimmed)
+    ? 'https://' + trimmed
+    : trimmed;
   if (!value || value.length > 2000) throw new Error(repositoryFormat);
   if (/^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)))
     return { key: { id: value }, revision: { kind: 'repository' } };
@@ -39,11 +42,15 @@ export function parseGitHubTarget(input: string): GitHubTarget {
     throw new Error(repositoryFormat);
   const key = { owner, repo };
   if (pieces.length === 2) return { key, revision: { kind: 'repository' } };
+  return { key, revision: parseRevision(kind, rest) };
+}
+
+export function parseRevision(kind: string, rest: string[]): PublicRevision {
   const id = rest[0];
   if (kind === 'pull' && rest.length === 1 && /^[1-9]\d{0,8}$/.test(id))
-    return { key, revision: { kind: 'pull', number: id } };
+    return { kind: 'pull', number: id };
   if (kind === 'commit' && rest.length === 1 && /^[a-f\d]{40}$/i.test(id))
-    return { key, revision: { kind: 'commit', sha: id.toLowerCase() } };
+    return { kind: 'commit', sha: id.toLowerCase() };
   if (kind === 'tree' && rest.length) {
     const branch = rest.join('/');
     if (
@@ -61,7 +68,7 @@ export function parseGitHubTarget(input: string): GitHubTarget {
         (c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127,
       )
     )
-      return { key, revision: { kind: 'branch', branch } };
+      return { kind: 'branch', branch };
   }
   throw new Error(
     'Use a repository URL, /tree/branch, /pull/number or /commit/ followed by a full 40-character SHA.',

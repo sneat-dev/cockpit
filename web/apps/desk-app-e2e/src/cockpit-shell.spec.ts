@@ -12,11 +12,18 @@ test('the signed-in shell keeps the same account trigger and supports returning 
   const account = header.getByTestId('account-menu-button');
   await expect(account).toBeVisible();
   await expect(account).toHaveAccessibleName('Alex Dev');
+  const navigation = header.getByRole('navigation', {
+    name: 'Main navigation',
+  });
+  await expect(navigation.getByRole('link')).toHaveText([
+    'Repositories',
+    'Machines',
+  ]);
   await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
   await expect(header.getByTestId('sign-out-button')).toBeHidden();
 
-  await header.getByRole('link', { name: 'Explore', exact: true }).click();
-  await expect(page).toHaveURL(/\/explore/);
+  await header.getByRole('link', { name: 'Repositories', exact: true }).click();
+  await expect(page).toHaveURL(/\/repositories/);
   await expect(account).toBeVisible();
   await header.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -34,9 +41,9 @@ test('the signed-out shell offers login on the welcome page and on a public deep
   });
   await expect(demos.getByRole('link', { name: 'inGitDB' })).toHaveAttribute(
     'href',
-    /\/explore\?url=ingitdb%2Fingitdb$/,
+    /\/repo\/github\.com\/ingitdb\/ingitdb$/,
   );
-  await page.goto(productionURL + '/explore');
+  await page.goto(productionURL + '/repositories');
   await expect(header.getByRole('link', { name: /log in/i })).toBeVisible();
   await header.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(productionURL + '/');
@@ -90,8 +97,19 @@ test('My machines has a permanent connect action and a distinct empty state', as
   });
   await expect(demos.getByRole('link', { name: 'DALgo' })).toHaveAttribute(
     'href',
-    /\/explore\?url=dal-go%2Fdalgo$/,
+    /\/repo\/github\.com\/dal-go\/dalgo$/,
   );
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Machines' })
+    .click();
+  await expect(page).toHaveURL(/\/machines$/);
+  await expect(
+    page.getByRole('heading', { name: 'Machines', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator('desk-machines-page').getByText('QA workstation'),
+  ).toBeVisible();
 });
 
 test('signed-out theme follows an explicit local choice and can return to system', async ({
