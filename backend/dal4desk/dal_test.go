@@ -297,3 +297,19 @@ func TestDALPropagatesErrors(t *testing.T) {
 		t.Fatalf("expected boom, got %v", err)
 	}
 }
+
+func TestStoredEmptySavedRepositories(t *testing.T) {
+	ctx := t.Context()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	// Firestore decodes a stored empty array into a nil slice.
+	err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return dal4desk.SetSavedRepositories(ctx, tx, "user", dbo4desk.SavedRepositories{Version: 2})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := dal4desk.GetSavedRepositories(ctx, db, "user")
+	if err != nil || got.Version != 2 || got.Repositories == nil || len(got.Repositories) != 0 {
+		t.Fatalf("expected version 2 with an empty list, got %#v, err=%v", got, err)
+	}
+}
