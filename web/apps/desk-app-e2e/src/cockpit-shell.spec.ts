@@ -99,14 +99,35 @@ test('signed-out theme follows an explicit local choice and can return to system
 }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(productionURL);
-  const theme = page.getByLabel('Color theme');
+  const appearance = page.getByRole('button', { name: 'Appearance' });
+  const themes = page.getByRole('group', { name: 'Color theme' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await theme.selectOption('light');
+  await appearance.press('Enter');
+  await expect(themes.getByRole('button', { name: 'System' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await expect(themes).toBeHidden();
+  await expect(appearance).toBeFocused();
+  await appearance.click();
+  await themes.getByRole('button', { name: 'Light' }).click();
+  await expect(themes).toBeHidden();
+  await expect(appearance).toBeFocused();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
-  await expect(theme).toHaveValue('light');
+  await appearance.click();
+  await expect(themes.getByRole('button', { name: 'Light' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await theme.selectOption('system');
+  await page
+    .getByRole('heading', { name: 'Pick up where you left off.' })
+    .click();
+  await expect(themes).toBeHidden();
+  await appearance.click();
+  await themes.getByRole('button', { name: 'System' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
@@ -133,7 +154,13 @@ test('signed-in theme reads and writes the authenticated preference across brows
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByTestId('account-menu-button').click();
-  await page.getByLabel('Color theme').selectOption('light');
+  await page.getByRole('button', { name: 'Appearance' }).click();
+  const themes = page.getByRole('group', { name: 'Color theme' });
+  await themes.getByRole('button', { name: 'Dark' }).press('Escape');
+  await expect(themes).toBeHidden();
+  await expect(page.getByTestId('sign-out-button')).toBeVisible();
+  await page.getByRole('button', { name: 'Appearance' }).click();
+  await themes.getByRole('button', { name: 'Light' }).click();
   await expect.poll(() => updates).toEqual([{ theme: 'light' }]);
 
   const context = await browser.newContext();
@@ -146,7 +173,11 @@ test('signed-in theme reads and writes the authenticated preference across brows
     await second.goto(new URL('/', page.url()).href);
     await expect(second.locator('html')).toHaveAttribute('data-theme', 'light');
     await second.getByTestId('account-menu-button').click();
-    await expect(second.getByLabel('Color theme')).toHaveValue('light');
+    await second.getByRole('button', { name: 'Appearance' }).click();
+    await expect(second.getByRole('button', { name: 'Light' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   } finally {
     await context.close();
   }
