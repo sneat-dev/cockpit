@@ -16,13 +16,32 @@
 @include meta.load-css('@ionic/angular/css/text-transformation.css');
 @include meta.load-css('@ionic/angular/css/flex-utils.css');
 
-/* Dark mode follows system preference */
-@include meta.load-css('@ionic/angular/css/palettes/dark.system.css');
+/* Render the scheme resolved by the account or browser theme preference. */
+@include meta.load-css('@ionic/angular/css/palettes/dark.class.css');
 
 @include meta.load-css('@sneat/components/src/sneat-styles.scss');
 
 :root {
   --desk-content-max-width: 720px;
+  color-scheme: light;
+  --desk-surface: #f4f7f8;
+  --desk-surface-raised: #fff;
+  --desk-text: #192b34;
+  --desk-text-muted: #465e68;
+  --desk-border: #b7c8ce;
+  --desk-link: #134d87;
+  --desk-focus: #235d82;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --desk-surface: #111f26;
+  --desk-surface-raised: #192b32;
+  --desk-text: #edf5f5;
+  --desk-text-muted: #b6cbce;
+  --desk-border: #526c74;
+  --desk-link: #9dc9ff;
+  --desk-focus: #a0e3d5;
 }
 
 .desk-page-container {

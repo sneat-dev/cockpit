@@ -20,7 +20,7 @@ desk-login-page {
   --ion-color-tertiary: #544097;
   --ion-color-danger: #a4243c;
 
-  @media (prefers-color-scheme: dark) {
+  html[data-theme='dark'] & {
     color-scheme: dark;
     --ion-background-color: #1b2532;
     --ion-text-color: #edf3fa;

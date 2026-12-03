@@ -12,7 +12,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { IonContent } from '@ionic/angular/ion-content';
-import { DeskHeaderComponent } from '../shared/desk-header.component';
 import { DeskAuthService } from '../auth/desk-auth.service';
 import {
   GitHubAccount,
@@ -29,7 +28,6 @@ import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
   selector: 'desk-github-audit-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DeskHeaderComponent,
     GitHubConnectComponent,
     IonContent,
     RepositoryArtifactsComponent,

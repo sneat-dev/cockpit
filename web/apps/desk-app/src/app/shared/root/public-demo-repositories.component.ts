@@ -1,0 +1,49 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
+
+@Component({
+  selector: 'desk-public-demo-repositories',
+  imports: [RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <nav aria-label="Public demo repositories">
+      <h2>Public demo repositories</h2>
+      <ul>
+        @for (example of examples; track example.repo) {
+          <li>
+            <a routerLink="/explore" [queryParams]="{ url: example.repo }">
+              {{ example.name }} <span aria-hidden="true">→</span>
+            </a>
+            <p>{{ example.subject }}</p>
+          </li>
+        }
+      </ul>
+    </nav>
+  `,
+  styleUrl: './public-demo-repositories.component.scss',
+})
+export class PublicDemoRepositoriesComponent {
+  protected readonly examples = [
+    {
+      name: 'CodeGrapher',
+      repo: 'code-grapher/codegrapher',
+      subject: 'Go code graphs',
+    },
+    {
+      name: 'SpecScore',
+      repo: 'specscore/specscore',
+      subject: 'Software specifications',
+    },
+    { name: 'Workbench', repo: 'sneat-dev/wb', subject: 'Developer CLI' },
+    {
+      name: 'DALgo',
+      repo: 'dal-go/dalgo',
+      subject: 'Database interfaces for Go',
+    },
+    {
+      name: 'inGitDB',
+      repo: 'ingitdb/ingitdb',
+      subject: 'Git-backed database',
+    },
+  ];
+}

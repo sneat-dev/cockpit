@@ -55,6 +55,11 @@ class E2eStubDeskAuthService extends DeskAuthService {
     }
   }
 
+  override async getAccountToken(uid: string): Promise<string> {
+    if (this.user()?.uid !== uid) throw new Error('Your Cockpit account changed.');
+    return 'e2e-theme-account-fixture';
+  }
+
   override async signInWithGitHub(): Promise<void> {
     this.signIn();
   }

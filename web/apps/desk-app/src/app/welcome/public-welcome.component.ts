@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { PublicDemoRepositoriesComponent } from '../shared/root/public-demo-repositories.component';
+import { PublicRepositoryEntryComponent } from '../shared/root/public-repository-entry.component';
 import { GitHubSignInComponent } from '../auth/github-sign-in.component';
 
 const revision = '93e8b5a827d14ef4ac10cd20709af7c708c82c54';
@@ -10,13 +12,12 @@ const feature = 'spec/features/specscore-source-traceability';
 // not need account access or spend a visitor's GitHub API quota.
 @Component({
   selector: 'desk-public-welcome',
-  imports: [GitHubSignInComponent, RouterLink],
+  imports: [GitHubSignInComponent, PublicDemoRepositoriesComponent, PublicRepositoryEntryComponent, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './public-welcome.component.html',
   styleUrl: './public-welcome.component.scss',
 })
 export class PublicWelcomeComponent {
-  private readonly router = inject(Router);
   protected readonly repo = repo;
   protected readonly commitUrl = `https://github.com/${repo}/commit/${revision}`;
   protected readonly sourceBase = `https://github.com/${repo}/blob/${revision}/`;
@@ -28,15 +29,4 @@ export class PublicWelcomeComponent {
     'trace/trace.go',
     'trace/trace_test.go',
   ];
-
-  protected explore(event: SubmitEvent, field: HTMLInputElement): void {
-    event.preventDefault();
-    const url = field.value.trim();
-    if (!url) {
-      field.setCustomValidity('Enter a GitHub URL, owner/repo or repository ID.');
-      field.reportValidity();
-      return;
-    }
-    void this.router.navigate(['/explore'], { queryParams: { url } });
-  }
 }

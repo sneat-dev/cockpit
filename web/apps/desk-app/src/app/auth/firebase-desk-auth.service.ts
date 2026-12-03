@@ -53,6 +53,12 @@ export class FirebaseDeskAuthService extends DeskAuthService {
       : 'notAuthenticated';
   }
 
+  override async getAccountToken(uid: string): Promise<string> {
+    const user = this.authStateService.fbAuth.currentUser;
+    if (!user || user.uid !== uid) throw new Error('Your Cockpit account changed.');
+    return user.getIdToken();
+  }
+
   override async signInWithGitHub(): Promise<void> {
     const result = await this.authStateService.signInWith('github.com');
     if (!result?.user) {

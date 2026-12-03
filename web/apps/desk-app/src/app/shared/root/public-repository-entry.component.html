@@ -1,0 +1,9 @@
+<form (submit)="explore($event, repository)">
+  <label [for]="fieldId()">Explore a public GitHub repository</label>
+  <div class="form-controls">
+    <input #repository [id]="fieldId()" type="text" name="url" required autocomplete="off" autocapitalize="off" spellcheck="false"
+      placeholder="e.g. code-grapher/codegrapher" [attr.aria-describedby]="fieldId() + '-hint'" (input)="repository.setCustomValidity('')" />
+    <button type="submit">Explore repository</button>
+  </div>
+  <p class="repo-hint" [id]="fieldId() + '-hint'">Paste a GitHub URL, owner/repo or numeric repository ID. @if (!signedIn()) { No sign-in or installation needed. }</p>
+</form>

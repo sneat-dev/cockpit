@@ -53,7 +53,7 @@ pnpm nx e2e desk-app-e2e
 
 The existing `desk-web` Worker serves the built Angular assets and falls back to `index.html` for SPA navigations. Its small entry point returns a permanent (308) redirect for legacy browser requests to `desk.sneat.dev`, copying the path and query to `https://cockpit.sneat.dev`. It also handles `/connect?code=...` and `/connect?user_code=...` when visitors follow old bookmarks or terminal links. The Angular guard keeps a same-origin return path through Sneat sign-in.
 
-The API proxy must own the more specific `/v0/desk/*` zone route on both hosts. Older installed clients continue calling that API directly, including POST requests using device credentials. The backend now issues verification links at `https://cockpit.sneat.dev/connect`.
+The API proxy must own the more specific `/v0/desk/*` zone route on both hosts. The backend issues verification links at `https://cockpit.sneat.dev/connect`. The current Workbench enrollment command is `wb desk connect --desk https://cockpit.sneat.dev`. Older saved connections can continue calling the legacy API origin where it is provisioned.
 
 Production deploys run on pushes to `main` touching `web/**` or the workflow itself. Coordinate rollout before merging.
 
@@ -63,6 +63,8 @@ Production deploys run on pushes to `main` touching `web/**` or the workflow its
 2. Add `cockpit.sneat.dev` to the authorized domains in Firebase project `sneat-eur3-1`. The shared OAuth handler remains on `auth.sneat.co`. Check provider settings if they restrict allowed origins. Verify sign-in returns to a canonical `/connect` deep link with its code intact. Existing sign-ins use origin-scoped storage, so users may need to sign in again.
 3. Prepare the backend version that accepts both hostnames, its normal origin secret, and both `/v0/desk/*` proxy routes. Keep the old API route active for installed CLI versions. The web routes on both hosts use Cloudflare zone routes, leaving those more specific API routes in control.
 4. Confirm the deploy workflow can access `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Deploy the canonical SPA before handing out its URL. Verify fresh sign-in, approval and denial, legacy redirects with codes, and an existing CLI connection before announcing the cutover.
+
+The shared header offers Light, Dark and System. Guest settings live in the current browser. Signed-in settings use the Cockpit preference API, which follows the Sneat account across browsers. **My machines** reads the signed-in user's personal fleet. Deploy a Sneat host that includes those Cockpit API routes before relying on account preferences or the machine list.
 
 ### Self-hosting
 

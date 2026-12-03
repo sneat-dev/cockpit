@@ -33,7 +33,6 @@ import {
   sanitizeReturnUrl,
   savePendingReturnUrl,
 } from '../auth/desk-auth.service';
-import { DeskHeaderComponent } from '../shared/desk-header.component';
 
 @Component({
   selector: 'desk-login-page',
@@ -52,7 +51,6 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
     },
   ],
   imports: [
-    DeskHeaderComponent,
     AuthPanelComponent,
     GitHubSignInComponent,
     IonContent,
@@ -64,7 +62,6 @@ import { DeskHeaderComponent } from '../shared/desk-header.component';
     IonText,
   ],
   template: `
-    <desk-header pageTitle="Sign in" [hideConnectLink]="true" />
     <ion-content>
       <div class="desk-page-container">
         @if (isAuthenticating()) {

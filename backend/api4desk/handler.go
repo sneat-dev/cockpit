@@ -174,6 +174,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.handleHeartbeatPost(w, r, meta)
 
+	case const4desk.PathThemePreference:
+		route = const4desk.PathThemePreference
+		h.handleThemePreference(w, r, meta)
+
 	case const4desk.PathSpaces:
 		route = const4desk.PathSpaces
 		if r.Method != http.MethodGet {

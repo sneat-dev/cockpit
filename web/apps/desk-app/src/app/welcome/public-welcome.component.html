@@ -1,14 +1,3 @@
-<header>
-  <div class="page-width masthead">
-    <a class="brand" href="/" aria-label="Sneat Cockpit home">
-      <img src="/favicon.svg" width="32" height="32" alt="" /> Sneat Cockpit
-    </a>
-    <nav aria-label="About Cockpit">
-      <a href="https://sneat.dev/cockpit/docs/">Docs</a>
-      <a href="https://sneat.dev/">Sneat.dev</a>
-    </nav>
-  </div>
-</header>
 <main class="page-width">
   <div class="workspace">
     <section class="intro" aria-labelledby="welcome-title">
@@ -16,15 +5,7 @@
       <p class="lead">Sign in to choose from your GitHub organizations and repositories, then follow a change to the specs and files it touches.</p>
       <desk-github-sign-in />
       <a class="example-jump" href="#public-example" (click)="evidence.open = true">Try a public example <span aria-hidden="true">↘</span></a>
-      <form (submit)="explore($event, repository)">
-        <label for="public-repository">Explore a public GitHub repository</label>
-        <div class="form-controls">
-          <input #repository id="public-repository" type="text" name="url" required autocomplete="off" autocapitalize="off" spellcheck="false"
-            placeholder="e.g. code-grapher/codegrapher" aria-describedby="repo-hint" (input)="repository.setCustomValidity('')" />
-          <button type="submit">Explore repository</button>
-        </div>
-        <p id="repo-hint">Paste a GitHub URL, owner/repo or numeric repository ID. No sign-in or installation needed.</p>
-      </form>
+      <desk-public-repository-entry />
     </section>
     <section id="public-example" class="review" tabindex="-1" aria-labelledby="example-title">
       <div class="review-bar"><span class="activity" aria-hidden="true"></span> Public example <span class="review-kind">Commit review</span></div>
@@ -54,6 +35,7 @@
       </div>
     </section>
   </div>
+  <desk-public-demo-repositories />
   <section class="local" aria-labelledby="local-title">
     <div><h2 id="local-title">Working on your machine?</h2>
       <p>With Sneat Workbench installed, open the local Cockpit to see your worktrees, agents and machine load.</p>

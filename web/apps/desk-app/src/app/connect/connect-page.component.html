@@ -1,5 +1,3 @@
-<desk-header pageTitle="Connect machine" [hideConnectLink]="true" />
-
 <ion-content class="cardy">
   <div class="desk-page-container">
     @switch (status()) {
@@ -16,11 +14,10 @@
           </ion-item-divider>
           <ion-card-content>
             <p class="desk-intro">
-              Run <code class="desk-mono">wb cockpit connect</code> on the machine
+              Run <code class="desk-mono">wb desk connect --desk https://cockpit.sneat.dev</code> on the machine
               you want to connect, then enter the 8-character code displayed in
               your terminal.
             </p>
-            <p>Using an older Workbench release? See the <a href="https://sneat.dev/cockpit/docs/#connect">connection command for your version</a>.</p>
             <form (submit)="onCodeSubmit($event)" novalidate>
               <ion-item lines="full" class="desk-code-item">
                 <ion-input

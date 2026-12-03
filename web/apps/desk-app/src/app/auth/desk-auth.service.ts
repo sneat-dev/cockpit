@@ -19,6 +19,12 @@ export abstract class DeskAuthService {
   abstract signInWithGitHub(): Promise<void>;
   abstract signOut(): Promise<void>;
 
+  getAccountToken(uid: string): Promise<string> {
+    return Promise.reject(new Error(this.user()?.uid === uid
+      ? 'Account settings are unavailable.'
+      : 'Your Cockpit account changed.'));
+  }
+
   linkGitHub(): Promise<void> {
     return Promise.reject(new Error('GitHub account linking is unavailable.'));
   }

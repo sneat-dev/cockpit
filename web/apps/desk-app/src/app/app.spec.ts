@@ -1,6 +1,8 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { CanMatchFn, provideRouter } from '@angular/router';
 import { TopMenuService } from '@sneat/core';
+import { DeskThemeService } from './shared/desk-theme.service';
 import { App } from './app';
 import { appRoutes } from './app.routes';
 import { DeskAuthService, DeskAuthStatus } from './auth/desk-auth.service';
@@ -10,7 +12,11 @@ describe('App', () => {
   beforeEach(() =>
     TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter([]), TopMenuService],
+      providers: [
+        provideRouter([]), TopMenuService,
+        { provide: DeskThemeService, useValue: { choice: signal('system'), state: signal('idle') } },
+        { provide: DeskAuthService, useValue: { status: signal('notAuthenticated'), user: signal(null) } },
+      ],
     }),
   );
 
@@ -18,6 +24,7 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     expect(fixture.componentInstance).toBeTruthy();
+    expect(fixture.nativeElement.querySelectorAll('desk-header')).toHaveLength(1);
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('ion-app'),
     ).toBeTruthy();

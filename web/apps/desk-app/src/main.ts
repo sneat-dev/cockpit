@@ -1,3 +1,5 @@
+import { inject, provideAppInitializer } from '@angular/core';
+import { DeskThemeService } from './app/shared/desk-theme.service';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { provideAppInfo } from '@sneat/app';
@@ -10,6 +12,7 @@ import { registerIonicons } from './register-ionicons';
 bootstrapApplication(App, {
   providers: [
     ...provideDeskAuth(),
+    provideAppInitializer(() => { inject(DeskThemeService); }),
     provideAppInfo({
       appId: 'desk' as SneatApp,
       appTitle: 'Sneat Cockpit',

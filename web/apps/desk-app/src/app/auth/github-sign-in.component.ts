@@ -183,23 +183,21 @@ import { DeskAuthService } from './desk-auth.service';
     ion-icon {
       font-size: 1.2em;
     }
-    @media (prefers-color-scheme: dark) {
-      .recovery-card {
-        background: #332a19;
-        color: #fff0c8;
-        border-color: #bda768;
-      }
-      .primary {
-        background: #b7e5df;
-        color: #122831;
-      }
-      .primary:hover {
-        background: #d3f4ef;
-      }
-      .primary:focus-visible,
-      .secondary:focus-visible {
-        outline-color: #9ac8fc;
-      }
+    :host-context(html[data-theme='dark']) .recovery-card {
+      background: #332a19;
+      color: #fff0c8;
+      border-color: #bda768;
+    }
+    :host-context(html[data-theme='dark']) .primary {
+      background: #b7e5df;
+      color: #122831;
+    }
+    :host-context(html[data-theme='dark']) .primary:hover {
+      background: #d3f4ef;
+    }
+    :host-context(html[data-theme='dark']) .primary:focus-visible,
+    :host-context(html[data-theme='dark']) .secondary:focus-visible {
+      outline-color: #9ac8fc;
     }
   `,
 })
