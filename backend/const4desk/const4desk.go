@@ -13,14 +13,15 @@ const ExtensionID coretypes.ExtID = "desk"
 
 // Host, route, and URL constants.
 const (
-	KnownHost           = "cockpit.sneat.dev"
-	LegacyHost          = "desk.sneat.dev"
-	VerificationURI     = "https://" + KnownHost + "/connect"
-	RoutePrefix         = "/v0/desk"
-	PathConnectGrant    = "/v0/desk/connect/grant"
-	PathConnectDecide   = "/v0/desk/connect/decide"
-	PathThemePreference = "/v0/desk/preferences/theme"
-	PathSpaces          = "/v0/desk/spaces"
+	KnownHost             = "cockpit.sneat.dev"
+	LegacyHost            = "desk.sneat.dev"
+	VerificationURI       = "https://" + KnownHost + "/connect"
+	RoutePrefix           = "/v0/desk"
+	PathConnectGrant      = "/v0/desk/connect/grant"
+	PathConnectDecide     = "/v0/desk/connect/decide"
+	PathSavedRepositories = "/v0/desk/preferences/repositories"
+	PathThemePreference   = "/v0/desk/preferences/theme"
+	PathSpaces            = "/v0/desk/spaces"
 )
 
 // Environment variable and HTTP header names.

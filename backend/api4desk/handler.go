@@ -174,6 +174,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.handleHeartbeatPost(w, r, meta)
 
+	case const4desk.PathSavedRepositories:
+		route = const4desk.PathSavedRepositories
+		h.handleSavedRepositories(w, r, meta)
+
 	case const4desk.PathThemePreference:
 		route = const4desk.PathThemePreference
 		h.handleThemePreference(w, r, meta)
