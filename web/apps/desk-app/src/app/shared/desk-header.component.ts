@@ -9,12 +9,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import {
-  NavigationEnd,
-  Router,
-  RouterLink,
-  RouterLinkActive,
-} from '@angular/router';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { filter, map, tap } from 'rxjs';
 import { clearFreshSignIn, DeskAuthService } from '../auth/desk-auth.service';
@@ -23,7 +18,7 @@ import { DeskThemeSwitcherComponent } from './desk-theme-switcher.component';
 @Component({
   selector: 'desk-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DeskThemeSwitcherComponent, RouterLink, RouterLinkActive],
+  imports: [DeskThemeSwitcherComponent, RouterLink],
   templateUrl: './desk-header.component.html',
   styleUrl: './desk-header.component.scss',
   host: {
@@ -48,6 +43,20 @@ export class DeskHeaderComponent {
     { initialValue: this.router.url },
   );
   protected readonly path = computed(() => this.url().split(/[?#]/, 1)[0]);
+  protected readonly repositoryLocation = computed(() => {
+    const path = this.path();
+    if (path === '/repositories') return 'page';
+    return path.startsWith('/repo/') ||
+      path === '/explore' ||
+      path === '/github'
+      ? 'location'
+      : null;
+  });
+  protected readonly machineLocation = computed(() => {
+    const path = this.path();
+    if (path === '/machines') return 'page';
+    return path === '/connect' ? 'location' : null;
+  });
   protected readonly loginParams = computed(() => {
     const path = this.path();
     if (path === '/login') return this.router.parseUrl(this.url()).queryParams;

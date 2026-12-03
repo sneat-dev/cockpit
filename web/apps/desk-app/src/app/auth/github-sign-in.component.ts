@@ -39,7 +39,7 @@ import { DeskAuthService } from './desk-auth.service';
               class="primary"
               routerLink="/login"
               [queryParams]="{
-                returnUrl: '/github',
+                returnUrl: '/repositories',
                 method: 'other',
                 githubRecovery: '1',
               }"
@@ -88,7 +88,7 @@ import { DeskAuthService } from './desk-auth.service';
       <a
         class="recovery-link"
         routerLink="/login"
-        [queryParams]="{ returnUrl: '/github', method: 'other' }"
+        [queryParams]="{ returnUrl: '/repositories', method: 'other' }"
       >
         Use another sign-in method
       </a>
@@ -240,7 +240,7 @@ export class GitHubSignInComponent {
       this.offerRecovery.set(false);
       this.message.set('GitHub sign-in complete. Opening Cockpit…');
       if (this.openAudit() && this.router.url === enteredFrom) {
-        await this.router.navigateByUrl('/github');
+        await this.router.navigateByUrl('/repositories');
       }
     } catch (error) {
       this.offerRecovery.set(true);

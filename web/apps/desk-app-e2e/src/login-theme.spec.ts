@@ -20,7 +20,7 @@ function contrast(text: string, background: string) {
 test('keeps native fields, cards and provider labels readable as the system theme changes', async ({
   page,
 }) => {
-  await page.goto('/github');
+  await page.goto('/login?returnUrl=%2Frepositories');
   await expect(
     page.getByRole('button', { name: 'Continue with GitHub' }),
   ).toBeVisible();
@@ -78,7 +78,9 @@ test('keeps native fields, cards and provider labels readable as the system them
 test('opens the existing-account sign-in options from GitHub recovery', async ({
   page,
 }) => {
-  await page.goto('/login?returnUrl=%2Fgithub&method=other&githubRecovery=1');
+  await page.goto(
+    '/login?returnUrl=%2Frepositories&method=other&githubRecovery=1',
+  );
   await expect(
     page.getByText('Sign in with the method you used for your Sneat account.', {
       exact: false,

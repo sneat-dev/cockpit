@@ -1,12 +1,7 @@
-import { afterAll, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+// @vitest-environment-options {"url":"https://cockpit.sneat.dev/"}
+import { expect, it } from 'vitest';
 import { deskAppEnvironmentConfig } from './environment';
-
-// The shared environment chooses its Firebase project when the module loads.
-vi.hoisted(() => {
-  vi.stubGlobal('location', new URL('https://cockpit.sneat.dev/github'));
-});
-
-afterAll(() => vi.unstubAllGlobals());
 
 it('uses a popup with the shared Firebase handler on the hosted Cockpit origin', () => {
   expect(deskAppEnvironmentConfig).toMatchObject({

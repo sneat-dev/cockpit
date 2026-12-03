@@ -9,19 +9,19 @@ import (
 	"github.com/sneat-co/desk/backend/dbo4desk"
 )
 
-func validThemeOwner(uid string) bool {
+func validPreferenceOwner(uid string) bool {
 	return uid != "" && uid != "." && uid != ".." && !strings.Contains(uid, "/")
 }
 
 func (s *Service) GetThemePreference(ctx context.Context, uid string) (dbo4desk.ThemePreference, error) {
-	if !validThemeOwner(uid) {
+	if !validPreferenceOwner(uid) {
 		return dbo4desk.ThemePreference{}, ErrUnauthorized
 	}
 	return dal4desk.GetThemePreference(ctx, s.db, uid)
 }
 
 func (s *Service) SetThemePreference(ctx context.Context, uid string, preference dbo4desk.ThemePreference) error {
-	if !validThemeOwner(uid) {
+	if !validPreferenceOwner(uid) {
 		return ErrUnauthorized
 	}
 	if !preference.Valid() {

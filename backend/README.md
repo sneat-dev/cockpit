@@ -19,6 +19,26 @@ switcher or on the next sign-in to that account.
 Cross-device settings require the host to run a backend version containing this
 route. The switcher reports when account synchronization is unavailable.
 
+## Saved repositories
+
+The authenticated route `/v0/desk/preferences/repositories` accepts the same
+Firebase bearer token as the appearance route. `GET` returns the account's
+`{version, repositories}` snapshot. `PUT` saves one coordinate, for example
+`{"host":"github.com","org":"sneat-co","repo":"desk"}`. Remove it with
+`DELETE /v0/desk/preferences/repositories?host=github.com&org=sneat-co&repo=desk`.
+All three methods return the current snapshot with private, no-store caching.
+
+The backend normalizes GitHub coordinates to lowercase and updates the verified
+user's `users/{uid}/ext/desk/preferences/repositories` document transactionally.
+A membership change increments the version. Duplicate saves and repeated
+removals are idempotent. Each account can save up to 100 repositories. This
+preference stores coordinates only and grants no repository access.
+
+Signed-out saves stay in this browser. Signed-in edits are cached separately
+for each Firebase UID. Pending edits retry on reconnect, manual reload or
+the next sign-in to that account. Cross-device updates require a host release
+containing this route.
+
 ## Hosting & Origin Secret
 
 - **Known hosts:** `cockpit.sneat.dev` and `desk.sneat.dev` (existing clients). Newly issued verification links always use the canonical Cockpit origin.

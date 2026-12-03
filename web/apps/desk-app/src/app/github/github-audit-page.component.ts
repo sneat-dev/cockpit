@@ -11,7 +11,11 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { IonContent } from '@ionic/angular/ion-content';
+import { GitHubSignInComponent } from '../auth/github-sign-in.component';
+import { repositoryCommands } from '../explore/repository-navigation.service';
+import { PublicRepositoryEntryComponent } from '../shared/root/public-repository-entry.component';
 import { DeskAuthService } from '../auth/desk-auth.service';
 import {
   GitHubAccount,
@@ -23,12 +27,19 @@ import { RepositoryArtifactsComponent } from './repository-artifacts.component';
 
 import { GitHubConnectComponent } from './github-connect.component';
 import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
+import { SaveRepositoryButtonComponent } from './save-repository-button.component';
+import { SavedRepositoriesComponent } from './saved-repositories.component';
 
 @Component({
   selector: 'desk-github-audit-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     GitHubConnectComponent,
+    GitHubSignInComponent,
+    RouterLink,
+    PublicRepositoryEntryComponent,
+    SaveRepositoryButtonComponent,
+    SavedRepositoriesComponent,
     IonContent,
     RepositoryArtifactsComponent,
     RelevantSpecReviewComponent,
@@ -40,7 +51,14 @@ import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
 export class GitHubAuditPageComponent {
   private readonly api = inject(GitHubAuditService);
   private readonly auth = inject(DeskAuthService);
+  protected readonly status = this.auth.status;
+  protected readonly repositoryCommands = repositoryCommands;
   protected readonly connectedUid = signal('');
+  protected readonly identity = (repo: GitHubRepo) => ({
+    host: 'github.com',
+    org: repo.owner.login,
+    repo: repo.name,
+  });
   protected readonly justConnectedGitHub = computed(
     () => !!this.connectedUid() && this.auth.user()?.uid === this.connectedUid() && !!this.githubId(),
   );

@@ -1,3 +1,10 @@
+ion-content {
+  --background: var(--desk-surface);
+  --color: var(--desk-text);
+}
+a {
+  color: var(--desk-link);
+}
 main {
   max-inline-size: 58rem;
   margin-inline: auto;
@@ -33,9 +40,9 @@ input,
 button {
   font: inherit;
   color: inherit;
-  border: 1px solid currentColor;
+  border: 1px solid var(--desk-border);
   border-radius: 0.4rem;
-  background: var(--ion-background-color, Canvas);
+  background: var(--desk-surface-raised);
   padding: 0.6rem 0.8rem;
 }
 input {
@@ -47,9 +54,9 @@ summary {
   cursor: pointer;
 }
 button[type='submit'] {
-  background: var(--ion-color-primary);
-  color: var(--ion-color-primary-contrast);
-  border-color: var(--ion-color-primary);
+  background: var(--desk-text);
+  color: var(--desk-surface);
+  border-color: var(--desk-text);
 }
 #formats,
 .meta {
@@ -67,9 +74,11 @@ section {
 article {
   margin-block: 1.3rem;
   padding: 1rem;
-  border-inline-start: 0.2rem solid var(--ion-color-primary);
-  background: var(--ion-color-light);
-  color: var(--ion-color-light-contrast);
+  border: 1px solid var(--desk-border);
+  border-inline-start: 0.2rem solid var(--desk-link);
+  border-radius: 0.4rem;
+  background: var(--desk-surface-raised);
+  color: var(--desk-text);
 }
 article p {
   margin-block: 0.45rem;
@@ -85,6 +94,6 @@ li {
   margin-block: 0.35rem;
 }
 :where(a, input, button, summary):focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--desk-focus);
   outline-offset: 3px;
 }

@@ -3,42 +3,10 @@
     <section class="intro" aria-labelledby="home-title">
       <h1 id="home-title">Pick up where<br class="desktop-break" /> you left off.</h1>
       <p class="lead">Choose a repository from your GitHub account or organization to see which files and specs changed.</p>
-      <a class="primary" data-testid="github-audit-link" routerLink="/github">Explore GitHub repositories <span aria-hidden="true">→</span></a>
-      <desk-public-repository-entry [signedIn]="true" />
+      <a class="primary" data-testid="github-audit-link" routerLink="/repositories">Explore GitHub repositories <span aria-hidden="true">→</span></a>
+      <desk-public-repository-entry [signedIn]="true" fieldId="home-repository" />
     </section>
-    <section class="machines" aria-labelledby="machines-heading">
-      <header class="card-heading">
-        <h2 id="machines-heading">My machines</h2>
-        <a data-testid="home-connect-link" routerLink="/connect"><span aria-hidden="true">+</span> Connect machine</a>
-      </header>
-      @if (machines.error()) {
-        <div class="machine-status" role="status">
-          <h3>Machine list unavailable</h3>
-          <p>Cockpit couldn’t load the machines connected to your account.</p>
-          <button type="button" (click)="machines.reload()">Retry</button>
-        </div>
-      } @else if (machines.hasValue()) {
-        @if (machines.value().length) {
-          <ul class="machine-list">
-            @for (machine of machines.value(); track machine.id) {
-              <li><div><strong>{{ machine.name }}</strong>
-                  @if (machine.platform) { <small>{{ machine.platform }}</small> }
-                </div>
-                @if (machine.state) { <span class="state">{{ machine.state }}</span> }
-              </li>
-            }
-          </ul>
-        } @else {
-          <div class="machine-status">
-            <h3>No machines connected yet.</h3>
-            <p>Connect your workstation to publish its activity to your account.</p>
-            <a class="empty-connect" routerLink="/connect">Connect machine</a>
-          </div>
-        }
-      } @else {
-        <p class="machine-status" role="status">Loading your machines…</p>
-      }
-    </section>
+    <desk-my-machines />
   </div>
-<desk-public-demo-repositories />
-  </main>
+  <desk-public-demo-repositories />
+</main>

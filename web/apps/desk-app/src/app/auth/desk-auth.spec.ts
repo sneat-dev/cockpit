@@ -131,7 +131,7 @@ describe('desk auth return URL and guard', () => {
   it('uses the explicit audit link ahead of an old machine approval on an existing session', async () => {
     sessionStorage.setItem('desk:auth:returnUrl', '/connect?code=OLD');
     clearFreshSignIn();
-    const queryParamMap = convertToParamMap({ returnUrl: '/github?review=next' });
+    const queryParamMap = convertToParamMap({ returnUrl: '/repositories?review=next' });
     await TestBed.configureTestingModule({
       imports: [DeskLoginPageComponent],
       providers: [
@@ -143,7 +143,7 @@ describe('desk auth return URL and guard', () => {
 
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     TestBed.createComponent(DeskLoginPageComponent).detectChanges();
-    expect(navigate).toHaveBeenCalledWith('/github?review=next', { replaceUrl: true });
+    expect(navigate).toHaveBeenCalledWith('/repositories?review=next', { replaceUrl: true });
     expect(sessionStorage.getItem('desk:auth:returnUrl')).toBeNull();
     expect(hasFreshSignIn()).toBe(false);
   });

@@ -16,7 +16,12 @@ describe('Cockpit application header', () => {
     TestBed.configureTestingModule({
       imports: [DeskHeaderComponent],
       providers: [
-        provideRouter([{ path: 'explore', children: [] }]),
+        provideRouter([
+          { path: 'repositories', children: [] },
+          { path: 'repo/:host/:org/:repo', children: [] },
+          { path: 'machines', children: [] },
+          { path: 'connect', children: [] },
+        ]),
         { provide: DeskAuthService, useValue: auth },
         {
           provide: DeskThemeService,
@@ -36,6 +41,39 @@ describe('Cockpit application header', () => {
       auth,
     };
   }
+
+  it.each([
+    ['/repositories', 'Repositories', 'page'],
+    ['/repo/github.com/org/project?branch=main', 'Repositories', 'location'],
+    ['/machines', 'Machines', 'page'],
+    ['/connect', 'Machines', 'location'],
+  ])(
+    'shows the two destinations and identifies the current section at %s',
+    async (path, name, current) => {
+      const { fixture, host, router } = setup();
+      await router.navigateByUrl(path);
+      fixture.detectChanges();
+      const links = Array.from(
+        host.querySelectorAll<HTMLAnchorElement>('nav a'),
+      );
+      expect(
+        links.map((link) => [
+          link.textContent.trim(),
+          new URL(link.href).pathname,
+        ]),
+      ).toEqual([
+        ['Repositories', '/repositories'],
+        ['Machines', '/machines'],
+      ]);
+      const active = links.filter((link) => link.hasAttribute('aria-current'));
+      expect(
+        active.map((link) => [
+          link.textContent.trim(),
+          link.getAttribute('aria-current'),
+        ]),
+      ).toEqual([[name, current]]);
+    },
+  );
 
   it('shows the signed-in name and puts sign-out inside the dismissible account disclosure', async () => {
     const { fixture, host, router, auth } = setup();
@@ -63,14 +101,14 @@ describe('Cockpit application header', () => {
 
   it('offers login on a public deep link and returns a direct entry to the Cockpit root', async () => {
     const { fixture, host, router, outlet, auth } = setup();
-    await router.navigateByUrl('/explore?url=example%2Frepo');
+    await router.navigateByUrl('/repo/github.com/example/repo?commit=abc');
     auth.status.set('notAuthenticated');
     const nav = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     fixture.detectChanges();
     const login = host.querySelector<HTMLAnchorElement>('.login');
     if (!login) throw new Error('Missing Log in link');
     expect(new URL(login.href).searchParams.get('returnUrl')).toBe(
-      '/explore?url=example%2Frepo',
+      '/repo/github.com/example/repo?commit=abc',
     );
     const back = host.querySelector<HTMLButtonElement>(
       'button[aria-label="Back"]',

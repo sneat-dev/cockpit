@@ -1,16 +1,29 @@
 <ion-content>
-  <div class="audit">
-    <h1>GitHub repository audit</h1>
+  <main class="audit">
+    <h1>Repositories</h1>
     <p>
-      Explore public repositories and compare branch tips with the default
-      branch. This view reads directly from GitHub.
+      Open a public GitHub repository or choose one from a connected GitHub
+      account.
     </p>
+    <desk-public-repository-entry
+      [signedIn]="status() === 'authenticated'"
+      fieldId="directory-repository"
+    />
+    <desk-saved-repositories />
     <div role="status">
       @if (justConnectedGitHub()) {
         <p>GitHub connected to your Sneat account.</p>
       }
     </div>
-    @if (!githubId()) {
+    @if (status() === 'authenticating') {
+      <p role="status">Checking your sign-in…</p>
+    } @else if (status() === 'notAuthenticated') {
+      <section aria-labelledby="github-browse-heading">
+        <h2 id="github-browse-heading">Browse your GitHub accounts</h2>
+        <p>Sign in to pick from your GitHub repositories and organizations.</p>
+        <desk-github-sign-in />
+      </section>
+    } @else if (!githubId()) {
       <desk-github-connect (connected)="connectedUid.set($event)" />
     } @else if (self.isLoading()) {
       <p role="status">Loading your GitHub account…</p>
@@ -83,6 +96,17 @@
                   >
                     {{ r.name }}
                   </button>
+                  <a
+                    [routerLink]="repositoryCommands(identity(r))"
+                    [attr.aria-label]="
+                      'Open repository ' + r.owner.login + '/' + r.name
+                    "
+                    >Open repository</a
+                  >
+                  <desk-save-repository-button
+                    [identity]="identity(r)"
+                    [describeRepository]="true"
+                  />
                   <span
                     >{{ r.archived ? 'Archived · ' : ''
                     }}{{ r.fork ? 'Fork · ' : ''
@@ -209,5 +233,5 @@
     } @else {
       <p role="status">Loading GitHub account…</p>
     }
-  </div>
+  </main>
 </ion-content>

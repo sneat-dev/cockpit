@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { repositoryCommands } from '../explore/repository-navigation.service';
 import { PublicDemoRepositoriesComponent } from '../shared/root/public-demo-repositories.component';
 import { PublicRepositoryEntryComponent } from '../shared/root/public-repository-entry.component';
 import { GitHubSignInComponent } from '../auth/github-sign-in.component';
@@ -19,6 +20,10 @@ const feature = 'spec/features/specscore-source-traceability';
 })
 export class PublicWelcomeComponent {
   protected readonly repo = repo;
+  protected readonly revision = revision;
+  protected readonly commitRepository = repositoryCommands({
+    host: 'github.com', org: 'code-grapher', repo: 'codegrapher',
+  });
   protected readonly commitUrl = `https://github.com/${repo}/commit/${revision}`;
   protected readonly sourceBase = `https://github.com/${repo}/blob/${revision}/`;
   protected readonly studioUrl = `https://specscore.studio/app/github.com/${repo}/${feature}?op=explore&ref=${revision}`;

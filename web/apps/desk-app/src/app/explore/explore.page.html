@@ -1,6 +1,11 @@
 <ion-content>
+  @if (active()) {
   <main>
-    <h1>Explore a public repository</h1>
+    @if (isRepository() && selection.hasValue()) {
+      <h1>{{ selection.value().repo.owner.login }}/{{ selection.value().repo.name }}</h1>
+    } @else {
+      <h1>Explore a public repository</h1>
+    }
     <form (submit)="open($event)">
       <label for="repository">GitHub repository URL or ID</label>
       <div class="input-row">
@@ -40,7 +45,7 @@
             · Fork
           }
         </p>
-        <h2>{{ selected.repo.owner.login }}/{{ selected.repo.name }}</h2>
+        <desk-save-repository-button [identity]="selected.identity" />
         @if (selected.repo.description) {
           <p>{{ selected.repo.description }}</p>
         }
@@ -62,7 +67,7 @@
             @if (detail.headLabel) {
               <p class="meta">{{ detail.headLabel }}</p>
             }
-            <h3>{{ detail.title }}</h3>
+            <h2>{{ detail.title }}</h2>
             @if (detail.summary) {
               <p>{{ detail.summary }}</p>
             }
@@ -89,10 +94,8 @@
                     @for (branch of branches.rows; track branch.name) {
                       <li>
                         <a
-                          routerLink="/explore"
-                          [queryParams]="{
-                            url: branchHref(selected.href, branch.name),
-                          }"
+                          [routerLink]="repositoryCommands(selected.identity)"
+                          [queryParams]="{ branch: branch.name }"
                           >{{ branch.name }}</a
                         >
                       </li>
@@ -138,4 +141,5 @@
       </section>
     }
   </main>
+  }
 </ion-content>

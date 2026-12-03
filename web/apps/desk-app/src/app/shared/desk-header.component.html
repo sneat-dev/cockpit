@@ -19,24 +19,17 @@
     </div>
     <nav aria-label="Main navigation">
       <a
-        routerLink="/github"
-        routerLinkActive="current"
-        ariaCurrentWhenActive="page"
+        routerLink="/repositories"
+        [class.current]="repositoryLocation()"
+        [attr.aria-current]="repositoryLocation()"
         >Repositories</a
       >
       <a
-        routerLink="/explore"
-        routerLinkActive="current"
-        ariaCurrentWhenActive="page"
-        >Explore</a
+        routerLink="/machines"
+        [class.current]="machineLocation()"
+        [attr.aria-current]="machineLocation()"
+        >Machines</a
       >
-      <a
-        routerLink="/connect"
-        routerLinkActive="current"
-        ariaCurrentWhenActive="page"
-        >Connect</a
-      >
-      <a href="https://sneat.dev/cockpit/docs/">Docs</a>
     </nav>
     <div class="account">
       @if (status() === 'authenticated') {

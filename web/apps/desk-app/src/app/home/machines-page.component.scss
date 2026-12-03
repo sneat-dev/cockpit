@@ -1,0 +1,6 @@
+@use '../shared/root/root';
+main { padding-block: clamp(2rem, 5vw, 4rem); }
+h1 { margin-bottom: 1.6rem; font-size: clamp(2.4rem, 4vw, 3.5rem); }
+desk-my-machines { max-width: 48rem; }
+p { color: var(--muted); margin: 0 0 .75rem; }
+a { font-weight: 650; }
