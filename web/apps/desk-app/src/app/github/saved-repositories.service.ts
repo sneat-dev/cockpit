@@ -254,7 +254,14 @@ export class SavedRepositoriesService {
     if (this.task) return this.task;
     this.working.set(true);
     this.message.set('');
-    this.task = this.flush(uid, session.signal)
+    // One active replay per account across tabs prevents an older mutation
+    // from arriving after another tab has already confirmed its replacement.
+    const replay = () => this.flush(uid, session.signal);
+    const locks = this.win?.navigator.locks;
+    const run = locks
+      ? locks.request(this.prefix + 'sync', { signal: session.signal }, replay)
+      : replay();
+    this.task = run
       .catch(() => {
         if (this.scope() === uid && !session.signal.aborted)
           this.message.set(offlineMessage);
