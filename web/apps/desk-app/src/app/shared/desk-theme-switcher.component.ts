@@ -3,6 +3,7 @@ import {
   Component,
   ElementRef,
   inject,
+  signal,
   viewChild,
 } from '@angular/core';
 import { DeskThemeService, ThemeChoice } from './desk-theme.service';
@@ -12,13 +13,15 @@ import { DeskThemeService, ThemeChoice } from './desk-theme.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:click)': 'closeOutside($event)',
+    '(keydown.escape)': 'onEscape($event)',
   },
   template: `
-    <details #menu (keydown.escape)="onEscape($event)">
+    <details #menu (toggle)="expanded.set(menu.open)">
       <summary
         #trigger
         role="button"
         aria-label="Appearance"
+        [attr.aria-expanded]="expanded()"
         title="Appearance"
       >
         <span aria-hidden="true">{{ icons[theme.choice()] }}</span>
@@ -138,6 +141,7 @@ import { DeskThemeService, ThemeChoice } from './desk-theme.service';
 })
 export class DeskThemeSwitcherComponent {
   protected readonly theme = inject(DeskThemeService);
+  protected readonly expanded = signal(false);
   private readonly menu =
     viewChild.required<ElementRef<HTMLDetailsElement>>('menu');
   private readonly trigger =
