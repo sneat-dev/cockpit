@@ -13,6 +13,9 @@ func GetSavedRepositories(ctx context.Context, db dal.Getter, uid string) (dbo4d
 	if !found || err != nil {
 		return dbo4desk.SavedRepositories{Repositories: []dbo4desk.SavedRepository{}}, err
 	}
+	if data.Repositories == nil {
+		data.Repositories = []dbo4desk.SavedRepository{}
+	}
 	return *data, nil
 }
 
