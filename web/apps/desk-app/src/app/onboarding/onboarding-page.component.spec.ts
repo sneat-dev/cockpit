@@ -99,6 +99,12 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           summary: 'DataTug project markers detected.',
           matchedRepos: ['datatug/datatug-demo-project'],
         },
+        {
+          id: 'rehearse',
+          title: 'Rehearse Acceptance Scenarios',
+          summary: 'Executable scenarios detected.',
+          matchedRepos: ['specscore/specscore-cli'],
+        },
       ],
       codegrapherTargets: [
         {
@@ -115,9 +121,32 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           projectPath: 'demo-project-1/datatug-project.json',
         },
       ],
+      rehearseTargets: [
+        {
+          fullName: 'specscore/specscore-cli',
+          sha: 'ghi789',
+          scenarioPaths: ['spec/features/effort/_tests/lint.md'],
+        },
+      ],
     };
 
     const scanAccount = vi.fn().mockResolvedValue(sampleAnalysis);
+    const loadRehearsePreview = vi.fn().mockResolvedValue({
+      repository: 'specscore/specscore-cli',
+      available: true,
+      scenarioCount: 1,
+      verifiedCriteria: ['effort#ac:acyclic'],
+      scenarios: [
+        {
+          path: 'spec/features/effort/_tests/lint.md',
+          title: 'Verify Effort Lint',
+          verifies: ['effort#ac:acyclic'],
+          expect: 'pass',
+          stepCount: 2,
+          stepKinds: ['bash', 'sql'],
+        },
+      ],
+    });
     const loadDataTugPreview = vi.fn().mockResolvedValue({
       repository: 'datatug/datatug-demo-project',
       projectPath: 'demo-project-1/datatug-project.json',
@@ -199,7 +228,12 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           },
           {
             provide: OnboardingDiscoveryService,
-            useValue: { scanAccount, loadCodeGrapherPreview, loadDataTugPreview },
+            useValue: {
+              scanAccount,
+              loadCodeGrapherPreview,
+              loadDataTugPreview,
+              loadRehearsePreview,
+            },
           },
         ],
       },
@@ -285,5 +319,23 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     expect(
       el.querySelector('[data-testid="datatug-models"]')?.textContent,
     ).toContain('11 tables');
+
+    // 1-click Rehearse acceptance scenarios preview (Effort 007 / IG-4).
+    const rhBtn = el.querySelector(
+      '[data-testid="rehearse-inspect-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(rhBtn).toBeTruthy();
+    rhBtn?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(loadRehearsePreview).toHaveBeenCalledOnce();
+    expect(
+      el.querySelector('[data-testid="rehearse-scenarios"]')?.textContent,
+    ).toContain('Verify Effort Lint');
+    expect(
+      el.querySelector('[data-testid="rehearse-scenarios"]')?.textContent,
+    ).toContain('effort#ac:acyclic');
   });
 });

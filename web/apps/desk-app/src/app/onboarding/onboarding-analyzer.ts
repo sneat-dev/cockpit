@@ -1,6 +1,7 @@
 import { parse as parseYaml } from 'yaml';
 import { CodeGrapherTarget, findCodeGrapherFiles } from './codegrapher-preview';
 import { DataTugTarget, findDataTugProjectFile } from './datatug-preview';
+import { RehearseTarget, findRehearseScenarioFiles } from './rehearse-preview';
 
 export interface DiscoveredBranch {
   readonly name: string;
@@ -102,6 +103,7 @@ export interface OnboardingAnalysis {
   readonly capabilities: readonly ContextualCapability[];
   readonly codegrapherTargets: readonly CodeGrapherTarget[];
   readonly datatugTargets: readonly DataTugTarget[];
+  readonly rehearseTargets: readonly RehearseTarget[];
 }
 
 const DEFAULT_IGNORED_BRANCHES = new Set([
@@ -254,6 +256,7 @@ export function analyzeDiscoveredFleet(
   const datatugRepos: string[] = [];
   const datatugTargets: DataTugTarget[] = [];
   const rehearseRepos: string[] = [];
+  const rehearseTargets: RehearseTarget[] = [];
   let activeNonDefaultBranches = 0;
 
   for (const repo of activeRepos) {
@@ -287,7 +290,19 @@ export function analyzeDiscoveredFleet(
         }
       }
     }
-    if (markers.hasRehearse) rehearseRepos.push(repo.fullName);
+    if (markers.hasRehearse) {
+      rehearseRepos.push(repo.fullName);
+      if (repo.defaultBranchSha) {
+        const scenarioPaths = findRehearseScenarioFiles(repo.treePaths);
+        if (scenarioPaths.length > 0) {
+          rehearseTargets.push({
+            fullName: repo.fullName,
+            sha: repo.defaultBranchSha,
+            scenarioPaths,
+          });
+        }
+      }
+    }
     activeNonDefaultBranches += repo.branches.filter(
       (b) => !b.isDefault && !DEFAULT_IGNORED_BRANCHES.has(b.name),
     ).length;
@@ -501,7 +516,7 @@ export function analyzeDiscoveredFleet(
       id: 'rehearse',
       title: 'Rehearse Acceptance Scenarios',
       summary:
-        'Executable `_tests/*.md` scenarios detected for provenance-bound acceptance evidence.',
+        'Executable `_tests/*.md` scenarios detected — inspect verified `#ac:` criteria and step counts read-only in one click.',
       matchedRepos: rehearseRepos.sort(),
     });
   }
@@ -531,6 +546,9 @@ export function analyzeDiscoveredFleet(
       a.fullName.localeCompare(b.fullName),
     ),
     datatugTargets: datatugTargets.sort((a, b) =>
+      a.fullName.localeCompare(b.fullName),
+    ),
+    rehearseTargets: rehearseTargets.sort((a, b) =>
       a.fullName.localeCompare(b.fullName),
     ),
   };

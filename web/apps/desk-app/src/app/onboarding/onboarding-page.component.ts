@@ -22,7 +22,11 @@ import {
 } from './codegrapher-preview';
 import { DataTugPreview, DataTugTarget } from './datatug-preview';
 import { OnboardingAnalysis } from './onboarding-analyzer';
-import { OnboardingDiscoveryService } from './onboarding-discovery.service';
+import {
+  OnboardingDiscoveryService,
+  ScanProgressUpdate,
+} from './onboarding-discovery.service';
+import { RehearsePreview, RehearseTarget } from './rehearse-preview';
 
 @Component({
   selector: 'desk-onboarding-page',
@@ -61,6 +65,8 @@ export class OnboardingPageComponent {
     () => (this.self.hasValue() ? this.self.value() : undefined),
   );
 
+  protected readonly scanProgress = signal<ScanProgressUpdate | null>(null);
+
   protected readonly analysisResource = resource({
     params: () => {
       const account = this.selectedAccount();
@@ -68,12 +74,19 @@ export class OnboardingPageComponent {
         ? { account, includeArchived: this.includeArchived() }
         : undefined;
     },
-    loader: ({ params, abortSignal }) =>
-      this.discovery.scanAccount(
-        params.account,
-        { includeArchived: params.includeArchived },
-        abortSignal,
-      ),
+    loader: ({ params, abortSignal }) => {
+      this.scanProgress.set(null);
+      return this.discovery
+        .scanAccount(
+          params.account,
+          {
+            includeArchived: params.includeArchived,
+            onProgress: (update) => this.scanProgress.set(update),
+          },
+          abortSignal,
+        )
+        .finally(() => this.scanProgress.set(null));
+    },
   });
 
   protected readonly confirmedProjects = signal<ReadonlySet<string>>(new Set());
@@ -87,6 +100,9 @@ export class OnboardingPageComponent {
   protected readonly selectedDataTugTarget = signal<DataTugTarget | undefined>(
     undefined,
   );
+  protected readonly selectedRehearseTarget = signal<
+    RehearseTarget | undefined
+  >(undefined);
 
   protected readonly codegrapherPreviewResource = resource({
     params: this.selectedCodeGrapherTarget,
@@ -98,6 +114,12 @@ export class OnboardingPageComponent {
     params: this.selectedDataTugTarget,
     loader: ({ params, abortSignal }) =>
       this.discovery.loadDataTugPreview(params, abortSignal),
+  });
+
+  protected readonly rehearsePreviewResource = resource({
+    params: this.selectedRehearseTarget,
+    loader: ({ params, abortSignal }) =>
+      this.discovery.loadRehearsePreview(params, abortSignal),
   });
 
   protected readonly codegrapherPreview = computed<
@@ -114,17 +136,31 @@ export class OnboardingPageComponent {
       : undefined,
   );
 
+  protected readonly rehearsePreview = computed<RehearsePreview | undefined>(
+    () =>
+      this.rehearsePreviewResource.hasValue()
+        ? this.rehearsePreviewResource.value()
+        : undefined,
+  );
+
   protected readonly filteredCodeGrapherSymbols = computed(() => {
     const preview = this.codegrapherPreview();
     if (!preview) return [];
     return filterCodeGrapherSymbols(preview.symbols, this.symbolQuery(), 20);
   });
 
-  protected readonly analysis = computed<OnboardingAnalysis | undefined>(() =>
-    this.analysisResource.hasValue()
-      ? this.analysisResource.value()
-      : undefined,
-  );
+  protected readonly analysis = computed<OnboardingAnalysis | undefined>(() => {
+    if (this.analysisResource.hasValue()) {
+      return this.analysisResource.value();
+    }
+    return this.scanProgress()?.partial;
+  });
+
+  protected readonly scanPercent = computed(() => {
+    const progress = this.scanProgress();
+    if (!progress || progress.total <= 0) return 0;
+    return Math.min(100, Math.round((progress.scanned / progress.total) * 100));
+  });
 
   protected readonly visibleProjects = computed(() => {
     const data = this.analysis();
@@ -150,6 +186,7 @@ export class OnboardingPageComponent {
     this.selectedAccount.set(account);
     this.selectedCodeGrapherTarget.set(undefined);
     this.selectedDataTugTarget.set(undefined);
+    this.selectedRehearseTarget.set(undefined);
     this.symbolQuery.set('');
   }
 
@@ -180,6 +217,10 @@ export class OnboardingPageComponent {
 
   protected inspectDataTug(target: DataTugTarget): void {
     this.selectedDataTugTarget.set(target);
+  }
+
+  protected inspectRehearse(target: RehearseTarget): void {
+    this.selectedRehearseTarget.set(target);
   }
 
   protected updateSymbolQuery(event: Event): void {

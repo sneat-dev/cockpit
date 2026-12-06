@@ -66,6 +66,67 @@
 .stat-value {
   font-size: 1.75rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-progress {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 0.55rem;
+}
+
+.scan-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.progress-track {
+  height: 0.35rem;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.22);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: currentColor;
+  transition: width 160ms ease-out;
+}
+
+.skeleton {
+  min-height: 5.2rem;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.badge.action {
+  border-color: #d97706;
+  color: #d97706;
+}
+
+.badge.confirmed {
+  border-color: #16a34a;
+  color: #16a34a;
+}
+
+.pill:focus-visible,
+.primary-btn:focus-visible,
+.ghost-btn:focus-visible,
+.symbol-search:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill {
+    transition: none;
+  }
 }
 
 .stat-label {

@@ -59,8 +59,29 @@
       </section>
 
       @if (analysisResource.isLoading()) {
-        <p class="status-note" role="status">Scanning active repositories read-only…</p>
-      } @else if (analysisResource.error()) {
+        <div class="scan-progress" role="status" aria-live="polite" data-testid="scan-progress">
+          <div class="scan-progress-head">
+            @if (scanProgress(); as progress) {
+              <span>Scanning {{ progress.scanned }} of {{ progress.total }} active repositories…</span>
+              <span class="tabular">{{ scanPercent() }}%</span>
+            } @else {
+              <span>Scanning active repositories read-only…</span>
+            }
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" [style.width.%]="scanProgress() ? scanPercent() : 18"></div>
+          </div>
+        </div>
+        @if (!analysis()) {
+          <div class="stats-grid skeleton-grid" aria-hidden="true">
+            <div class="stat-card skeleton"></div>
+            <div class="stat-card skeleton"></div>
+            <div class="stat-card skeleton"></div>
+            <div class="stat-card skeleton"></div>
+          </div>
+        }
+      }
+      @if (analysisResource.error()) {
         <p class="error-note" role="alert">{{ analysisResource.error()?.message }}</p>
       } @else if (analysis(); as report) {
         <section class="stats-grid" aria-labelledby="stats-heading" data-testid="fleet-stats">
@@ -213,6 +234,20 @@
                         }
                       </div>
                     }
+                    @if (cap.id === 'rehearse' && report.rehearseTargets.length > 0) {
+                      <div class="item-actions codegrapher-targets">
+                        @for (target of report.rehearseTargets.slice(0, 3); track target.fullName) {
+                          <button
+                            type="button"
+                            class="primary-btn"
+                            data-testid="rehearse-inspect-btn"
+                            (click)="inspectRehearse(target)"
+                          >
+                            Inspect Rehearse: {{ target.fullName }}
+                          </button>
+                        }
+                      </div>
+                    }
                   </div>
                 </li>
               }
@@ -340,6 +375,46 @@
                         }
                       </ul>
                     }
+                  }
+                }
+              </div>
+            }
+
+            @if (selectedRehearseTarget(); as activeRh) {
+              <div class="codegrapher-preview" data-testid="rehearse-preview">
+                <div class="item-header">
+                  <h3>Rehearse Acceptance Scenarios — {{ activeRh.fullName }}</h3>
+                  <span class="badge provenance">read-only _tests/*.md</span>
+                </div>
+                @if (rehearsePreviewResource.isLoading()) {
+                  <p class="status-note" role="status">Reading Rehearse scenario files…</p>
+                } @else if (rehearsePreview(); as rh) {
+                  @if (!rh.available) {
+                    <p class="empty-note">No readable Rehearse scenarios found in this repository.</p>
+                  } @else {
+                    <div class="chip-row">
+                      <span class="badge">{{ rh.scenarioCount }} scenarios</span>
+                      <span class="badge">{{ rh.verifiedCriteria.length }} verified criteria</span>
+                    </div>
+                    <ul class="hotspot-list" data-testid="rehearse-scenarios">
+                      @for (scenario of rh.scenarios; track scenario.path) {
+                        <li>
+                          <strong>{{ scenario.title }}</strong>
+                          <span class="repo-list">
+                            · {{ scenario.stepCount }} steps
+                            @if (scenario.stepKinds.length > 0) {
+                              ({{ scenario.stepKinds.join(', ') }})
+                            }
+                            @if (scenario.expect === 'fail') {
+                              · expected fail
+                            }
+                          </span>
+                          @if (scenario.verifies.length > 0) {
+                            <span class="repo-list"> · {{ scenario.verifies.join(', ') }}</span>
+                          }
+                        </li>
+                      }
+                    </ul>
                   }
                 }
               </div>

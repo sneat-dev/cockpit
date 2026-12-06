@@ -16,6 +16,11 @@ import {
   buildDataTugPreview,
 } from './datatug-preview';
 import {
+  RehearsePreview,
+  RehearseTarget,
+  buildRehearsePreview,
+} from './rehearse-preview';
+import {
   DiscoveredRepo,
   OnboardingAnalysis,
   analyzeDiscoveredFleet,
@@ -23,6 +28,15 @@ import {
 
 /** Maximum recently active repositories scanned per bounded onboarding pass. */
 export const MAX_ONBOARDING_REPOS = 12;
+
+/** Bounded parallel repository inspection concurrency to stay fast without bursting rate limits. */
+export const SCAN_CONCURRENCY = 4;
+
+export interface ScanProgressUpdate {
+  readonly scanned: number;
+  readonly total: number;
+  readonly partial: OnboardingAnalysis;
+}
 
 /**
  * Read-only GitHub discovery orchestrator for Effort 004c (CG-8).
@@ -38,7 +52,11 @@ export class OnboardingDiscoveryService {
 
   async scanAccount(
     account: GitHubAccount,
-    options: { includeArchived?: boolean; maxRepos?: number } = {},
+    options: {
+      includeArchived?: boolean;
+      maxRepos?: number;
+      onProgress?: (update: ScanProgressUpdate) => void;
+    } = {},
     signal?: AbortSignal,
   ): Promise<OnboardingAnalysis> {
     const includeArchived = options.includeArchived ?? false;
@@ -54,28 +72,45 @@ export class OnboardingDiscoveryService {
         : repoPage.rows.filter((r) => !r.archived)
     ).slice(0, maxRepos);
 
-    const inspected = await Promise.all(
-      candidates.map((repo) => this.inspectRepo(repo, signal)),
-    );
+    const archivedPlaceholders: DiscoveredRepo[] = archivedCountRepos
+      .filter(() => !includeArchived)
+      .map((r) => ({
+        owner: r.owner.login,
+        name: r.name,
+        fullName: `${r.owner.login}/${r.name}`,
+        defaultBranch: r.default_branch,
+        archived: true,
+        fork: r.fork,
+        pushedAt: r.pushed_at,
+        branches: [],
+        treePaths: [],
+      }));
 
-    const allRepos: DiscoveredRepo[] = [
-      ...inspected,
-      ...archivedCountRepos
-        .filter(() => !includeArchived)
-        .map((r) => ({
-          owner: r.owner.login,
-          name: r.name,
-          fullName: `${r.owner.login}/${r.name}`,
-          defaultBranch: r.default_branch,
-          archived: true,
-          fork: r.fork,
-          pushedAt: r.pushed_at,
-          branches: [],
-          treePaths: [],
-        })),
-    ];
+    // Bounded concurrency pool with progressive streaming so the UI renders
+    // meaningful results as soon as the first repositories finish scanning.
+    const inspected: DiscoveredRepo[] = [];
+    let nextIndex = 0;
+    const workerCount = Math.min(SCAN_CONCURRENCY, candidates.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < candidates.length) {
+        if (signal?.aborted) return;
+        const idx = nextIndex++;
+        const result = await this.inspectRepo(candidates[idx], signal);
+        inspected.push(result);
+        options.onProgress?.({
+          scanned: inspected.length,
+          total: candidates.length,
+          partial: analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
+            includeArchived,
+          }),
+        });
+      }
+    });
+    await Promise.all(workers);
 
-    return analyzeDiscoveredFleet(allRepos, { includeArchived });
+    return analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
+      includeArchived,
+    });
   }
 
   /**
@@ -138,6 +173,37 @@ export class OnboardingDiscoveryService {
       rawJson = undefined;
     }
     return buildDataTugPreview(target.fullName, target.projectPath, rawJson);
+  }
+
+  /**
+   * Read-only 1-click Rehearse acceptance scenarios preview (Effort 007 / IG-4).
+   * Reads up to 6 bounded `_tests/*.md` files on demand and degrades quietly if unreadable.
+   */
+  async loadRehearsePreview(
+    target: RehearseTarget,
+    signal?: AbortSignal,
+  ): Promise<RehearsePreview> {
+    const [owner, name] = target.fullName.split('/');
+    if (!owner || !name) {
+      return buildRehearsePreview(target.fullName, []);
+    }
+    const files = await Promise.all(
+      target.scenarioPaths.slice(0, 6).map(async (path) => {
+        try {
+          const markdown = await this.github.readTextFile(
+            owner,
+            name,
+            target.sha,
+            path,
+            signal,
+          );
+          return { path, markdown };
+        } catch {
+          return { path, markdown: '' };
+        }
+      }),
+    );
+    return buildRehearsePreview(target.fullName, files);
   }
 
   private async inspectRepo(
