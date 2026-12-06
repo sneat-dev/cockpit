@@ -1,4 +1,7 @@
 import {
+  MAX_EGO_GRAPH_HOTSPOTS,
+  MAX_EGO_GRAPH_SYMBOLS,
+  buildCodeGrapherEgoGraph,
   buildCodeGrapherPreview,
   filterCodeGrapherSymbols,
   findCodeGrapherFiles,
@@ -144,5 +147,111 @@ describe('CodeGrapher onboarding preview (Effort 006)', () => {
     expect(
       filterCodeGrapherSymbols(preview.symbols, 'class').map((s) => s.name),
     ).toEqual(['GraphStore']);
+    expect(
+      filterCodeGrapherSymbols(
+        preview.symbols,
+        '',
+        25,
+        'internal/engine/graph.go',
+      ).map((s) => s.name),
+    ).toEqual(['BuildGraph', 'parseHelper']);
+  });
+
+  it('builds a deterministic layered-arc SVG ego-graph capped at <=8 hotspot nodes', () => {
+    const preview = buildCodeGrapherPreview(
+      'code-grapher/codegrapher',
+      SAMPLE_FILES_INGR,
+      SAMPLE_NODES_INGR,
+    );
+
+    const overview = buildCodeGrapherEgoGraph(preview);
+    expect(overview.available).toBe(true);
+    expect(overview.selectedFile).toBeNull();
+    expect(overview.centerLabel).toBe('codegrapher');
+
+    const rootNodes = overview.nodes.filter((n) => n.kind === 'root');
+    const hotspotNodes = overview.nodes.filter((n) => n.kind === 'hotspot');
+    const symbolNodes = overview.nodes.filter((n) => n.kind === 'symbol');
+    expect(rootNodes).toHaveLength(1);
+    expect(hotspotNodes).toHaveLength(3);
+    expect(symbolNodes.length).toBeGreaterThan(0);
+    expect(symbolNodes.length).toBeLessThanOrEqual(MAX_EGO_GRAPH_SYMBOLS);
+
+    // Coordinates are deterministic and stay within the SVG viewBox bounds.
+    const secondRun = buildCodeGrapherEgoGraph(preview);
+    expect(secondRun).toEqual(overview);
+    for (const node of overview.nodes) {
+      expect(node.x - node.boxWidth / 2).toBeGreaterThanOrEqual(0);
+      expect(node.x + node.boxWidth / 2).toBeLessThanOrEqual(overview.width);
+      expect(node.y - node.boxHeight / 2).toBeGreaterThanOrEqual(0);
+      expect(node.y + node.boxHeight / 2).toBeLessThanOrEqual(overview.height);
+    }
+
+    // Even with >8 hotspot files supplied, the ego-graph caps cleanly at <=8.
+    const manyHotspots = Array.from({ length: 12 }, (_, idx) => ({
+      path: `pkg/mod_${idx}/file.go`,
+      language: 'go',
+      symbolCount: 20 - idx,
+      sizeBytes: 1000,
+    }));
+    const capped = buildCodeGrapherEgoGraph({
+      ...preview,
+      hotspotFiles: manyHotspots,
+    });
+    expect(capped.nodes.filter((n) => n.kind === 'hotspot')).toHaveLength(
+      MAX_EGO_GRAPH_HOTSPOTS,
+    );
+  });
+
+  it('highlights selected hotspot, dims siblings, and scopes connected symbols', () => {
+    const preview = buildCodeGrapherPreview(
+      'code-grapher/codegrapher',
+      SAMPLE_FILES_INGR,
+      SAMPLE_NODES_INGR,
+    );
+
+    const focused = buildCodeGrapherEgoGraph(
+      preview,
+      'internal/engine/graph.go',
+    );
+    expect(focused.selectedFile).toBe('internal/engine/graph.go');
+    expect(focused.selectedHotspot?.path).toBe('internal/engine/graph.go');
+    expect(focused.connectedSymbols.map((s) => s.name)).toEqual([
+      'BuildGraph',
+      'parseHelper',
+    ]);
+
+    const hotspots = focused.nodes.filter((n) => n.kind === 'hotspot');
+    const selected = hotspots.find(
+      (n) => n.fullPath === 'internal/engine/graph.go',
+    );
+    const sibling = hotspots.find((n) => n.fullPath === 'web/app.ts');
+    expect(selected?.selected).toBe(true);
+    expect(selected?.dimmed).toBe(false);
+    expect(sibling?.selected).toBe(false);
+    expect(sibling?.dimmed).toBe(true);
+
+    const symbolEdges = focused.edges.filter(
+      (e) => e.kind === 'hotspot-symbol',
+    );
+    expect(symbolEdges).toHaveLength(2);
+    expect(symbolEdges.every((e) => e.highlighted)).toBe(true);
+
+    // Unknown selectedFile degrades cleanly to overview mode.
+    const unknown = buildCodeGrapherEgoGraph(preview, 'does/not/exist.ts');
+    expect(unknown.selectedFile).toBeNull();
+    expect(unknown.selectedHotspot).toBeNull();
+  });
+
+  it('degrades ego-graph cleanly for empty or unavailable previews (I3)', () => {
+    const emptyPreview = buildCodeGrapherPreview('acme/plain-repo');
+    const emptyGraph = buildCodeGrapherEgoGraph(emptyPreview);
+    expect(emptyGraph.available).toBe(false);
+    expect(emptyGraph.nodes).toEqual([]);
+    expect(emptyGraph.edges).toEqual([]);
+    expect(emptyGraph.connectedSymbols).toEqual([]);
+
+    expect(buildCodeGrapherEgoGraph(null).available).toBe(false);
+    expect(buildCodeGrapherEgoGraph(undefined).available).toBe(false);
   });
 });

@@ -1,0 +1,184 @@
+@if (graph(); as g) {
+  @if (g.available) {
+    <figure class="ego-graph" data-testid="codegrapher-ego-graph">
+      <div class="ego-graph-head">
+        <figcaption class="ego-graph-title">
+          Symbol hotspot ego-graph
+          <span class="ego-graph-hint">Click or Tab across hotspot files to filter connected symbols</span>
+        </figcaption>
+        @if (g.selectedFile) {
+          <button
+            type="button"
+            class="ego-clear-btn"
+            data-testid="ego-graph-clear-btn"
+            (click)="onRootActivate()"
+          >
+            Show all files
+          </button>
+        }
+      </div>
+
+      <div class="ego-svg-wrap">
+        <svg
+          class="ego-svg"
+          data-testid="ego-graph-svg"
+          role="group"
+          [attr.viewBox]="'0 0 ' + g.width + ' ' + g.height"
+          [attr.aria-label]="'Symbol hotspot ego-graph for ' + preview().repository"
+        >
+          <title>Symbol hotspot ego-graph for {{ preview().repository }}</title>
+
+          <g class="ego-edges" aria-hidden="true">
+            @for (edge of g.edges; track edge.id) {
+              <path
+                class="ego-edge"
+                [class.highlighted]="edge.highlighted"
+                [class.symbol-edge]="edge.kind === 'hotspot-symbol'"
+                [attr.d]="edge.path"
+              />
+            }
+          </g>
+
+          @if (rootNode(); as root) {
+            <g
+              class="ego-node ego-root"
+              [class.selected]="root.selected"
+              data-testid="ego-graph-root"
+              role="button"
+              tabindex="0"
+              [attr.aria-pressed]="root.selected"
+              [attr.aria-label]="'Repository root ' + preview().repository + '. Activate to show all hotspots.'"
+              (click)="onRootActivate()"
+              (keydown)="onRootKeydown($event)"
+            >
+              <rect
+                [attr.x]="root.x - root.boxWidth / 2"
+                [attr.y]="root.y - root.boxHeight / 2"
+                [attr.width]="root.boxWidth"
+                [attr.height]="root.boxHeight"
+                rx="12"
+              />
+              <text class="node-title" [attr.x]="root.x" [attr.y]="root.y - 3" text-anchor="middle">
+                {{ root.label }}
+              </text>
+              <text class="node-sub" [attr.x]="root.x" [attr.y]="root.y + 13" text-anchor="middle">
+                {{ root.sublabel }}
+              </text>
+            </g>
+          }
+
+          @for (node of hotspotNodes(); track node.id) {
+            <g
+              class="ego-node ego-hotspot"
+              [class.selected]="node.selected"
+              [class.dimmed]="node.dimmed"
+              data-testid="ego-graph-hotspot"
+              [attr.data-file-path]="node.fullPath"
+              role="button"
+              tabindex="0"
+              [attr.aria-pressed]="node.selected"
+              [attr.aria-label]="hotspotAriaLabel(node)"
+              (click)="onHotspotClick(node)"
+              (keydown)="onHotspotKeydown($event, node)"
+              (focus)="onHotspotFocus(node)"
+              (blur)="onHotspotBlur()"
+            >
+              <rect
+                [attr.x]="node.x - node.boxWidth / 2"
+                [attr.y]="node.y - node.boxHeight / 2"
+                [attr.width]="node.boxWidth"
+                [attr.height]="node.boxHeight"
+                rx="14"
+              />
+              <circle
+                class="hotspot-dot"
+                [attr.cx]="node.x - node.boxWidth / 2 + 15"
+                [attr.cy]="node.y"
+                [attr.r]="node.radius"
+              />
+              <text
+                class="node-title mono"
+                [attr.x]="node.x - node.boxWidth / 2 + 28"
+                [attr.y]="node.y + 4"
+                text-anchor="start"
+              >
+                {{ node.label }}
+              </text>
+              <text
+                class="node-count"
+                [attr.x]="node.x + node.boxWidth / 2 - 10"
+                [attr.y]="node.y + 4"
+                text-anchor="end"
+              >
+                {{ node.symbolCount }}
+              </text>
+            </g>
+          }
+
+          @for (sym of symbolNodes(); track sym.id) {
+            <g
+              class="ego-node ego-symbol"
+              [class.selected]="sym.selected"
+              [class.exported]="sym.exported"
+              data-testid="ego-graph-symbol"
+              role="button"
+              tabindex="0"
+              [attr.aria-label]="'Symbol ' + sym.label + ' (' + sym.sublabel + ') in ' + sym.fullPath"
+              (click)="onSymbolClick(sym)"
+              (keydown)="onSymbolKeydown($event, sym)"
+            >
+              <rect
+                [attr.x]="sym.x - sym.boxWidth / 2"
+                [attr.y]="sym.y - sym.boxHeight / 2"
+                [attr.width]="sym.boxWidth"
+                [attr.height]="sym.boxHeight"
+                rx="9"
+              />
+              <circle
+                class="symbol-dot"
+                [attr.cx]="sym.x - sym.boxWidth / 2 + 13"
+                [attr.cy]="sym.y"
+                [attr.r]="sym.radius"
+              />
+              <text
+                class="node-title mono"
+                [attr.x]="sym.x - sym.boxWidth / 2 + 24"
+                [attr.y]="sym.y + 4"
+                text-anchor="start"
+              >
+                {{ sym.label }}
+              </text>
+              <text
+                class="node-sub"
+                [attr.x]="sym.x + sym.boxWidth / 2 - 8"
+                [attr.y]="sym.y + 4"
+                text-anchor="end"
+              >
+                {{ sym.sublabel }}
+              </text>
+            </g>
+          }
+        </svg>
+      </div>
+
+      <div class="ego-callout" role="status" aria-live="polite" data-testid="ego-graph-callout">
+        @if (g.selectedHotspot; as active) {
+          <div class="ego-callout-main">
+            <code>{{ active.path }}</code>
+            <span class="ego-meta">
+              {{ active.symbolCount }} symbols · {{ active.language }}
+              @if (g.connectedSymbols.length > 0) {
+                · {{ g.connectedSymbols.length }} shown in graph
+              }
+            </span>
+          </div>
+        } @else {
+          <div class="ego-callout-main">
+            <span>Showing top {{ hotspotNodes().length }} hotspot files</span>
+            <span class="ego-meta">Select or focus a hotspot node to inspect its connected symbols.</span>
+          </div>
+        }
+      </div>
+    </figure>
+  }
+}

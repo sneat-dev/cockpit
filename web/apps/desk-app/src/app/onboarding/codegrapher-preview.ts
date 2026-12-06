@@ -51,8 +51,55 @@ export interface IngrTable {
 }
 
 const MAX_DEFAULT_RECORDS = 1500;
-const MAX_HOTSPOT_FILES = 6;
+const MAX_HOTSPOT_FILES = 8;
 const MAX_PREVIEW_SYMBOLS = 200;
+export const MAX_EGO_GRAPH_HOTSPOTS = 8;
+export const MAX_EGO_GRAPH_SYMBOLS = 6;
+
+export type CodeGrapherEgoNodeKind = 'root' | 'hotspot' | 'symbol';
+
+export interface CodeGrapherEgoNode {
+  readonly id: string;
+  readonly kind: CodeGrapherEgoNodeKind;
+  readonly label: string;
+  readonly sublabel: string;
+  readonly fullPath?: string;
+  readonly x: number;
+  readonly y: number;
+  readonly boxWidth: number;
+  readonly boxHeight: number;
+  readonly radius: number;
+  readonly symbolCount: number;
+  readonly language?: string;
+  readonly exported?: boolean;
+  readonly selected: boolean;
+  readonly dimmed: boolean;
+}
+
+export interface CodeGrapherEgoEdge {
+  readonly id: string;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly path: string;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly kind: 'repo-hotspot' | 'hotspot-symbol';
+  readonly highlighted: boolean;
+}
+
+export interface CodeGrapherEgoGraph {
+  readonly available: boolean;
+  readonly width: number;
+  readonly height: number;
+  readonly centerLabel: string;
+  readonly selectedFile: string | null;
+  readonly selectedHotspot: CodeGrapherHotspotFile | null;
+  readonly nodes: readonly CodeGrapherEgoNode[];
+  readonly edges: readonly CodeGrapherEgoEdge[];
+  readonly connectedSymbols: readonly CodeGrapherSymbol[];
+}
 
 /**
  * Locates deterministic CodeGrapher INGR index artifacts (`files.ingr` and `nodes.ingr`)
@@ -267,16 +314,20 @@ export function buildCodeGrapherPreview(
   };
 }
 
-/** Filters CodeGrapher preview symbols deterministically by name, path, or kind. */
+/** Filters CodeGrapher preview symbols deterministically by optional file path and query. */
 export function filterCodeGrapherSymbols(
   symbols: readonly CodeGrapherSymbol[],
   query: string,
   limit = 25,
+  filePath?: string | null,
 ): readonly CodeGrapherSymbol[] {
   const q = query.trim().toLowerCase();
-  if (!q) return symbols.slice(0, limit);
+  const scoped = filePath
+    ? symbols.filter((sym) => sym.filePath === filePath)
+    : symbols;
+  if (!q) return scoped.slice(0, limit);
   const out: CodeGrapherSymbol[] = [];
-  for (const sym of symbols) {
+  for (const sym of scoped) {
     if (
       sym.name.toLowerCase().includes(q) ||
       sym.qualifiedName.toLowerCase().includes(q) ||
@@ -288,4 +339,245 @@ export function filterCodeGrapherSymbols(
     }
   }
   return out;
+}
+
+function truncateLabel(value: string, maxLen: number): string {
+  return value.length <= maxLen ? value : `${value.slice(0, maxLen - 1)}…`;
+}
+
+function basenameOf(path: string): string {
+  const idx = path.lastIndexOf('/');
+  return idx >= 0 ? path.slice(idx + 1) : path;
+}
+
+function cubicEdgePath(x1: number, y1: number, x2: number, y2: number): string {
+  const mx = Math.round((x1 + x2) / 2);
+  return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+}
+
+function selectOverviewSymbols(
+  symbols: readonly CodeGrapherSymbol[],
+  hotspotPaths: readonly string[],
+  limit: number,
+): readonly CodeGrapherSymbol[] {
+  const byFile = new Map<string, CodeGrapherSymbol[]>();
+  for (const path of hotspotPaths) {
+    byFile.set(path, []);
+  }
+  for (const sym of symbols) {
+    const bucket = byFile.get(sym.filePath);
+    if (bucket) bucket.push(sym);
+  }
+  const picked: CodeGrapherSymbol[] = [];
+  let depth = 0;
+  while (picked.length < limit) {
+    let addedInPass = false;
+    for (const path of hotspotPaths) {
+      const bucket = byFile.get(path);
+      if (bucket && depth < bucket.length) {
+        picked.push(bucket[depth]);
+        addedInPass = true;
+        if (picked.length >= limit) break;
+      }
+    }
+    if (!addedInPass) break;
+    depth++;
+  }
+  return picked;
+}
+
+/**
+ * Computes a pure, deterministic layered-arc SVG ego-graph connecting the
+ * repository root to its top hotspot files (capped at <=8) and connected symbols.
+ * Degrades cleanly (`available: false`) when CodeGrapher preview data is empty (I3).
+ */
+export function buildCodeGrapherEgoGraph(
+  preview: CodeGrapherPreview | null | undefined,
+  selectedFile?: string | null,
+): CodeGrapherEgoGraph {
+  const width = 720;
+  const height = 336;
+  const centerLabel = truncateLabel(
+    basenameOf(preview?.repository || 'repository'),
+    18,
+  );
+
+  if (!preview?.available || preview.hotspotFiles.length === 0) {
+    return {
+      available: false,
+      width,
+      height,
+      centerLabel,
+      selectedFile: null,
+      selectedHotspot: null,
+      nodes: [],
+      edges: [],
+      connectedSymbols: [],
+    };
+  }
+
+  const hotspots = preview.hotspotFiles.slice(0, MAX_EGO_GRAPH_HOTSPOTS);
+  const matchedHotspot = selectedFile
+    ? (hotspots.find((h) => h.path === selectedFile) ?? null)
+    : null;
+  const activeFile = matchedHotspot?.path ?? null;
+
+  const centerY = Math.round(height / 2);
+  const padY = 34;
+  const rootId = 'root';
+  const rootWidth = 128;
+  const rootHeight = 50;
+  const rootX = 14 + rootWidth / 2;
+  const rootY = centerY;
+
+  const nodes: CodeGrapherEgoNode[] = [
+    {
+      id: rootId,
+      kind: 'root',
+      label: centerLabel,
+      sublabel: `${preview.totalFiles}f · ${preview.totalSymbols}s`,
+      x: rootX,
+      y: rootY,
+      boxWidth: rootWidth,
+      boxHeight: rootHeight,
+      radius: 22,
+      symbolCount: preview.totalSymbols,
+      selected: activeFile === null,
+      dimmed: false,
+    },
+  ];
+
+  const edges: CodeGrapherEgoEdge[] = [];
+  const maxSymbolCount = hotspots.reduce(
+    (max, h) => Math.max(max, h.symbolCount),
+    0,
+  );
+  const hotspotWidth = 188;
+  const hotspotHeight = 28;
+  const hotspotAnchors = new Map<
+    string,
+    { id: string; rightX: number; y: number }
+  >();
+
+  hotspots.forEach((file, index) => {
+    const t = hotspots.length === 1 ? 0.5 : index / (hotspots.length - 1);
+    const y =
+      hotspots.length === 1
+        ? centerY
+        : Math.round(padY + t * (height - padY * 2));
+    const arcBulge = Math.round(Math.sin(t * Math.PI) * 14);
+    const leftX = 212 + arcBulge;
+    const x = leftX + hotspotWidth / 2;
+    const radius = Math.round(
+      5 + (maxSymbolCount > 0 ? (file.symbolCount / maxSymbolCount) * 4 : 0),
+    );
+    const id = `hotspot:${file.path}`;
+    const isSelected = activeFile === file.path;
+
+    hotspotAnchors.set(file.path, { id, rightX: leftX + hotspotWidth, y });
+    nodes.push({
+      id,
+      kind: 'hotspot',
+      label: truncateLabel(basenameOf(file.path), 18),
+      sublabel: `${file.symbolCount} · ${file.language}`,
+      fullPath: file.path,
+      x,
+      y,
+      boxWidth: hotspotWidth,
+      boxHeight: hotspotHeight,
+      radius,
+      symbolCount: file.symbolCount,
+      language: file.language,
+      selected: isSelected,
+      dimmed: activeFile !== null && !isSelected,
+    });
+
+    const x1 = rootX + rootWidth / 2;
+    const x2 = leftX;
+    edges.push({
+      id: `edge:${rootId}->${id}`,
+      fromId: rootId,
+      toId: id,
+      path: cubicEdgePath(x1, rootY, x2, y),
+      x1,
+      y1: rootY,
+      x2,
+      y2: y,
+      kind: 'repo-hotspot',
+      highlighted: activeFile === null || isSelected,
+    });
+  });
+
+  const connectedSymbols = activeFile
+    ? preview.symbols
+        .filter((sym) => sym.filePath === activeFile)
+        .slice(0, MAX_EGO_GRAPH_SYMBOLS)
+    : selectOverviewSymbols(
+        preview.symbols,
+        hotspots.map((h) => h.path),
+        MAX_EGO_GRAPH_SYMBOLS,
+      );
+
+  const symPadY = 44;
+  const symWidth = 204;
+  const symHeight = 28;
+  connectedSymbols.forEach((sym, index) => {
+    const t =
+      connectedSymbols.length === 1
+        ? 0.5
+        : index / (connectedSymbols.length - 1);
+    const y =
+      connectedSymbols.length === 1
+        ? centerY
+        : Math.round(symPadY + t * (height - symPadY * 2));
+    const leftX = 502 - Math.round(Math.sin(t * Math.PI) * 10);
+    const x = leftX + symWidth / 2;
+    const radius = sym.exported ? 5 : 3;
+    const id = `symbol:${sym.filePath}:${sym.qualifiedName}:${sym.line}:${index}`;
+    const source = hotspotAnchors.get(sym.filePath);
+
+    nodes.push({
+      id,
+      kind: 'symbol',
+      label: truncateLabel(sym.name, 19),
+      sublabel: `${sym.kind}${sym.line > 0 ? `:${sym.line}` : ''}`,
+      fullPath: sym.filePath,
+      x,
+      y,
+      boxWidth: symWidth,
+      boxHeight: symHeight,
+      radius,
+      symbolCount: 1,
+      exported: sym.exported,
+      selected: activeFile !== null && sym.filePath === activeFile,
+      dimmed: false,
+    });
+
+    if (source) {
+      edges.push({
+        id: `edge:${source.id}->${id}`,
+        fromId: source.id,
+        toId: id,
+        path: cubicEdgePath(source.rightX, source.y, leftX, y),
+        x1: source.rightX,
+        y1: source.y,
+        x2: leftX,
+        y2: y,
+        kind: 'hotspot-symbol',
+        highlighted: activeFile !== null && sym.filePath === activeFile,
+      });
+    }
+  });
+
+  return {
+    available: true,
+    width,
+    height,
+    centerLabel,
+    selectedFile: activeFile,
+    selectedHotspot: matchedHotspot,
+    nodes,
+    edges,
+    connectedSymbols,
+  };
 }

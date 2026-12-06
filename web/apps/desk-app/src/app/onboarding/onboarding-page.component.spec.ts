@@ -178,6 +178,12 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           symbolCount: 24,
           sizeBytes: 8420,
         },
+        {
+          path: 'web/tree.ts',
+          language: 'typescript',
+          symbolCount: 9,
+          sizeBytes: 2100,
+        },
       ],
       symbols: [
         {
@@ -279,11 +285,57 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
 
     expect(loadCodeGrapherPreview).toHaveBeenCalledOnce();
     expect(
+      el.querySelector('[data-testid="codegrapher-ego-graph"]'),
+    ).toBeTruthy();
+    expect(
+      el.querySelectorAll('[data-testid="ego-graph-hotspot"]'),
+    ).toHaveLength(2);
+    expect(
       el.querySelector('[data-testid="codegrapher-hotspots"]')?.textContent,
     ).toContain('internal/engine/graph.go');
     expect(
       el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent,
     ).toContain('BuildGraph');
+
+    // Keyboard-focusing a hotspot node highlights its connected symbols and filters the live list.
+    const graphHotspot = el.querySelector(
+      '[data-testid="ego-graph-hotspot"][data-file-path="internal/engine/graph.go"]',
+    ) as SVGGElement | null;
+    expect(graphHotspot).toBeTruthy();
+    graphHotspot?.dispatchEvent(new FocusEvent('focus'));
+    fixture.detectChanges();
+    expect(
+      el.querySelector('[data-testid="ego-graph-callout"]')?.textContent,
+    ).toContain('internal/engine/graph.go');
+    expect(
+      el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent,
+    ).toContain('BuildGraph');
+    expect(
+      el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent,
+    ).not.toContain('RenderTree');
+    graphHotspot?.dispatchEvent(new FocusEvent('blur'));
+    fixture.detectChanges();
+
+    // Clicking a hotspot node pins the filter; clicking "Show all files" clears it.
+    graphHotspot?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(
+      el.querySelector('[data-testid="codegrapher-file-filter-badge"]')
+        ?.textContent,
+    ).toContain('internal/engine/graph.go');
+    expect(
+      el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent,
+    ).not.toContain('RenderTree');
+
+    const clearBtn = el.querySelector(
+      '[data-testid="ego-graph-clear-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(clearBtn).toBeTruthy();
+    clearBtn?.click();
+    fixture.detectChanges();
+    expect(
+      el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent,
+    ).toContain('RenderTree');
 
     const searchInput = el.querySelector(
       '[data-testid="codegrapher-symbol-search"]',
@@ -337,5 +389,112 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     expect(
       el.querySelector('[data-testid="rehearse-scenarios"]')?.textContent,
     ).toContain('effort#ac:acyclic');
+  });
+
+  it('degrades CodeGrapher ego-graph cleanly when index artifacts are absent (I3)', async () => {
+    const analysis: OnboardingAnalysis = {
+      stats: {
+        scannedRepos: 1,
+        skippedArchivedRepos: 0,
+        activeNonDefaultBranches: 0,
+        reposWithSpecsCore: 0,
+        reposWithCodeGrapher: 1,
+        reposWithDataTug: 0,
+        reposWithRehearse: 0,
+        specCoveragePercent: 0,
+      },
+      projects: [],
+      efforts: [],
+      attention: [],
+      capabilities: [
+        {
+          id: 'codegrapher',
+          title: 'CodeGrapher Symbol Graph',
+          summary: 'CodeGrapher index artifacts detected.',
+          matchedRepos: ['acme/empty-graph'],
+        },
+      ],
+      codegrapherTargets: [
+        {
+          fullName: 'acme/empty-graph',
+          sha: 'abc123',
+        },
+      ],
+      datatugTargets: [],
+      rehearseTargets: [],
+    };
+
+    const loadCodeGrapherPreview = vi.fn().mockResolvedValue({
+      repository: 'acme/empty-graph',
+      available: false,
+      totalFiles: 0,
+      totalSymbols: 0,
+      languages: [],
+      kindCounts: [],
+      hotspotFiles: [],
+      symbols: [],
+      truncated: false,
+    });
+
+    TestBed.configureTestingModule({
+      imports: [OnboardingPageComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: DeskAuthService,
+          useValue: {
+            status: signal('authenticated'),
+            user: signal({ uid: 'u1', githubId: '12345' }),
+          },
+        },
+      ],
+    });
+    TestBed.overrideComponent(OnboardingPageComponent, {
+      set: {
+        providers: [
+          {
+            provide: GitHubAuditService,
+            useValue: {
+              account: vi
+                .fn()
+                .mockResolvedValue({ login: 'alex', type: 'User' as const }),
+              organizations: vi
+                .fn()
+                .mockResolvedValue({ rows: [], more: false }),
+            },
+          },
+          {
+            provide: OnboardingDiscoveryService,
+            useValue: {
+              scanAccount: vi.fn().mockResolvedValue(analysis),
+              loadCodeGrapherPreview,
+              loadDataTugPreview: vi.fn(),
+              loadRehearsePreview: vi.fn(),
+            },
+          },
+        ],
+      },
+    });
+
+    const fixture = TestBed.createComponent(OnboardingPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const inspectBtn = el.querySelector(
+      '[data-testid="codegrapher-inspect-btn"]',
+    ) as HTMLButtonElement | null;
+    inspectBtn?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(
+      el.querySelector('[data-testid="codegrapher-ego-graph"]'),
+    ).toBeNull();
+    expect(
+      el.querySelector('[data-testid="codegrapher-preview"]')?.textContent,
+    ).toContain('No readable CodeGrapher');
   });
 });

@@ -278,6 +278,14 @@
                       }
                     </div>
                     @if (preview.hotspotFiles.length > 0) {
+                      <desk-codegrapher-ego-graph
+                        [preview]="preview"
+                        [activeFile]="activeHotspotFile()"
+                        [pinnedFile]="selectedHotspotFile()"
+                        (fileToggled)="toggleHotspotFile($event)"
+                        (fileFocused)="focusHotspotFile($event)"
+                        (symbolPicked)="pickEgoGraphSymbol($event)"
+                      />
                       <div>
                         <h4>Top symbol hotspots</h4>
                         <ul class="hotspot-list" data-testid="codegrapher-hotspots">
@@ -293,7 +301,14 @@
                     @if (preview.symbols.length > 0) {
                       <div>
                         <label class="symbol-search-label">
-                          Filter symbols
+                          <span>
+                            Filter symbols
+                            @if (activeHotspotFile(); as scopedFile) {
+                              <span class="badge" data-testid="codegrapher-file-filter-badge">
+                                {{ scopedFile }}
+                              </span>
+                            }
+                          </span>
                           <input
                             type="search"
                             class="symbol-search"

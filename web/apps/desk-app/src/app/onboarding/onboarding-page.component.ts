@@ -20,6 +20,7 @@ import {
   CodeGrapherTarget,
   filterCodeGrapherSymbols,
 } from './codegrapher-preview';
+import { CodeGrapherEgoGraphComponent } from './codegrapher-ego-graph.component';
 import { DataTugPreview, DataTugTarget } from './datatug-preview';
 import { OnboardingAnalysis } from './onboarding-analyzer';
 import {
@@ -31,7 +32,12 @@ import { RehearsePreview, RehearseTarget } from './rehearse-preview';
 @Component({
   selector: 'desk-onboarding-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, IonContent, GitHubSignInComponent],
+  imports: [
+    RouterLink,
+    IonContent,
+    GitHubSignInComponent,
+    CodeGrapherEgoGraphComponent,
+  ],
   providers: [GitHubAuditService, OnboardingDiscoveryService],
   templateUrl: './onboarding-page.component.html',
   styleUrl: './onboarding-page.component.scss',
@@ -97,6 +103,11 @@ export class OnboardingPageComponent {
     CodeGrapherTarget | undefined
   >(undefined);
   protected readonly symbolQuery = signal('');
+  protected readonly selectedHotspotFile = signal<string | null>(null);
+  protected readonly focusedHotspotFile = signal<string | null>(null);
+  protected readonly activeHotspotFile = computed(
+    () => this.focusedHotspotFile() ?? this.selectedHotspotFile(),
+  );
   protected readonly selectedDataTugTarget = signal<DataTugTarget | undefined>(
     undefined,
   );
@@ -146,7 +157,12 @@ export class OnboardingPageComponent {
   protected readonly filteredCodeGrapherSymbols = computed(() => {
     const preview = this.codegrapherPreview();
     if (!preview) return [];
-    return filterCodeGrapherSymbols(preview.symbols, this.symbolQuery(), 20);
+    return filterCodeGrapherSymbols(
+      preview.symbols,
+      this.symbolQuery(),
+      20,
+      this.activeHotspotFile(),
+    );
   });
 
   protected readonly analysis = computed<OnboardingAnalysis | undefined>(() => {
@@ -188,6 +204,8 @@ export class OnboardingPageComponent {
     this.selectedDataTugTarget.set(undefined);
     this.selectedRehearseTarget.set(undefined);
     this.symbolQuery.set('');
+    this.selectedHotspotFile.set(null);
+    this.focusedHotspotFile.set(null);
   }
 
   protected toggleIncludeArchived(): void {
@@ -212,7 +230,24 @@ export class OnboardingPageComponent {
 
   protected inspectCodeGrapher(target: CodeGrapherTarget): void {
     this.symbolQuery.set('');
+    this.selectedHotspotFile.set(null);
+    this.focusedHotspotFile.set(null);
     this.selectedCodeGrapherTarget.set(target);
+  }
+
+  protected toggleHotspotFile(filePath: string | null): void {
+    this.selectedHotspotFile.set(filePath);
+    if (filePath === null) {
+      this.focusedHotspotFile.set(null);
+    }
+  }
+
+  protected focusHotspotFile(filePath: string | null): void {
+    this.focusedHotspotFile.set(filePath);
+  }
+
+  protected pickEgoGraphSymbol(symbolName: string): void {
+    this.symbolQuery.set(symbolName);
   }
 
   protected inspectDataTug(target: DataTugTarget): void {
