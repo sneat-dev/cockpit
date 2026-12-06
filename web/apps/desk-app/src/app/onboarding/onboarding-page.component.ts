@@ -1,0 +1,127 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  linkedSignal,
+  resource,
+  signal,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { IonContent } from '@ionic/angular/ion-content';
+import { DeskAuthService } from '../auth/desk-auth.service';
+import { GitHubSignInComponent } from '../auth/github-sign-in.component';
+import {
+  GitHubAccount,
+  GitHubAuditService,
+} from '../github/github-audit.service';
+import { OnboardingAnalysis } from './onboarding-analyzer';
+import { OnboardingDiscoveryService } from './onboarding-discovery.service';
+
+@Component({
+  selector: 'desk-onboarding-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, IonContent, GitHubSignInComponent],
+  providers: [GitHubAuditService, OnboardingDiscoveryService],
+  templateUrl: './onboarding-page.component.html',
+  styleUrl: './onboarding-page.component.scss',
+})
+export class OnboardingPageComponent {
+  private readonly auth = inject(DeskAuthService);
+  private readonly github = inject(GitHubAuditService);
+  private readonly discovery = inject(OnboardingDiscoveryService);
+
+  protected readonly status = this.auth.status;
+  protected readonly githubId = computed(() => this.auth.user()?.githubId);
+  protected readonly includeArchived = signal(false);
+
+  protected readonly self = resource({
+    params: this.githubId,
+    loader: ({ params, abortSignal }) =>
+      this.github.account(params, abortSignal),
+  });
+
+  protected readonly login = computed(() =>
+    this.self.hasValue() ? this.self.value().login : undefined,
+  );
+
+  protected readonly orgs = resource({
+    params: this.login,
+    loader: ({ params, abortSignal }) =>
+      this.github.organizations(params, 1, abortSignal),
+  });
+
+  protected readonly selectedAccount = linkedSignal<GitHubAccount | undefined>(
+    () => (this.self.hasValue() ? this.self.value() : undefined),
+  );
+
+  protected readonly analysisResource = resource({
+    params: () => {
+      const account = this.selectedAccount();
+      return account
+        ? { account, includeArchived: this.includeArchived() }
+        : undefined;
+    },
+    loader: ({ params, abortSignal }) =>
+      this.discovery.scanAccount(
+        params.account,
+        { includeArchived: params.includeArchived },
+        abortSignal,
+      ),
+  });
+
+  protected readonly confirmedProjects = signal<ReadonlySet<string>>(new Set());
+  protected readonly dismissedProjects = signal<ReadonlySet<string>>(new Set());
+  protected readonly confirmedEfforts = signal<ReadonlySet<string>>(new Set());
+  protected readonly dismissedEfforts = signal<ReadonlySet<string>>(new Set());
+
+  protected readonly analysis = computed<OnboardingAnalysis | undefined>(() =>
+    this.analysisResource.hasValue()
+      ? this.analysisResource.value()
+      : undefined,
+  );
+
+  protected readonly visibleProjects = computed(() => {
+    const data = this.analysis();
+    if (!data) return [];
+    const confirmed = this.confirmedProjects();
+    const dismissed = this.dismissedProjects();
+    return data.projects
+      .filter((p) => !dismissed.has(p.id))
+      .map((p) => ({ ...p, confirmed: confirmed.has(p.id) }));
+  });
+
+  protected readonly visibleEfforts = computed(() => {
+    const data = this.analysis();
+    if (!data) return [];
+    const confirmed = this.confirmedEfforts();
+    const dismissed = this.dismissedEfforts();
+    return data.efforts
+      .filter((e) => !dismissed.has(e.id))
+      .map((e) => ({ ...e, confirmed: confirmed.has(e.id) }));
+  });
+
+  protected selectAccount(account: GitHubAccount): void {
+    this.selectedAccount.set(account);
+  }
+
+  protected toggleIncludeArchived(): void {
+    this.includeArchived.update((v) => !v);
+  }
+
+  protected confirmProject(id: string): void {
+    this.confirmedProjects.update((prev) => new Set([...prev, id]));
+  }
+
+  protected dismissProject(id: string): void {
+    this.dismissedProjects.update((prev) => new Set([...prev, id]));
+  }
+
+  protected confirmEffort(id: string): void {
+    this.confirmedEfforts.update((prev) => new Set([...prev, id]));
+  }
+
+  protected dismissEffort(id: string): void {
+    this.dismissedEfforts.update((prev) => new Set([...prev, id]));
+  }
+}

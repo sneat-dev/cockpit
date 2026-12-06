@@ -1,0 +1,211 @@
+<ion-content>
+  <main class="onboarding-page page-width">
+    <header class="hero" aria-labelledby="onboarding-title">
+      <p class="eyebrow">GitHub-first discovery</p>
+      <h1 id="onboarding-title">Map your active repositories in under two minutes.</h1>
+      <p class="lead">
+        Sneat Cockpit scans recently active repositories read-only to surface in-flight branches,
+        suggested logical projects, and actionable attention items before you install anything locally.
+      </p>
+      <div class="trust-banner" role="note" data-testid="privacy-trust-summary">
+        <strong>Private by default:</strong> Read-only GitHub scan. Zero repository writes, zero prompt
+        sync, and no suggestions are persisted or shared without your explicit confirmation.
+      </div>
+    </header>
+
+    @if (status() !== 'authenticated') {
+      <section class="signin-card" aria-labelledby="signin-heading">
+        <h2 id="signin-heading">Connect with GitHub to start discovery</h2>
+        <p>Sign in with GitHub or try a public repository without signing in.</p>
+        <div class="actions">
+          <desk-github-sign-in />
+          <a routerLink="/explore" class="secondary">Try public /explore without login →</a>
+        </div>
+      </section>
+    } @else {
+      <section class="controls" aria-label="Account selection">
+        @if (self.hasValue()) {
+          <div class="account-pills">
+            <button
+              type="button"
+              class="pill"
+              [class.active]="selectedAccount()?.login === self.value().login"
+              (click)="selectAccount(self.value())"
+            >
+              {{ self.value().login }} (personal)
+            </button>
+            @if (orgs.hasValue()) {
+              @for (org of orgs.value().rows; track org.login) {
+                <button
+                  type="button"
+                  class="pill"
+                  [class.active]="selectedAccount()?.login === org.login"
+                  (click)="selectAccount(org)"
+                >
+                  {{ org.login }}
+                </button>
+              }
+            }
+          </div>
+          <label class="archived-toggle">
+            <input
+              type="checkbox"
+              [checked]="includeArchived()"
+              (change)="toggleIncludeArchived()"
+            />
+            Include archived repositories
+          </label>
+        }
+      </section>
+
+      @if (analysisResource.isLoading()) {
+        <p class="status-note" role="status">Scanning active repositories read-only…</p>
+      } @else if (analysisResource.error()) {
+        <p class="error-note" role="alert">{{ analysisResource.error()?.message }}</p>
+      } @else if (analysis(); as report) {
+        <section class="stats-grid" aria-labelledby="stats-heading" data-testid="fleet-stats">
+          <h2 id="stats-heading" class="sr-only">Fleet development statistics</h2>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.scannedRepos }}</span>
+            <span class="stat-label">Active repos scanned</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.activeNonDefaultBranches }}</span>
+            <span class="stat-label">Non-default branches</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.specCoveragePercent }}%</span>
+            <span class="stat-label">SpecsCore coverage</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.skippedArchivedRepos }}</span>
+            <span class="stat-label">Archived skipped</span>
+          </div>
+        </section>
+
+        @if (report.attention.length > 0) {
+          <section class="panel" aria-labelledby="needs-you-heading" data-testid="needs-you-digest">
+            <h2 id="needs-you-heading">Needs you</h2>
+            <ul class="item-list">
+              @for (item of report.attention; track item.id) {
+                <li class="item-row">
+                  <span class="badge" [class.action]="item.severity === 'action_required'">
+                    {{ item.severity === 'action_required' ? 'Action' : 'Info' }}
+                  </span>
+                  <div>
+                    <strong>{{ item.title }}</strong>
+                    <p>{{ item.detail }}</p>
+                  </div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <section class="panel" aria-labelledby="projects-heading" data-testid="suggested-projects">
+          <h2 id="projects-heading">Suggested logical projects</h2>
+          <p class="panel-note">
+            Declared <code>specscore.yaml</code> projects take precedence; remaining repositories are grouped by prefix.
+          </p>
+          @if (visibleProjects().length === 0) {
+            <p class="empty-note">No active project suggestions.</p>
+          } @else {
+            <ul class="item-list">
+              @for (project of visibleProjects(); track project.id) {
+                <li class="item-row">
+                  <div class="item-main">
+                    <div class="item-header">
+                      <strong>{{ project.name }}</strong>
+                      <span class="badge provenance">{{ project.provenance }}</span>
+                      <span class="badge private">private</span>
+                      @if (project.confirmed) {
+                        <span class="badge confirmed">Confirmed</span>
+                      }
+                    </div>
+                    <p>{{ project.rationale }}</p>
+                    <p class="repo-list">{{ project.repositories.join(', ') }}</p>
+                  </div>
+                  @if (!project.confirmed) {
+                    <div class="item-actions">
+                      <button type="button" class="primary-btn" (click)="confirmProject(project.id)">
+                        Confirm
+                      </button>
+                      <button type="button" class="ghost-btn" (click)="dismissProject(project.id)">
+                        Dismiss
+                      </button>
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <section class="panel" aria-labelledby="efforts-heading" data-testid="inferred-efforts">
+          <h2 id="efforts-heading">Detected &amp; inferred efforts</h2>
+          @if (visibleEfforts().length === 0) {
+            <p class="empty-note">No in-flight branches or SpecsCore efforts detected in scanned repositories.</p>
+          } @else {
+            <ul class="item-list">
+              @for (effort of visibleEfforts(); track effort.id) {
+                <li class="item-row">
+                  <div class="item-main">
+                    <div class="item-header">
+                      <strong>{{ effort.title }}</strong>
+                      <span class="badge provenance">{{ effort.provenance }}</span>
+                      @if (effort.confirmed) {
+                        <span class="badge confirmed">Pinned</span>
+                      }
+                    </div>
+                    <p class="repo-list">Evidence: {{ effort.evidence.join(' · ') }}</p>
+                  </div>
+                  @if (!effort.confirmed) {
+                    <div class="item-actions">
+                      <button type="button" class="primary-btn" (click)="confirmEffort(effort.id)">
+                        Pin effort
+                      </button>
+                      <button type="button" class="ghost-btn" (click)="dismissEffort(effort.id)">
+                        Dismiss
+                      </button>
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        @if (report.capabilities.length > 0) {
+          <section class="panel" aria-labelledby="capabilities-heading" data-testid="contextual-capabilities">
+            <h2 id="capabilities-heading">Detected ecosystem capabilities</h2>
+            <ul class="item-list">
+              @for (cap of report.capabilities; track cap.id) {
+                <li class="item-row">
+                  <div>
+                    <strong>{{ cap.title }}</strong>
+                    <p>{{ cap.summary }}</p>
+                    <p class="repo-list">Matched: {{ cap.matchedRepos.join(', ') }}</p>
+                  </div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    }
+
+    <section class="bridge-card" aria-labelledby="bridge-heading" data-testid="local-bridge">
+      <div>
+        <h2 id="bridge-heading">Optional: Connect your local machine</h2>
+        <p>
+          Unlock unpushed worktrees, local AI agent sessions, and live machine metrics anytime without
+          blocking web onboarding.
+        </p>
+      </div>
+      <div class="bridge-actions">
+        <code>$ wb desk connect</code>
+        <a routerLink="/connect" class="primary-btn">Approve device connection →</a>
+      </div>
+    </section>
+  </main>
+</ion-content>

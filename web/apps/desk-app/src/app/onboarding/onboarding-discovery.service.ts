@@ -1,0 +1,136 @@
+import { Injectable, inject } from '@angular/core';
+import {
+  GitHubAccount,
+  GitHubAuditService,
+  GitHubBranch,
+  GitHubRepo,
+} from '../github/github-audit.service';
+import {
+  DiscoveredRepo,
+  OnboardingAnalysis,
+  analyzeDiscoveredFleet,
+} from './onboarding-analyzer';
+
+/** Maximum recently active repositories scanned per bounded onboarding pass. */
+export const MAX_ONBOARDING_REPOS = 12;
+
+/**
+ * Read-only GitHub discovery orchestrator for Effort 004c (CG-8).
+ *
+ * Strictly performs GET reads through GitHubAuditService:
+ *  - Zero repository writes
+ *  - Skips archived repositories by default
+ *  - Bounded to MAX_ONBOARDING_REPOS most recently pushed repositories
+ */
+@Injectable()
+export class OnboardingDiscoveryService {
+  private readonly github = inject(GitHubAuditService);
+
+  async scanAccount(
+    account: GitHubAccount,
+    options: { includeArchived?: boolean; maxRepos?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<OnboardingAnalysis> {
+    const includeArchived = options.includeArchived ?? false;
+    const maxRepos = Math.max(
+      1,
+      Math.min(options.maxRepos ?? MAX_ONBOARDING_REPOS, MAX_ONBOARDING_REPOS),
+    );
+    const repoPage = await this.github.repos(account, 1, signal);
+    const archivedCountRepos = repoPage.rows.filter((r) => r.archived);
+    const candidates = (
+      includeArchived
+        ? repoPage.rows
+        : repoPage.rows.filter((r) => !r.archived)
+    ).slice(0, maxRepos);
+
+    const inspected = await Promise.all(
+      candidates.map((repo) => this.inspectRepo(repo, signal)),
+    );
+
+    const allRepos: DiscoveredRepo[] = [
+      ...inspected,
+      ...archivedCountRepos
+        .filter(() => !includeArchived)
+        .map((r) => ({
+          owner: r.owner.login,
+          name: r.name,
+          fullName: `${r.owner.login}/${r.name}`,
+          defaultBranch: r.default_branch,
+          archived: true,
+          fork: r.fork,
+          pushedAt: r.pushed_at,
+          branches: [],
+          treePaths: [],
+        })),
+    ];
+
+    return analyzeDiscoveredFleet(allRepos, { includeArchived });
+  }
+
+  private async inspectRepo(
+    repo: GitHubRepo,
+    signal?: AbortSignal,
+  ): Promise<DiscoveredRepo> {
+    const owner = repo.owner.login;
+    const name = repo.name;
+    let branches: GitHubBranch[];
+    try {
+      const page = await this.github.branches(owner, name, 1, signal);
+      branches = page.rows;
+    } catch {
+      branches = [];
+    }
+
+    const defaultBranchObj = branches.find(
+      (b) => b.name === repo.default_branch,
+    );
+    let treePaths: string[] = [];
+    let specscoreYaml: string | undefined;
+
+    if (defaultBranchObj?.commit?.sha) {
+      try {
+        const tree = await this.github.readTree(
+          owner,
+          name,
+          defaultBranchObj.commit.sha,
+          signal,
+        );
+        treePaths = tree.tree.map((entry) => entry.path);
+      } catch {
+        treePaths = [];
+      }
+
+      if (treePaths.includes('specscore.yaml')) {
+        try {
+          specscoreYaml = await this.github.readTextFile(
+            owner,
+            name,
+            defaultBranchObj.commit.sha,
+            'specscore.yaml',
+            signal,
+          );
+        } catch {
+          specscoreYaml = undefined;
+        }
+      }
+    }
+
+    return {
+      owner,
+      name,
+      fullName: `${owner}/${name}`,
+      defaultBranch: repo.default_branch,
+      archived: repo.archived,
+      fork: repo.fork,
+      pushedAt: repo.pushed_at,
+      branches: branches.map((b) => ({
+        name: b.name,
+        isDefault: b.name === repo.default_branch,
+        protected: b.protected,
+      })),
+      treePaths,
+      specscoreYaml,
+    };
+  }
+}

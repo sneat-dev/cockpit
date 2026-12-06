@@ -1,0 +1,157 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { DeskAuthService } from '../auth/desk-auth.service';
+import { OnboardingAnalysis } from './onboarding-analyzer';
+import { OnboardingDiscoveryService } from './onboarding-discovery.service';
+import { OnboardingPageComponent } from './onboarding-page.component';
+import { GitHubAuditService } from '../github/github-audit.service';
+
+describe('OnboardingPageComponent (Effort 004c)', () => {
+  it('renders privacy summary, local bridge, and sign-in option when signed out', () => {
+    TestBed.configureTestingModule({
+      imports: [OnboardingPageComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: DeskAuthService,
+          useValue: {
+            status: signal('notAuthenticated'),
+            user: signal(null),
+          },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(OnboardingPageComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    expect(
+      el.querySelector('[data-testid="privacy-trust-summary"]')?.textContent,
+    ).toContain('Private by default');
+    expect(
+      el.querySelector('[data-testid="local-bridge"]')?.textContent,
+    ).toContain('wb desk connect');
+  });
+
+  it('requires explicit confirmation for suggested projects and efforts while performing zero writes', async () => {
+    const sampleAnalysis: OnboardingAnalysis = {
+      stats: {
+        scannedRepos: 2,
+        skippedArchivedRepos: 1,
+        activeNonDefaultBranches: 2,
+        reposWithSpecsCore: 1,
+        reposWithCodeGrapher: 0,
+        reposWithDataTug: 0,
+        reposWithRehearse: 0,
+        specCoveragePercent: 50,
+      },
+      projects: [
+        {
+          id: 'specscore:sneat-dev',
+          name: 'Sneat Dev',
+          repositories: ['sneat-co/desk', 'sneat-dev/wb'],
+          provenance: 'specscore.yaml',
+          rationale: 'Declared in sneat-dev/wb/specscore.yaml',
+          visibility: 'private',
+          confirmed: false,
+          dismissed: false,
+        },
+      ],
+      efforts: [
+        {
+          id: 'inferred:branch:github-onboarding',
+          title: 'Github Onboarding',
+          provenance: 'inferred',
+          repositories: ['sneat-co/desk'],
+          branches: ['feat/github-onboarding'],
+          evidence: ['sneat-co/desk@feat/github-onboarding'],
+          visibility: 'private',
+          confirmed: false,
+          dismissed: false,
+        },
+      ],
+      attention: [
+        {
+          id: 'confirm-projects',
+          severity: 'informational',
+          title: 'Confirm 1 suggested logical project',
+          detail: 'Remains private until confirmed.',
+        },
+      ],
+      capabilities: [
+        {
+          id: 'specscore',
+          title: 'SpecsCore Relevant Specs',
+          summary: 'Link active branches to SpecsCore.',
+          matchedRepos: ['sneat-dev/wb'],
+        },
+      ],
+    };
+
+    const scanAccount = vi.fn().mockResolvedValue(sampleAnalysis);
+    const account = vi
+      .fn()
+      .mockResolvedValue({ login: 'alex', type: 'User' as const });
+    const organizations = vi
+      .fn()
+      .mockResolvedValue({ rows: [], more: false });
+
+    TestBed.configureTestingModule({
+      imports: [OnboardingPageComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: DeskAuthService,
+          useValue: {
+            status: signal('authenticated'),
+            user: signal({ uid: 'u1', githubId: '12345' }),
+          },
+        },
+      ],
+    });
+    TestBed.overrideComponent(OnboardingPageComponent, {
+      set: {
+        providers: [
+          {
+            provide: GitHubAuditService,
+            useValue: { account, organizations },
+          },
+          {
+            provide: OnboardingDiscoveryService,
+            useValue: { scanAccount },
+          },
+        ],
+      },
+    });
+
+    const fixture = TestBed.createComponent(OnboardingPageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(scanAccount).toHaveBeenCalledOnce();
+    expect(
+      el.querySelector('[data-testid="suggested-projects"]')?.textContent,
+    ).toContain('specscore.yaml');
+    expect(
+      el.querySelector('[data-testid="inferred-efforts"]')?.textContent,
+    ).toContain('inferred');
+    expect(
+      el.querySelector('[data-testid="contextual-capabilities"]')?.textContent,
+    ).toContain('SpecsCore Relevant Specs');
+
+    // Explicit user click confirms the suggested project.
+    const confirmBtn = el.querySelector(
+      '[data-testid="suggested-projects"] button.primary-btn',
+    ) as HTMLButtonElement | null;
+    expect(confirmBtn).toBeTruthy();
+    confirmBtn?.click();
+    fixture.detectChanges();
+    expect(
+      el.querySelector('[data-testid="suggested-projects"]')?.textContent,
+    ).toContain('Confirmed');
+  });
+});

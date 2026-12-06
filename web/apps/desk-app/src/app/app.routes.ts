@@ -67,6 +67,14 @@ export const appRoutes: Route[] = [
     title: 'Repositories · Sneat Cockpit',
   },
   {
+    path: 'onboarding',
+    loadComponent: () =>
+      import('./onboarding/onboarding-page.component').then(
+        (m) => m.OnboardingPageComponent,
+      ),
+    title: 'Discovery onboarding · Sneat Cockpit',
+  },
+  {
     path: 'machines',
     loadComponent: () =>
       import('./home/machines-page.component').then(

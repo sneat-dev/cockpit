@@ -49,7 +49,7 @@ describe('App', () => {
 
   it('protects connection approval and leaves repository and machine navigation accessible', () => {
     const route = (path: string) => appRoutes.find((candidate) => candidate.path === path);
-    for (const path of ['explore', 'repo/:host/:org/:repo', 'repositories', 'machines']) {
+    for (const path of ['explore', 'repo/:host/:org/:repo', 'repositories', 'onboarding', 'machines']) {
       expect(route(path)).toBeDefined();
       expect(route(path)?.canActivate ?? []).not.toContain(deskAuthGuard);
     }
