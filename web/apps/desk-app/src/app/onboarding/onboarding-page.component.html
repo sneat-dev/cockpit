@@ -185,10 +185,93 @@
                     <strong>{{ cap.title }}</strong>
                     <p>{{ cap.summary }}</p>
                     <p class="repo-list">Matched: {{ cap.matchedRepos.join(', ') }}</p>
+                    @if (cap.id === 'codegrapher' && report.codegrapherTargets.length > 0) {
+                      <div class="item-actions codegrapher-targets">
+                        @for (target of report.codegrapherTargets.slice(0, 3); track target.fullName) {
+                          <button
+                            type="button"
+                            class="primary-btn"
+                            data-testid="codegrapher-inspect-btn"
+                            (click)="inspectCodeGrapher(target)"
+                          >
+                            Inspect symbols: {{ target.fullName }}
+                          </button>
+                        }
+                      </div>
+                    }
                   </div>
                 </li>
               }
             </ul>
+
+            @if (selectedCodeGrapherTarget(); as activeTarget) {
+              <div class="codegrapher-preview" data-testid="codegrapher-preview">
+                <div class="item-header">
+                  <h3>CodeGrapher Preview — {{ activeTarget.fullName }}</h3>
+                  <span class="badge provenance">read-only INGR</span>
+                </div>
+                @if (codegrapherPreviewResource.isLoading()) {
+                  <p class="status-note" role="status">Reading CodeGrapher index artifacts…</p>
+                } @else if (codegrapherPreview(); as preview) {
+                  @if (!preview.available) {
+                    <p class="empty-note">
+                      No readable CodeGrapher <code>.ingr</code> records found in this repository.
+                    </p>
+                  } @else {
+                    <div class="chip-row">
+                      <span class="badge">{{ preview.totalFiles }} indexed files</span>
+                      <span class="badge">{{ preview.totalSymbols }} symbols</span>
+                      @for (lang of preview.languages.slice(0, 4); track lang.language) {
+                        <span class="badge">{{ lang.language }}: {{ lang.files }}</span>
+                      }
+                      @for (kind of preview.kindCounts.slice(0, 4); track kind.kind) {
+                        <span class="badge">{{ kind.kind }}: {{ kind.count }}</span>
+                      }
+                    </div>
+                    @if (preview.hotspotFiles.length > 0) {
+                      <div>
+                        <h4>Top symbol hotspots</h4>
+                        <ul class="hotspot-list" data-testid="codegrapher-hotspots">
+                          @for (file of preview.hotspotFiles; track file.path) {
+                            <li>
+                              <code>{{ file.path }}</code>
+                              <span class="repo-list">· {{ file.symbolCount }} symbols ({{ file.language }})</span>
+                            </li>
+                          }
+                        </ul>
+                      </div>
+                    }
+                    @if (preview.symbols.length > 0) {
+                      <div>
+                        <label class="symbol-search-label">
+                          Filter symbols
+                          <input
+                            type="search"
+                            class="symbol-search"
+                            data-testid="codegrapher-symbol-search"
+                            placeholder="Search by symbol, file, or kind…"
+                            [value]="symbolQuery()"
+                            (input)="updateSymbolQuery($event)"
+                          />
+                        </label>
+                        <ul class="symbol-list" data-testid="codegrapher-symbols">
+                          @for (sym of filteredCodeGrapherSymbols(); track sym.qualifiedName + ':' + sym.filePath + ':' + sym.line) {
+                            <li>
+                              <span class="badge">{{ sym.kind }}</span>
+                              <code>{{ sym.name }}</code>
+                              <span class="repo-list">{{ sym.filePath }}:{{ sym.line }}</span>
+                              @if (sym.exported) {
+                                <span class="badge">exported</span>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      </div>
+                    }
+                  }
+                }
+              </div>
+            }
           </section>
         }
       }

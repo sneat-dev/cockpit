@@ -6,6 +6,11 @@ import {
   GitHubRepo,
 } from '../github/github-audit.service';
 import {
+  CodeGrapherPreview,
+  CodeGrapherTarget,
+  buildCodeGrapherPreview,
+} from './codegrapher-preview';
+import {
   DiscoveredRepo,
   OnboardingAnalysis,
   analyzeDiscoveredFleet,
@@ -68,6 +73,40 @@ export class OnboardingDiscoveryService {
     return analyzeDiscoveredFleet(allRepos, { includeArchived });
   }
 
+  /**
+   * Read-only 1-click CodeGrapher symbol hotspot preview for one repository
+   * (Effort 006). Reads only bounded `files.ingr` / `nodes.ingr` blobs on demand
+   * and degrades gracefully when either artifact is missing or unreadable (I3).
+   */
+  async loadCodeGrapherPreview(
+    target: CodeGrapherTarget,
+    signal?: AbortSignal,
+  ): Promise<CodeGrapherPreview> {
+    const [owner, name] = target.fullName.split('/');
+    if (!owner || !name) {
+      return buildCodeGrapherPreview(target.fullName);
+    }
+    const readOptional = async (path?: string): Promise<string | undefined> => {
+      if (!path) return undefined;
+      try {
+        return await this.github.readTextFile(
+          owner,
+          name,
+          target.sha,
+          path,
+          signal,
+        );
+      } catch {
+        return undefined;
+      }
+    };
+    const [filesIngr, nodesIngr] = await Promise.all([
+      readOptional(target.filesPath),
+      readOptional(target.nodesPath),
+    ]);
+    return buildCodeGrapherPreview(target.fullName, filesIngr, nodesIngr);
+  }
+
   private async inspectRepo(
     repo: GitHubRepo,
     signal?: AbortSignal,
@@ -121,6 +160,7 @@ export class OnboardingDiscoveryService {
       name,
       fullName: `${owner}/${name}`,
       defaultBranch: repo.default_branch,
+      defaultBranchSha: defaultBranchObj?.commit?.sha,
       archived: repo.archived,
       fork: repo.fork,
       pushedAt: repo.pushed_at,

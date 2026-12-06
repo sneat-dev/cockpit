@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml';
+import { CodeGrapherTarget, findCodeGrapherFiles } from './codegrapher-preview';
 
 export interface DiscoveredBranch {
   readonly name: string;
@@ -11,6 +12,7 @@ export interface DiscoveredRepo {
   readonly name: string;
   readonly fullName: string;
   readonly defaultBranch: string;
+  readonly defaultBranchSha?: string;
   readonly archived: boolean;
   readonly fork: boolean;
   readonly pushedAt: string | null;
@@ -97,6 +99,7 @@ export interface OnboardingAnalysis {
   readonly efforts: readonly SuggestedEffort[];
   readonly attention: readonly AttentionItem[];
   readonly capabilities: readonly ContextualCapability[];
+  readonly codegrapherTargets: readonly CodeGrapherTarget[];
 }
 
 const DEFAULT_IGNORED_BRANCHES = new Set([
@@ -242,6 +245,7 @@ export function analyzeDiscoveredFleet(
   const markersByRepo = new Map<string, EcosystemMarkers>();
   const specscoreRepos: string[] = [];
   const codegrapherRepos: string[] = [];
+  const codegrapherTargets: CodeGrapherTarget[] = [];
   const datatugRepos: string[] = [];
   const rehearseRepos: string[] = [];
   let activeNonDefaultBranches = 0;
@@ -250,7 +254,20 @@ export function analyzeDiscoveredFleet(
     const markers = detectEcosystemMarkers(repo.treePaths);
     markersByRepo.set(repo.fullName, markers);
     if (markers.hasSpecscore) specscoreRepos.push(repo.fullName);
-    if (markers.hasCodeGrapher) codegrapherRepos.push(repo.fullName);
+    if (markers.hasCodeGrapher) {
+      codegrapherRepos.push(repo.fullName);
+      if (repo.defaultBranchSha) {
+        const { filesPath, nodesPath } = findCodeGrapherFiles(repo.treePaths);
+        if (filesPath || nodesPath) {
+          codegrapherTargets.push({
+            fullName: repo.fullName,
+            sha: repo.defaultBranchSha,
+            filesPath,
+            nodesPath,
+          });
+        }
+      }
+    }
     if (markers.hasDataTug) datatugRepos.push(repo.fullName);
     if (markers.hasRehearse) rehearseRepos.push(repo.fullName);
     activeNonDefaultBranches += repo.branches.filter(
@@ -448,7 +465,7 @@ export function analyzeDiscoveredFleet(
       id: 'codegrapher',
       title: 'CodeGrapher Symbol Graph',
       summary:
-        'CodeGrapher index artifacts detected; symbol navigation and ego-graphs unlock in M2.',
+        'CodeGrapher index artifacts detected — inspect file symbol hotspots and search symbols read-only in one click.',
       matchedRepos: codegrapherRepos.sort(),
     });
   }
@@ -492,5 +509,8 @@ export function analyzeDiscoveredFleet(
     efforts,
     attention,
     capabilities,
+    codegrapherTargets: codegrapherTargets.sort((a, b) =>
+      a.fullName.localeCompare(b.fullName),
+    ),
   };
 }

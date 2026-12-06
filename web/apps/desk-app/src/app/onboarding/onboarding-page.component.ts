@@ -15,6 +15,11 @@ import {
   GitHubAccount,
   GitHubAuditService,
 } from '../github/github-audit.service';
+import {
+  CodeGrapherPreview,
+  CodeGrapherTarget,
+  filterCodeGrapherSymbols,
+} from './codegrapher-preview';
 import { OnboardingAnalysis } from './onboarding-analyzer';
 import { OnboardingDiscoveryService } from './onboarding-discovery.service';
 
@@ -74,6 +79,30 @@ export class OnboardingPageComponent {
   protected readonly dismissedProjects = signal<ReadonlySet<string>>(new Set());
   protected readonly confirmedEfforts = signal<ReadonlySet<string>>(new Set());
   protected readonly dismissedEfforts = signal<ReadonlySet<string>>(new Set());
+  protected readonly selectedCodeGrapherTarget = signal<
+    CodeGrapherTarget | undefined
+  >(undefined);
+  protected readonly symbolQuery = signal('');
+
+  protected readonly codegrapherPreviewResource = resource({
+    params: this.selectedCodeGrapherTarget,
+    loader: ({ params, abortSignal }) =>
+      this.discovery.loadCodeGrapherPreview(params, abortSignal),
+  });
+
+  protected readonly codegrapherPreview = computed<
+    CodeGrapherPreview | undefined
+  >(() =>
+    this.codegrapherPreviewResource.hasValue()
+      ? this.codegrapherPreviewResource.value()
+      : undefined,
+  );
+
+  protected readonly filteredCodeGrapherSymbols = computed(() => {
+    const preview = this.codegrapherPreview();
+    if (!preview) return [];
+    return filterCodeGrapherSymbols(preview.symbols, this.symbolQuery(), 20);
+  });
 
   protected readonly analysis = computed<OnboardingAnalysis | undefined>(() =>
     this.analysisResource.hasValue()
@@ -103,6 +132,8 @@ export class OnboardingPageComponent {
 
   protected selectAccount(account: GitHubAccount): void {
     this.selectedAccount.set(account);
+    this.selectedCodeGrapherTarget.set(undefined);
+    this.symbolQuery.set('');
   }
 
   protected toggleIncludeArchived(): void {
@@ -123,5 +154,15 @@ export class OnboardingPageComponent {
 
   protected dismissEffort(id: string): void {
     this.dismissedEfforts.update((prev) => new Set([...prev, id]));
+  }
+
+  protected inspectCodeGrapher(target: CodeGrapherTarget): void {
+    this.symbolQuery.set('');
+    this.selectedCodeGrapherTarget.set(target);
+  }
+
+  protected updateSymbolQuery(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    this.symbolQuery.set(input?.value ?? '');
   }
 }

@@ -87,10 +87,59 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           summary: 'Link active branches to SpecsCore.',
           matchedRepos: ['sneat-dev/wb'],
         },
+        {
+          id: 'codegrapher',
+          title: 'CodeGrapher Symbol Graph',
+          summary: 'CodeGrapher index artifacts detected.',
+          matchedRepos: ['code-grapher/codegrapher'],
+        },
+      ],
+      codegrapherTargets: [
+        {
+          fullName: 'code-grapher/codegrapher',
+          sha: 'abc123',
+          filesPath: 'codegraph/files/files.ingr',
+          nodesPath: 'codegraph/nodes/nodes.ingr',
+        },
       ],
     };
 
     const scanAccount = vi.fn().mockResolvedValue(sampleAnalysis);
+    const loadCodeGrapherPreview = vi.fn().mockResolvedValue({
+      repository: 'code-grapher/codegrapher',
+      available: true,
+      totalFiles: 3,
+      totalSymbols: 2,
+      languages: [{ language: 'go', files: 3 }],
+      kindCounts: [{ kind: 'function', count: 2 }],
+      hotspotFiles: [
+        {
+          path: 'internal/engine/graph.go',
+          language: 'go',
+          symbolCount: 24,
+          sizeBytes: 8420,
+        },
+      ],
+      symbols: [
+        {
+          name: 'BuildGraph',
+          qualifiedName: 'engine.BuildGraph',
+          kind: 'function',
+          filePath: 'internal/engine/graph.go',
+          line: 42,
+          exported: true,
+        },
+        {
+          name: 'RenderTree',
+          qualifiedName: 'ui.RenderTree',
+          kind: 'function',
+          filePath: 'web/tree.ts',
+          line: 12,
+          exported: true,
+        },
+      ],
+      truncated: false,
+    });
     const account = vi
       .fn()
       .mockResolvedValue({ login: 'alex', type: 'User' as const });
@@ -120,7 +169,7 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           },
           {
             provide: OnboardingDiscoveryService,
-            useValue: { scanAccount },
+            useValue: { scanAccount, loadCodeGrapherPreview },
           },
         ],
       },
@@ -153,5 +202,37 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     expect(
       el.querySelector('[data-testid="suggested-projects"]')?.textContent,
     ).toContain('Confirmed');
+
+    // 1-click CodeGrapher symbol hotspot inspection & live symbol search (Effort 006).
+    const inspectBtn = el.querySelector(
+      '[data-testid="codegrapher-inspect-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(inspectBtn).toBeTruthy();
+    inspectBtn?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(loadCodeGrapherPreview).toHaveBeenCalledOnce();
+    expect(
+      el.querySelector('[data-testid="codegrapher-hotspots"]')?.textContent,
+    ).toContain('internal/engine/graph.go');
+    expect(
+      el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent,
+    ).toContain('BuildGraph');
+
+    const searchInput = el.querySelector(
+      '[data-testid="codegrapher-symbol-search"]',
+    ) as HTMLInputElement | null;
+    expect(searchInput).toBeTruthy();
+    if (searchInput) {
+      searchInput.value = 'RenderTree';
+      searchInput.dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+    const symbolText =
+      el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent ?? '';
+    expect(symbolText).toContain('RenderTree');
+    expect(symbolText).not.toContain('BuildGraph');
   });
 });
