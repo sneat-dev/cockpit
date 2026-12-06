@@ -31,6 +31,13 @@
   --desk-border: #b7c8ce;
   --desk-link: #134d87;
   --desk-focus: #235d82;
+  --paper: var(--desk-surface);
+  --surface: var(--desk-surface-raised);
+  --ink: var(--desk-text);
+  --muted: var(--desk-text-muted);
+  --accent: var(--desk-link);
+  --line: var(--desk-border);
+  --field-line: var(--desk-text-muted);
 }
 
 :root[data-theme='dark'] {

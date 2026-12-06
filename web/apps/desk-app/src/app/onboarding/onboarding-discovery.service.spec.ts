@@ -1,0 +1,244 @@
+import { TestBed } from '@angular/core/testing';
+import {
+  GitHubAccount,
+  GitHubAuditService,
+  GitHubRepo,
+} from '../github/github-audit.service';
+import {
+  OnboardingDiscoveryService,
+  SCAN_CONCURRENCY,
+  ScanProgressUpdate,
+} from './onboarding-discovery.service';
+
+function makeRepo(name: string, archived = false): GitHubRepo {
+  return {
+    name,
+    owner: { login: 'sneat-dev' },
+    default_branch: 'main',
+    archived,
+    fork: false,
+    pushed_at: '2026-12-06T20:00:00Z',
+  } as GitHubRepo;
+}
+
+describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
+  const account: GitHubAccount = { login: 'sneat-dev', type: 'Organization' };
+
+  it('bounds concurrent repo inspections to SCAN_CONCURRENCY and streams progressive updates', async () => {
+    const repoList = Array.from({ length: 9 }, (_, i) => makeRepo(`repo-${i}`));
+    repoList.push(makeRepo('old-archived', true));
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const github = {
+      repos: vi.fn().mockResolvedValue({ rows: repoList, more: false }),
+      branches: vi.fn().mockImplementation(async (_owner: string, name: string) => {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight--;
+        return {
+          rows: [
+            { name: 'main', protected: true, commit: { sha: `sha-${name}` } },
+            { name: `feat/${name}`, protected: false, commit: { sha: `feat-${name}` } },
+          ],
+          more: false,
+        };
+      }),
+      readTree: vi.fn().mockResolvedValue({
+        tree: [{ path: 'specscore.yaml' }, { path: 'README.md' }],
+      }),
+      readTextFile: vi.fn().mockResolvedValue('project:\n  id: sneat\n  name: Sneat\n'),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        OnboardingDiscoveryService,
+        { provide: GitHubAuditService, useValue: github },
+      ],
+    });
+    const service = TestBed.inject(OnboardingDiscoveryService);
+    const updates: ScanProgressUpdate[] = [];
+
+    const analysis = await service.scanAccount(account, {
+      onProgress: (update) => updates.push(update),
+    });
+
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(SCAN_CONCURRENCY);
+    expect(updates).toHaveLength(9);
+    expect(updates[0].scanned).toBe(1);
+    expect(updates[0].total).toBe(9);
+    expect(updates[8].scanned).toBe(9);
+    expect(analysis.stats.scannedRepos).toBe(9);
+    expect(analysis.stats.skippedArchivedRepos).toBe(1);
+    expect(analysis.stats.reposWithSpecsCore).toBe(9);
+  });
+
+  it('stops dispatching new repositories when AbortSignal is aborted', async () => {
+    const controller = new AbortController();
+    const repoList = Array.from({ length: 8 }, (_, i) => makeRepo(`r-${i}`));
+
+    const github = {
+      repos: vi.fn().mockResolvedValue({ rows: repoList, more: false }),
+      branches: vi.fn().mockImplementation(async () => {
+        controller.abort();
+        return { rows: [], more: false };
+      }),
+      readTree: vi.fn(),
+      readTextFile: vi.fn(),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        OnboardingDiscoveryService,
+        { provide: GitHubAuditService, useValue: github },
+      ],
+    });
+    const service = TestBed.inject(OnboardingDiscoveryService);
+    const analysis = await service.scanAccount(account, {}, controller.signal);
+
+    expect(github.branches.mock.calls.length).toBeLessThanOrEqual(SCAN_CONCURRENCY);
+    expect(analysis.stats.scannedRepos).toBeLessThanOrEqual(SCAN_CONCURRENCY);
+  });
+
+  it('degrades gracefully when GitHub read calls fail for previews and repo inspection', async () => {
+    const github = {
+      repos: vi.fn().mockResolvedValue({ rows: [makeRepo('broken')], more: false }),
+      branches: vi.fn().mockRejectedValue(new Error('rate limited')),
+      readTree: vi.fn().mockRejectedValue(new Error('not found')),
+      readTextFile: vi.fn().mockRejectedValue(new Error('forbidden')),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        OnboardingDiscoveryService,
+        { provide: GitHubAuditService, useValue: github },
+      ],
+    });
+    const service = TestBed.inject(OnboardingDiscoveryService);
+
+    const analysis = await service.scanAccount(account);
+    expect(analysis.stats.scannedRepos).toBe(1);
+
+    const cg = await service.loadCodeGrapherPreview({
+      fullName: 'sneat-dev/broken',
+      sha: 'abc',
+      filesPath: 'codegraph/files/files.ingr',
+      nodesPath: 'codegraph/nodes/nodes.ingr',
+    });
+    expect(cg.available).toBe(false);
+
+    const cgBadName = await service.loadCodeGrapherPreview({
+      fullName: 'invalid',
+      sha: 'abc',
+    });
+    expect(cgBadName.available).toBe(false);
+
+    const dt = await service.loadDataTugPreview({
+      fullName: 'sneat-dev/broken',
+      sha: 'abc',
+      projectPath: 'datatug-project.json',
+    });
+    expect(dt.available).toBe(false);
+
+    const dtBadName = await service.loadDataTugPreview({
+      fullName: 'invalid',
+      sha: 'abc',
+      projectPath: 'datatug-project.json',
+    });
+    expect(dtBadName.available).toBe(false);
+
+    const rh = await service.loadRehearsePreview({
+      fullName: 'sneat-dev/broken',
+      sha: 'abc',
+      scenarioPaths: ['spec/features/x/_tests/s.md'],
+    });
+    expect(rh.available).toBe(false);
+
+    const rhBadName = await service.loadRehearsePreview({
+      fullName: 'invalid',
+      sha: 'abc',
+      scenarioPaths: ['spec/features/x/_tests/s.md'],
+    });
+    expect(rhBadName.available).toBe(false);
+  });
+
+  it('loads CodeGrapher, DataTug, and Rehearse previews on demand', async () => {
+    const github = {
+      readTextFile: vi.fn().mockImplementation(async (_o: string, _n: string, _s: string, path: string) => {
+        if (path.endsWith('files.ingr')) {
+          return [
+            '# INGR.io | files: $ID, content_hash, language, size:int, node_count:int, errors',
+            '"src/app.ts"',
+            '"h1"',
+            '"typescript"',
+            '1200',
+            '5',
+            'null',
+          ].join('\n');
+        }
+        if (path.endsWith('nodes.ingr')) {
+          return [
+            '# INGR.io | nodes: $ID, kind, name, qualified_name, file_path, language, start_line:int, is_exported:bool',
+            '"fn:1"',
+            '"function"',
+            '"Boot"',
+            '"app.Boot"',
+            '"src/app.ts"',
+            '"typescript"',
+            '10',
+            'true',
+          ].join('\n');
+        }
+        if (path.endsWith('datatug-project.json')) {
+          return JSON.stringify({
+            id: 'demo',
+            title: 'Demo DB',
+            access: 'private',
+            environments: { staging: { dsn: 'postgres://secret@host/db' } },
+            dbModels: [{ id: 'core', schemas: [{ tables: [{ name: 'users' }] }] }],
+          });
+        }
+        return '# Scenario: Verify Health\n**Verifies:** health#ac:ok\n**Expect:** pass\n```bash\necho ok\n```\n';
+      }),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        OnboardingDiscoveryService,
+        { provide: GitHubAuditService, useValue: github },
+      ],
+    });
+    const service = TestBed.inject(OnboardingDiscoveryService);
+
+    const cg = await service.loadCodeGrapherPreview({
+      fullName: 'sneat-dev/app',
+      sha: 'sha1',
+      filesPath: 'codegraph/files/files.ingr',
+      nodesPath: 'codegraph/nodes/nodes.ingr',
+    });
+    expect(cg.available).toBe(true);
+    expect(cg.totalFiles).toBe(1);
+    expect(cg.totalSymbols).toBe(1);
+
+    const dt = await service.loadDataTugPreview({
+      fullName: 'sneat-dev/app',
+      sha: 'sha1',
+      projectPath: 'datatug-project.json',
+    });
+    expect(dt.available).toBe(true);
+    expect(dt.maskedFieldCount).toBe(1);
+    expect(JSON.stringify(dt)).not.toContain('postgres://secret');
+
+    const rh = await service.loadRehearsePreview({
+      fullName: 'sneat-dev/app',
+      sha: 'sha1',
+      scenarioPaths: ['spec/features/health/_tests/ok.md'],
+    });
+    expect(rh.available).toBe(true);
+    expect(rh.scenarioCount).toBe(1);
+    expect(rh.verifiedCriteria).toContain('health#ac:ok');
+  });
+});
