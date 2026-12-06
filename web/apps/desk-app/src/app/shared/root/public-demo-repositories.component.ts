@@ -31,7 +31,7 @@ export class PublicDemoRepositoriesComponent {
       subject: 'Go code graphs',
     },
     {
-      name: 'SpecScore',
+      name: 'SpecsCore',
       repo: 'specscore/specscore',
       subject: 'Software specifications',
     },

@@ -4,7 +4,7 @@ format: https://specscore.md/specification-index
 
 # Specifications
 
-SpecScore-formatted specifications for Sneat Cockpit.
+SpecsCore-formatted specifications for Sneat Cockpit.
 
 ## Contents
 

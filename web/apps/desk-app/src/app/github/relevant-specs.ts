@@ -75,7 +75,7 @@ function featureReadme(path: string): string | undefined {
   return safeRepoPath(full) && feature.test(full) ? full : undefined;
 }
 
-// This is the feature-only subset of SpecScore pkg/sourceref's comment-first
+// This is the feature-only subset of SpecsCore pkg/sourceref's comment-first
 // grammar. A directive identifies a feature; only a language index could
 // establish that the surrounding symbol actually implements or verifies it.
 function directivePath(

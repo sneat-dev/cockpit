@@ -29,7 +29,7 @@
               [value]="kind()"
               (change)="selectKind($any(type.value))"
             >
-              <option value="spec">SpecScore</option>
+              <option value="spec">SpecsCore</option>
               <option value="graph">CodeGrapher</option>
               <option value="table">inGitDB</option>
             </select></label
@@ -56,7 +56,7 @@
         @if (artifact.kind !== 'table') {
           <a [href]="specialist()" rel="noreferrer">{{
             artifact.kind === 'spec'
-              ? 'Open feature in SpecScore Studio'
+              ? 'Open feature in SpecsCore Studio'
               : 'Open published repository in CodeGrapher'
           }}</a>
         }

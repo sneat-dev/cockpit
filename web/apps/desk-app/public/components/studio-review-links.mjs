@@ -32,7 +32,7 @@ export class StudioReviewLinks extends HTMLElement {
     style.textContent = ':host{display:block;color:inherit}nav{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin:.5rem 0 1rem}a{color:inherit;text-underline-offset:.2em;font:600 .94rem/1.5 system-ui}a:focus-visible{outline:2px solid currentColor;outline-offset:3px}'
     const nav = document.createElement('nav')
     nav.setAttribute('aria-label','Repository review tools')
-    for (const [key,label] of [['studio','Open specification in SpecScore Studio'],['graph','Compare revisions in CodeGrapher']]) {
+    for (const [key,label] of [['studio','Open specification in SpecsCore Studio'],['graph','Compare revisions in CodeGrapher']]) {
       if (this.getAttribute('current') === key) continue
       const link = document.createElement('a')
       link.href = urls[key]

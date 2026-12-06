@@ -234,7 +234,7 @@ describe('Resolve relevant feature specifications at the two selected revisions'
       [checkout, 'base'],
     ]);
   });
-  it('classifies conventional SpecScore idea, plan and decision paths while excluding indexes and review attachments', () => {
+  it('classifies conventional SpecsCore idea, plan and decision paths while excluding indexes and review attachments', () => {
     const idea = 'spec/ideas/blast-radius.md',
       archived = 'spec/ideas/archived/blast-radius.md';
     const flat = 'spec/plans/adoption.md',

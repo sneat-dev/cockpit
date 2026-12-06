@@ -144,7 +144,7 @@ test('GitHub-linked user audits public branches and switches organization withou
     inspector.getByText('public-account-repositories'),
   ).toBeVisible();
   await expect(
-    inspector.getByRole('link', { name: 'Open feature in SpecScore Studio' }),
+    inspector.getByRole('link', { name: 'Open feature in SpecsCore Studio' }),
   ).toHaveAttribute('href', new RegExp(topicSHA + '$'));
   await inspector.getByText('Compare two code states', { exact: true }).click();
   const links = inspector.getByRole('navigation', {
@@ -152,7 +152,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   });
   const studio = new URL(
     (await links
-      .getByRole('link', { name: 'Open specification in SpecScore Studio' })
+      .getByRole('link', { name: 'Open specification in SpecsCore Studio' })
       .getAttribute('href')) ?? '',
   );
   expect(studio.origin + studio.pathname).toBe(
