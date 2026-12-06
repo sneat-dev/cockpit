@@ -11,6 +11,11 @@ import {
   buildCodeGrapherPreview,
 } from './codegrapher-preview';
 import {
+  DataTugPreview,
+  DataTugTarget,
+  buildDataTugPreview,
+} from './datatug-preview';
+import {
   DiscoveredRepo,
   OnboardingAnalysis,
   analyzeDiscoveredFleet,
@@ -105,6 +110,34 @@ export class OnboardingDiscoveryService {
       readOptional(target.nodesPath),
     ]);
     return buildCodeGrapherPreview(target.fullName, filesIngr, nodesIngr);
+  }
+
+  /**
+   * Read-only 1-click DataTug reality-check preview for one repository
+   * (Effort 008 / IG-3). Reads only the bounded DataTug project JSON descriptor
+   * and masks any sensitive/credential/PII keys before returning.
+   */
+  async loadDataTugPreview(
+    target: DataTugTarget,
+    signal?: AbortSignal,
+  ): Promise<DataTugPreview> {
+    const [owner, name] = target.fullName.split('/');
+    if (!owner || !name) {
+      return buildDataTugPreview(target.fullName, target.projectPath);
+    }
+    let rawJson: string | undefined;
+    try {
+      rawJson = await this.github.readTextFile(
+        owner,
+        name,
+        target.sha,
+        target.projectPath,
+        signal,
+      );
+    } catch {
+      rawJson = undefined;
+    }
+    return buildDataTugPreview(target.fullName, target.projectPath, rawJson);
   }
 
   private async inspectRepo(

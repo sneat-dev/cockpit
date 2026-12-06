@@ -93,6 +93,12 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           summary: 'CodeGrapher index artifacts detected.',
           matchedRepos: ['code-grapher/codegrapher'],
         },
+        {
+          id: 'datatug',
+          title: 'DataTug Read-Only Reality Checks',
+          summary: 'DataTug project markers detected.',
+          matchedRepos: ['datatug/datatug-demo-project'],
+        },
       ],
       codegrapherTargets: [
         {
@@ -102,9 +108,33 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           nodesPath: 'codegraph/nodes/nodes.ingr',
         },
       ],
+      datatugTargets: [
+        {
+          fullName: 'datatug/datatug-demo-project',
+          sha: 'def456',
+          projectPath: 'demo-project-1/datatug-project.json',
+        },
+      ],
     };
 
     const scanAccount = vi.fn().mockResolvedValue(sampleAnalysis);
+    const loadDataTugPreview = vi.fn().mockResolvedValue({
+      repository: 'datatug/datatug-demo-project',
+      projectPath: 'demo-project-1/datatug-project.json',
+      available: true,
+      projectId: 'chinook-ops',
+      title: 'Chinook Operations',
+      access: 'private',
+      environments: ['local', 'prod', 'staging'],
+      dbModels: [{ id: 'chinook', schemas: 1, tables: 11, views: 2 }],
+      catalogBindings: [
+        { environment: 'staging', catalog: 'chinook-stg', reference: 'chinook-v1' },
+      ],
+      databases: [{ id: 'chinook-pg', title: 'Chinook PostgreSQL' }],
+      maskedFieldCount: 2,
+      securityBoundaryNote:
+        'Read-only metadata projection (secureread & labelguard): protected PII/secret fields are masked.',
+    });
     const loadCodeGrapherPreview = vi.fn().mockResolvedValue({
       repository: 'code-grapher/codegrapher',
       available: true,
@@ -169,7 +199,7 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           },
           {
             provide: OnboardingDiscoveryService,
-            useValue: { scanAccount, loadCodeGrapherPreview },
+            useValue: { scanAccount, loadCodeGrapherPreview, loadDataTugPreview },
           },
         ],
       },
@@ -234,5 +264,26 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
       el.querySelector('[data-testid="codegrapher-symbols"]')?.textContent ?? '';
     expect(symbolText).toContain('RenderTree');
     expect(symbolText).not.toContain('BuildGraph');
+
+    // 1-click DataTug read-only reality check preview (Effort 008 / IG-3).
+    const dtBtn = el.querySelector(
+      '[data-testid="datatug-inspect-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(dtBtn).toBeTruthy();
+    dtBtn?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(loadDataTugPreview).toHaveBeenCalledOnce();
+    expect(
+      el.querySelector('[data-testid="datatug-preview"]')?.textContent,
+    ).toContain('2 sensitive fields masked');
+    expect(
+      el.querySelector('[data-testid="datatug-environments"]')?.textContent,
+    ).toContain('staging');
+    expect(
+      el.querySelector('[data-testid="datatug-models"]')?.textContent,
+    ).toContain('11 tables');
   });
 });

@@ -1,5 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 import { CodeGrapherTarget, findCodeGrapherFiles } from './codegrapher-preview';
+import { DataTugTarget, findDataTugProjectFile } from './datatug-preview';
 
 export interface DiscoveredBranch {
   readonly name: string;
@@ -100,6 +101,7 @@ export interface OnboardingAnalysis {
   readonly attention: readonly AttentionItem[];
   readonly capabilities: readonly ContextualCapability[];
   readonly codegrapherTargets: readonly CodeGrapherTarget[];
+  readonly datatugTargets: readonly DataTugTarget[];
 }
 
 const DEFAULT_IGNORED_BRANCHES = new Set([
@@ -174,6 +176,9 @@ export function detectEcosystemMarkers(
     if (
       p === 'datatug.json' ||
       p === 'datatug-proj.json' ||
+      p === 'datatug-project.json' ||
+      p.endsWith('/datatug-project.json') ||
+      p.endsWith('/datatug.json') ||
       p.endsWith('.datatug.json')
     )
       hasDataTug = true;
@@ -247,6 +252,7 @@ export function analyzeDiscoveredFleet(
   const codegrapherRepos: string[] = [];
   const codegrapherTargets: CodeGrapherTarget[] = [];
   const datatugRepos: string[] = [];
+  const datatugTargets: DataTugTarget[] = [];
   const rehearseRepos: string[] = [];
   let activeNonDefaultBranches = 0;
 
@@ -268,7 +274,19 @@ export function analyzeDiscoveredFleet(
         }
       }
     }
-    if (markers.hasDataTug) datatugRepos.push(repo.fullName);
+    if (markers.hasDataTug) {
+      datatugRepos.push(repo.fullName);
+      if (repo.defaultBranchSha) {
+        const projectPath = findDataTugProjectFile(repo.treePaths);
+        if (projectPath) {
+          datatugTargets.push({
+            fullName: repo.fullName,
+            sha: repo.defaultBranchSha,
+            projectPath,
+          });
+        }
+      }
+    }
     if (markers.hasRehearse) rehearseRepos.push(repo.fullName);
     activeNonDefaultBranches += repo.branches.filter(
       (b) => !b.isDefault && !DEFAULT_IGNORED_BRANCHES.has(b.name),
@@ -474,7 +492,7 @@ export function analyzeDiscoveredFleet(
       id: 'datatug',
       title: 'DataTug Read-Only Reality Checks',
       summary:
-        'DataTug project markers detected for schema/environment diffs inside Effort context.',
+        'DataTug project markers detected — inspect environments, DB models, and catalog bindings read-only with PII/secret masking.',
       matchedRepos: datatugRepos.sort(),
     });
   }
@@ -510,6 +528,9 @@ export function analyzeDiscoveredFleet(
     attention,
     capabilities,
     codegrapherTargets: codegrapherTargets.sort((a, b) =>
+      a.fullName.localeCompare(b.fullName),
+    ),
+    datatugTargets: datatugTargets.sort((a, b) =>
       a.fullName.localeCompare(b.fullName),
     ),
   };

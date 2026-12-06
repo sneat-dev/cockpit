@@ -199,6 +199,20 @@
                         }
                       </div>
                     }
+                    @if (cap.id === 'datatug' && report.datatugTargets.length > 0) {
+                      <div class="item-actions codegrapher-targets">
+                        @for (target of report.datatugTargets.slice(0, 3); track target.fullName) {
+                          <button
+                            type="button"
+                            class="primary-btn"
+                            data-testid="datatug-inspect-btn"
+                            (click)="inspectDataTug(target)"
+                          >
+                            Inspect DataTug: {{ target.fullName }}
+                          </button>
+                        }
+                      </div>
+                    }
                   </div>
                 </li>
               }
@@ -267,6 +281,64 @@
                           }
                         </ul>
                       </div>
+                    }
+                  }
+                }
+              </div>
+            }
+
+            @if (selectedDataTugTarget(); as activeDt) {
+              <div class="codegrapher-preview" data-testid="datatug-preview">
+                <div class="item-header">
+                  <h3>DataTug Reality Check — {{ activeDt.fullName }}</h3>
+                  <span class="badge provenance">read-only secureread</span>
+                </div>
+                @if (datatugPreviewResource.isLoading()) {
+                  <p class="status-note" role="status">Reading DataTug project metadata…</p>
+                } @else if (datatugPreview(); as dt) {
+                  @if (!dt.available) {
+                    <p class="empty-note">
+                      No readable DataTug project metadata found at <code>{{ activeDt.projectPath }}</code>.
+                    </p>
+                  } @else {
+                    <p class="repo-list">{{ dt.securityBoundaryNote }}</p>
+                    <div class="chip-row">
+                      <span class="badge">{{ dt.title }}</span>
+                      <span class="badge">access: {{ dt.access }}</span>
+                      <span class="badge">{{ dt.environments.length }} environments</span>
+                      <span class="badge">{{ dt.dbModels.length }} DB models</span>
+                      @if (dt.maskedFieldCount > 0) {
+                        <span class="badge">{{ dt.maskedFieldCount }} sensitive fields masked</span>
+                      }
+                    </div>
+                    @if (dt.environments.length > 0) {
+                      <p class="repo-list" data-testid="datatug-environments">
+                        Environments: {{ dt.environments.join(', ') }}
+                      </p>
+                    }
+                    @if (dt.dbModels.length > 0) {
+                      <ul class="hotspot-list" data-testid="datatug-models">
+                        @for (model of dt.dbModels; track model.id) {
+                          <li>
+                            <code>{{ model.id }}</code>
+                            <span class="repo-list">
+                              · {{ model.schemas }} schemas, {{ model.tables }} tables, {{ model.views }} views
+                            </span>
+                          </li>
+                        }
+                      </ul>
+                    }
+                    @if (dt.catalogBindings.length > 0) {
+                      <ul class="hotspot-list" data-testid="datatug-bindings">
+                        @for (binding of dt.catalogBindings; track binding.environment + ':' + binding.catalog) {
+                          <li>
+                            <code>{{ binding.environment }}</code> → <code>{{ binding.catalog }}</code>
+                            @if (binding.reference) {
+                              <span class="repo-list">({{ binding.reference }})</span>
+                            }
+                          </li>
+                        }
+                      </ul>
                     }
                   }
                 }

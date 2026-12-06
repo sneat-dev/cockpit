@@ -20,6 +20,7 @@ import {
   CodeGrapherTarget,
   filterCodeGrapherSymbols,
 } from './codegrapher-preview';
+import { DataTugPreview, DataTugTarget } from './datatug-preview';
 import { OnboardingAnalysis } from './onboarding-analyzer';
 import { OnboardingDiscoveryService } from './onboarding-discovery.service';
 
@@ -83,6 +84,9 @@ export class OnboardingPageComponent {
     CodeGrapherTarget | undefined
   >(undefined);
   protected readonly symbolQuery = signal('');
+  protected readonly selectedDataTugTarget = signal<DataTugTarget | undefined>(
+    undefined,
+  );
 
   protected readonly codegrapherPreviewResource = resource({
     params: this.selectedCodeGrapherTarget,
@@ -90,11 +94,23 @@ export class OnboardingPageComponent {
       this.discovery.loadCodeGrapherPreview(params, abortSignal),
   });
 
+  protected readonly datatugPreviewResource = resource({
+    params: this.selectedDataTugTarget,
+    loader: ({ params, abortSignal }) =>
+      this.discovery.loadDataTugPreview(params, abortSignal),
+  });
+
   protected readonly codegrapherPreview = computed<
     CodeGrapherPreview | undefined
   >(() =>
     this.codegrapherPreviewResource.hasValue()
       ? this.codegrapherPreviewResource.value()
+      : undefined,
+  );
+
+  protected readonly datatugPreview = computed<DataTugPreview | undefined>(() =>
+    this.datatugPreviewResource.hasValue()
+      ? this.datatugPreviewResource.value()
       : undefined,
   );
 
@@ -133,6 +149,7 @@ export class OnboardingPageComponent {
   protected selectAccount(account: GitHubAccount): void {
     this.selectedAccount.set(account);
     this.selectedCodeGrapherTarget.set(undefined);
+    this.selectedDataTugTarget.set(undefined);
     this.symbolQuery.set('');
   }
 
@@ -159,6 +176,10 @@ export class OnboardingPageComponent {
   protected inspectCodeGrapher(target: CodeGrapherTarget): void {
     this.symbolQuery.set('');
     this.selectedCodeGrapherTarget.set(target);
+  }
+
+  protected inspectDataTug(target: DataTugTarget): void {
+    this.selectedDataTugTarget.set(target);
   }
 
   protected updateSymbolQuery(event: Event): void {
