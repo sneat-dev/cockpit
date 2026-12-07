@@ -1,0 +1,62 @@
+@use 'sass:meta';
+
+/* Core CSS required for Ionic components to work properly */
+@include meta.load-css('@ionic/angular/css/core.css');
+
+/* Basic CSS for apps built with Ionic */
+@include meta.load-css('@ionic/angular/css/normalize.css');
+@include meta.load-css('@ionic/angular/css/structure.css');
+@include meta.load-css('@ionic/angular/css/typography.css');
+@include meta.load-css('@ionic/angular/css/display.css');
+
+/* Optional CSS utils */
+@include meta.load-css('@ionic/angular/css/padding.css');
+@include meta.load-css('@ionic/angular/css/float-elements.css');
+@include meta.load-css('@ionic/angular/css/text-alignment.css');
+@include meta.load-css('@ionic/angular/css/text-transformation.css');
+@include meta.load-css('@ionic/angular/css/flex-utils.css');
+
+/* Render the scheme resolved by the account or browser theme preference. */
+@include meta.load-css('@ionic/angular/css/palettes/dark.class.css');
+
+@include meta.load-css('@sneat/components/src/sneat-styles.scss');
+
+:root {
+  --cockpit-content-max-width: 720px;
+  color-scheme: light;
+  --cockpit-surface: #f4f7f8;
+  --cockpit-surface-raised: #fff;
+  --cockpit-text: #192b34;
+  --cockpit-text-muted: #465e68;
+  --cockpit-border: #b7c8ce;
+  --cockpit-link: #134d87;
+  --cockpit-focus: #235d82;
+  --paper: var(--cockpit-surface);
+  --surface: var(--cockpit-surface-raised);
+  --ink: var(--cockpit-text);
+  --muted: var(--cockpit-text-muted);
+  --accent: var(--cockpit-link);
+  --line: var(--cockpit-border);
+  --field-line: var(--cockpit-text-muted);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --cockpit-surface: #111f26;
+  --cockpit-surface-raised: #192b32;
+  --cockpit-text: #edf5f5;
+  --cockpit-text-muted: #b6cbce;
+  --cockpit-border: #526c74;
+  --cockpit-link: #9dc9ff;
+  --cockpit-focus: #a0e3d5;
+}
+
+.cockpit-page-container {
+  max-width: var(--cockpit-content-max-width);
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.cockpit-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

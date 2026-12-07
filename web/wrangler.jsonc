@@ -1,18 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "desk-web",
+  "name": "cockpit-web",
   "main": "worker.mjs",
   "compatibility_date": "2026-06-23",
   "workers_dev": false,
   "assets": {
-    "directory": "./dist/apps/desk-app/browser",
+    "directory": "./dist/apps/cockpit-app/browser",
     "binding": "ASSETS",
     "run_worker_first": true,
     "not_found_handling": "single-page-application"
   },
-  // More specific /v0/desk/* zone routes on BOTH hosts serve the API proxy.
+  // More specific /v0/cockpit/* zone route serves the API proxy.
   "routes": [
-    { "pattern": "cockpit.sneat.dev/*", "zone_name": "sneat.dev" },
-    { "pattern": "desk.sneat.dev/*", "zone_name": "sneat.dev" }
+    { "pattern": "cockpit.sneat.dev/*", "zone_name": "sneat.dev" }
   ]
 }

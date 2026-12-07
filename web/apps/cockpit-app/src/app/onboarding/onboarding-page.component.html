@@ -1,0 +1,456 @@
+<ion-content>
+  <main class="onboarding-page page-width">
+    <header class="hero" aria-labelledby="onboarding-title">
+      <p class="eyebrow">GitHub-first discovery</p>
+      <h1 id="onboarding-title">Map your active repositories in under two minutes.</h1>
+      <p class="lead">
+        Sneat Cockpit scans recently active repositories read-only to surface in-flight branches,
+        suggested logical projects, and actionable attention items before you install anything locally.
+      </p>
+      <div class="trust-banner" role="note" data-testid="privacy-trust-summary">
+        <strong>Private by default:</strong> Read-only GitHub scan. Zero repository writes, zero prompt
+        sync, and no suggestions are persisted or shared without your explicit confirmation.
+      </div>
+    </header>
+
+    @if (status() !== 'authenticated') {
+      <section class="signin-card" aria-labelledby="signin-heading">
+        <h2 id="signin-heading">Connect with GitHub to start discovery</h2>
+        <p>Sign in with GitHub or try a public repository without signing in.</p>
+        <div class="actions">
+          <cockpit-github-sign-in />
+          <a routerLink="/explore" class="secondary">Try public /explore without login →</a>
+        </div>
+      </section>
+    } @else {
+      <section class="controls" aria-label="Account selection">
+        @if (self.hasValue()) {
+          <div class="account-pills">
+            <button
+              type="button"
+              class="pill"
+              [class.active]="selectedAccount()?.login === self.value().login"
+              (click)="selectAccount(self.value())"
+            >
+              {{ self.value().login }} (personal)
+            </button>
+            @if (orgs.hasValue()) {
+              @for (org of orgs.value().rows; track org.login) {
+                <button
+                  type="button"
+                  class="pill"
+                  [class.active]="selectedAccount()?.login === org.login"
+                  (click)="selectAccount(org)"
+                >
+                  {{ org.login }}
+                </button>
+              }
+            }
+          </div>
+          <label class="archived-toggle">
+            <input
+              type="checkbox"
+              [checked]="includeArchived()"
+              (change)="toggleIncludeArchived()"
+            />
+            Include archived repositories
+          </label>
+        }
+      </section>
+
+      @if (analysisResource.isLoading()) {
+        <div class="scan-progress" role="status" aria-live="polite" data-testid="scan-progress">
+          <div class="scan-progress-head">
+            @if (scanProgress(); as progress) {
+              <span>Scanning {{ progress.scanned }} of {{ progress.total }} active repositories…</span>
+              <span class="tabular">{{ scanPercent() }}%</span>
+            } @else {
+              <span>Scanning active repositories read-only…</span>
+            }
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" [style.width.%]="scanProgress() ? scanPercent() : 18"></div>
+          </div>
+        </div>
+        @if (!analysis()) {
+          <div class="stats-grid skeleton-grid" aria-hidden="true">
+            <div class="stat-card skeleton"></div>
+            <div class="stat-card skeleton"></div>
+            <div class="stat-card skeleton"></div>
+            <div class="stat-card skeleton"></div>
+          </div>
+        }
+      }
+      @if (analysisResource.error()) {
+        <p class="error-note" role="alert">{{ analysisResource.error()?.message }}</p>
+      } @else if (analysis(); as report) {
+        <section class="stats-grid" aria-labelledby="stats-heading" data-testid="fleet-stats">
+          <h2 id="stats-heading" class="sr-only">Fleet development statistics</h2>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.scannedRepos }}</span>
+            <span class="stat-label">Active repos scanned</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.activeNonDefaultBranches }}</span>
+            <span class="stat-label">Non-default branches</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.specCoveragePercent }}%</span>
+            <span class="stat-label">SpecsCore coverage</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-value">{{ report.stats.skippedArchivedRepos }}</span>
+            <span class="stat-label">Archived skipped</span>
+          </div>
+        </section>
+
+        @if (report.attention.length > 0) {
+          <section class="panel" aria-labelledby="needs-you-heading" data-testid="needs-you-digest">
+            <h2 id="needs-you-heading">Needs you</h2>
+            <ul class="item-list">
+              @for (item of report.attention; track item.id) {
+                <li class="item-row">
+                  <span class="badge" [class.action]="item.severity === 'action_required'">
+                    {{ item.severity === 'action_required' ? 'Action' : 'Info' }}
+                  </span>
+                  <div>
+                    <strong>{{ item.title }}</strong>
+                    <p>{{ item.detail }}</p>
+                  </div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        <section class="panel" aria-labelledby="projects-heading" data-testid="suggested-projects">
+          <h2 id="projects-heading">Suggested logical projects</h2>
+          <p class="panel-note">
+            Declared <code>specscore.yaml</code> projects take precedence; remaining repositories are grouped by prefix.
+          </p>
+          @if (visibleProjects().length === 0) {
+            <p class="empty-note">No active project suggestions.</p>
+          } @else {
+            <ul class="item-list">
+              @for (project of visibleProjects(); track project.id) {
+                <li class="item-row">
+                  <div class="item-main">
+                    <div class="item-header">
+                      <strong>{{ project.name }}</strong>
+                      <span class="badge provenance">{{ project.provenance }}</span>
+                      <span class="badge private">private</span>
+                      @if (project.confirmed) {
+                        <span class="badge confirmed">Confirmed</span>
+                      }
+                    </div>
+                    <p>{{ project.rationale }}</p>
+                    <p class="repo-list">{{ project.repositories.join(', ') }}</p>
+                  </div>
+                  @if (!project.confirmed) {
+                    <div class="item-actions">
+                      <button type="button" class="primary-btn" (click)="confirmProject(project.id)">
+                        Confirm
+                      </button>
+                      <button type="button" class="ghost-btn" (click)="dismissProject(project.id)">
+                        Dismiss
+                      </button>
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <section class="panel" aria-labelledby="efforts-heading" data-testid="inferred-efforts">
+          <h2 id="efforts-heading">Detected &amp; inferred efforts</h2>
+          @if (visibleEfforts().length === 0) {
+            <p class="empty-note">No in-flight branches or SpecsCore efforts detected in scanned repositories.</p>
+          } @else {
+            <ul class="item-list">
+              @for (effort of visibleEfforts(); track effort.id) {
+                <li class="item-row">
+                  <div class="item-main">
+                    <div class="item-header">
+                      <strong>{{ effort.title }}</strong>
+                      <span class="badge provenance">{{ effort.provenance }}</span>
+                      @if (effort.confirmed) {
+                        <span class="badge confirmed">Pinned</span>
+                      }
+                    </div>
+                    <p class="repo-list">Evidence: {{ effort.evidence.join(' · ') }}</p>
+                  </div>
+                  @if (!effort.confirmed) {
+                    <div class="item-actions">
+                      <button type="button" class="primary-btn" (click)="confirmEffort(effort.id)">
+                        Pin effort
+                      </button>
+                      <button type="button" class="ghost-btn" (click)="dismissEffort(effort.id)">
+                        Dismiss
+                      </button>
+                    </div>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        @if (report.capabilities.length > 0) {
+          <section class="panel" aria-labelledby="capabilities-heading" data-testid="contextual-capabilities">
+            <h2 id="capabilities-heading">Detected ecosystem capabilities</h2>
+            <ul class="item-list">
+              @for (cap of report.capabilities; track cap.id) {
+                <li class="item-row">
+                  <div>
+                    <strong>{{ cap.title }}</strong>
+                    <p>{{ cap.summary }}</p>
+                    <p class="repo-list">Matched: {{ cap.matchedRepos.join(', ') }}</p>
+                    @if (cap.id === 'codegrapher' && report.codegrapherTargets.length > 0) {
+                      <div class="item-actions codegrapher-targets">
+                        @for (target of report.codegrapherTargets.slice(0, 3); track target.fullName) {
+                          <button
+                            type="button"
+                            class="primary-btn"
+                            data-testid="codegrapher-inspect-btn"
+                            (click)="inspectCodeGrapher(target)"
+                          >
+                            Inspect symbols: {{ target.fullName }}
+                          </button>
+                        }
+                      </div>
+                    }
+                    @if (cap.id === 'datatug' && report.datatugTargets.length > 0) {
+                      <div class="item-actions codegrapher-targets">
+                        @for (target of report.datatugTargets.slice(0, 3); track target.fullName) {
+                          <button
+                            type="button"
+                            class="primary-btn"
+                            data-testid="datatug-inspect-btn"
+                            (click)="inspectDataTug(target)"
+                          >
+                            Inspect DataTug: {{ target.fullName }}
+                          </button>
+                        }
+                      </div>
+                    }
+                    @if (cap.id === 'rehearse' && report.rehearseTargets.length > 0) {
+                      <div class="item-actions codegrapher-targets">
+                        @for (target of report.rehearseTargets.slice(0, 3); track target.fullName) {
+                          <button
+                            type="button"
+                            class="primary-btn"
+                            data-testid="rehearse-inspect-btn"
+                            (click)="inspectRehearse(target)"
+                          >
+                            Inspect Rehearse: {{ target.fullName }}
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                </li>
+              }
+            </ul>
+
+            @if (selectedCodeGrapherTarget(); as activeTarget) {
+              <div class="codegrapher-preview" data-testid="codegrapher-preview">
+                <div class="item-header">
+                  <h3>CodeGrapher Preview — {{ activeTarget.fullName }}</h3>
+                  <span class="badge provenance">read-only INGR</span>
+                </div>
+                @if (codegrapherPreviewResource.isLoading()) {
+                  <p class="status-note" role="status">Reading CodeGrapher index artifacts…</p>
+                } @else if (codegrapherPreview(); as preview) {
+                  @if (!preview.available) {
+                    <p class="empty-note">
+                      No readable CodeGrapher <code>.ingr</code> records found in this repository.
+                    </p>
+                  } @else {
+                    <div class="chip-row">
+                      <span class="badge">{{ preview.totalFiles }} indexed files</span>
+                      <span class="badge">{{ preview.totalSymbols }} symbols</span>
+                      @for (lang of preview.languages.slice(0, 4); track lang.language) {
+                        <span class="badge">{{ lang.language }}: {{ lang.files }}</span>
+                      }
+                      @for (kind of preview.kindCounts.slice(0, 4); track kind.kind) {
+                        <span class="badge">{{ kind.kind }}: {{ kind.count }}</span>
+                      }
+                    </div>
+                    @if (preview.hotspotFiles.length > 0) {
+                      <cockpit-codegrapher-ego-graph
+                        [preview]="preview"
+                        [activeFile]="activeHotspotFile()"
+                        [pinnedFile]="selectedHotspotFile()"
+                        (fileToggled)="toggleHotspotFile($event)"
+                        (fileFocused)="focusHotspotFile($event)"
+                        (symbolPicked)="pickEgoGraphSymbol($event)"
+                      />
+                      <div>
+                        <h4>Top symbol hotspots</h4>
+                        <ul class="hotspot-list" data-testid="codegrapher-hotspots">
+                          @for (file of preview.hotspotFiles; track file.path) {
+                            <li>
+                              <code>{{ file.path }}</code>
+                              <span class="repo-list">· {{ file.symbolCount }} symbols ({{ file.language }})</span>
+                            </li>
+                          }
+                        </ul>
+                      </div>
+                    }
+                    @if (preview.symbols.length > 0) {
+                      <div>
+                        <label class="symbol-search-label">
+                          <span>
+                            Filter symbols
+                            @if (activeHotspotFile(); as scopedFile) {
+                              <span class="badge" data-testid="codegrapher-file-filter-badge">
+                                {{ scopedFile }}
+                              </span>
+                            }
+                          </span>
+                          <input
+                            type="search"
+                            class="symbol-search"
+                            data-testid="codegrapher-symbol-search"
+                            placeholder="Search by symbol, file, or kind…"
+                            [value]="symbolQuery()"
+                            (input)="updateSymbolQuery($event)"
+                          />
+                        </label>
+                        <ul class="symbol-list" data-testid="codegrapher-symbols">
+                          @for (sym of filteredCodeGrapherSymbols(); track sym.qualifiedName + ':' + sym.filePath + ':' + sym.line) {
+                            <li>
+                              <span class="badge">{{ sym.kind }}</span>
+                              <code>{{ sym.name }}</code>
+                              <span class="repo-list">{{ sym.filePath }}:{{ sym.line }}</span>
+                              @if (sym.exported) {
+                                <span class="badge">exported</span>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      </div>
+                    }
+                  }
+                }
+              </div>
+            }
+
+            @if (selectedDataTugTarget(); as activeDt) {
+              <div class="codegrapher-preview" data-testid="datatug-preview">
+                <div class="item-header">
+                  <h3>DataTug Reality Check — {{ activeDt.fullName }}</h3>
+                  <span class="badge provenance">read-only secureread</span>
+                </div>
+                @if (datatugPreviewResource.isLoading()) {
+                  <p class="status-note" role="status">Reading DataTug project metadata…</p>
+                } @else if (datatugPreview(); as dt) {
+                  @if (!dt.available) {
+                    <p class="empty-note">
+                      No readable DataTug project metadata found at <code>{{ activeDt.projectPath }}</code>.
+                    </p>
+                  } @else {
+                    <p class="repo-list">{{ dt.securityBoundaryNote }}</p>
+                    <div class="chip-row">
+                      <span class="badge">{{ dt.title }}</span>
+                      <span class="badge">access: {{ dt.access }}</span>
+                      <span class="badge">{{ dt.environments.length }} environments</span>
+                      <span class="badge">{{ dt.dbModels.length }} DB models</span>
+                      @if (dt.maskedFieldCount > 0) {
+                        <span class="badge">{{ dt.maskedFieldCount }} sensitive fields masked</span>
+                      }
+                    </div>
+                    @if (dt.environments.length > 0) {
+                      <p class="repo-list" data-testid="datatug-environments">
+                        Environments: {{ dt.environments.join(', ') }}
+                      </p>
+                    }
+                    @if (dt.dbModels.length > 0) {
+                      <ul class="hotspot-list" data-testid="datatug-models">
+                        @for (model of dt.dbModels; track model.id) {
+                          <li>
+                            <code>{{ model.id }}</code>
+                            <span class="repo-list">
+                              · {{ model.schemas }} schemas, {{ model.tables }} tables, {{ model.views }} views
+                            </span>
+                          </li>
+                        }
+                      </ul>
+                    }
+                    @if (dt.catalogBindings.length > 0) {
+                      <ul class="hotspot-list" data-testid="datatug-bindings">
+                        @for (binding of dt.catalogBindings; track binding.environment + ':' + binding.catalog) {
+                          <li>
+                            <code>{{ binding.environment }}</code> → <code>{{ binding.catalog }}</code>
+                            @if (binding.reference) {
+                              <span class="repo-list">({{ binding.reference }})</span>
+                            }
+                          </li>
+                        }
+                      </ul>
+                    }
+                  }
+                }
+              </div>
+            }
+
+            @if (selectedRehearseTarget(); as activeRh) {
+              <div class="codegrapher-preview" data-testid="rehearse-preview">
+                <div class="item-header">
+                  <h3>Rehearse Acceptance Scenarios — {{ activeRh.fullName }}</h3>
+                  <span class="badge provenance">read-only _tests/*.md</span>
+                </div>
+                @if (rehearsePreviewResource.isLoading()) {
+                  <p class="status-note" role="status">Reading Rehearse scenario files…</p>
+                } @else if (rehearsePreview(); as rh) {
+                  @if (!rh.available) {
+                    <p class="empty-note">No readable Rehearse scenarios found in this repository.</p>
+                  } @else {
+                    <div class="chip-row">
+                      <span class="badge">{{ rh.scenarioCount }} scenarios</span>
+                      <span class="badge">{{ rh.verifiedCriteria.length }} verified criteria</span>
+                    </div>
+                    <ul class="hotspot-list" data-testid="rehearse-scenarios">
+                      @for (scenario of rh.scenarios; track scenario.path) {
+                        <li>
+                          <strong>{{ scenario.title }}</strong>
+                          <span class="repo-list">
+                            · {{ scenario.stepCount }} steps
+                            @if (scenario.stepKinds.length > 0) {
+                              ({{ scenario.stepKinds.join(', ') }})
+                            }
+                            @if (scenario.expect === 'fail') {
+                              · expected fail
+                            }
+                          </span>
+                          @if (scenario.verifies.length > 0) {
+                            <span class="repo-list"> · {{ scenario.verifies.join(', ') }}</span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  }
+                }
+              </div>
+            }
+          </section>
+        }
+      }
+    }
+
+    <section class="bridge-card" aria-labelledby="bridge-heading" data-testid="local-bridge">
+      <div>
+        <h2 id="bridge-heading">Optional: Connect your local machine</h2>
+        <p>
+          Unlock unpushed worktrees, local AI agent sessions, and live machine metrics anytime without
+          blocking web onboarding.
+        </p>
+      </div>
+      <div class="bridge-actions">
+        <code>$ wb cockpit connect</code>
+        <a routerLink="/connect" class="primary-btn">Approve device connection →</a>
+      </div>
+    </section>
+  </main>
+</ion-content>

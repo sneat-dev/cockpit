@@ -1,0 +1,20 @@
+package facade4cockpit
+
+import "errors"
+
+// Domain sentinel errors mapped by api4cockpit to spec status codes.
+var (
+	ErrNotConfigured = errors.New("cockpit: service not configured")
+	ErrUnauthorized  = errors.New("cockpit: unauthorized")
+	ErrNotFound      = errors.New("cockpit: not found")
+	// ErrPersonalSpaceUnavailable means a user's personal space is referenced
+	// but missing, archived, deleted, or not a personal space owned by the user
+	// alone: a data state, not a transient failure.
+	ErrPersonalSpaceUnavailable = errors.New("cockpit: personal space unavailable")
+	ErrUnknownCode              = errors.New("cockpit: unknown_code")
+	ErrInvalidInput             = errors.New("cockpit: invalid input")
+	ErrInvalidSpace             = errors.New("cockpit: invalid space")
+	ErrDetailExceedsMachine     = errors.New("cockpit: detail exceeds machine level")
+	ErrTaskKeyMismatch          = errors.New("cockpit: task_key_id mismatch")
+	ErrPayloadTooLarge          = errors.New("cockpit: payload too large")
+)

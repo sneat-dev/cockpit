@@ -1,15 +1,15 @@
 {
-  "name": "@sneat/desk-web",
+  "name": "@sneat/cockpit-web",
   "version": "0.0.0",
   "description": "Sneat Cockpit web application",
   "license": "Apache-2.0",
   "private": true,
   "scripts": {
-    "build": "pnpm exec nx build desk-app --configuration=production",
-    "serve": "pnpm exec nx serve desk-app",
+    "build": "pnpm exec nx build cockpit-app --configuration=production",
+    "serve": "pnpm exec nx serve cockpit-app",
     "lint": "pnpm exec nx run-many -t lint",
     "test": "pnpm exec nx run-many -t test",
-    "e2e": "pnpm exec nx e2e desk-app-e2e"
+    "e2e": "pnpm exec nx e2e cockpit-app-e2e"
   },
   "dependencies": {
     "@angular/animations": "22.2.4",

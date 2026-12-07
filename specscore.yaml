@@ -3,8 +3,8 @@
 project:
     title: Sneat Cockpit
     host: github.com
-    org: sneat-co
-    repo: desk
+    org: sneat-dev
+    repo: cockpit
 
 gates:
     feature.approved:
@@ -12,4 +12,4 @@ gates:
             - name: human-approval
               type: human
 
-plans_repo: sneat-co/desk
+plans_repo: sneat-dev/cockpit

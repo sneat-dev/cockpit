@@ -1,6 +1,6 @@
 name: Deploy Sneat Cockpit web app (Cloudflare)
 
-# Deploys the Cockpit web SPA (web/; worker `desk-web`) to Cloudflare Workers
+# Deploys the Cockpit web SPA (web/; worker `cockpit-web`) to Cloudflare Workers
 # static assets via the shared reusable cf-deploy workflow (sneat-co/cicd).
 #
 # Runs ONLY on push to `main` touching `web/**` or this workflow file.
@@ -13,7 +13,7 @@ on:
       - .github/workflows/web-deploy.yml
 
 concurrency:
-  group: deploy-desk-web-${{ github.ref }}
+  group: deploy-cockpit-web-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

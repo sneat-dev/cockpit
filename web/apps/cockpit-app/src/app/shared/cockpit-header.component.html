@@ -1,0 +1,64 @@
+<header>
+  <div class="bar">
+    <div class="identity">
+      @if (path() !== '/') {
+        <button
+          type="button"
+          class="back"
+          aria-label="Back"
+          title="Back"
+          (click)="back()"
+        >
+          <span aria-hidden="true">←</span>
+        </button>
+      }
+      <a routerLink="/" class="brand" aria-label="Sneat Cockpit home">
+        <img src="/favicon.svg" width="30" height="30" alt="" />
+        <span><span class="brand-family">Sneat </span>Cockpit</span>
+      </a>
+    </div>
+    <nav aria-label="Main navigation">
+      <a
+        routerLink="/repositories"
+        [class.current]="repositoryLocation()"
+        [attr.aria-current]="repositoryLocation()"
+        >Repositories</a
+      >
+      <a
+        routerLink="/machines"
+        [class.current]="machineLocation()"
+        [attr.aria-current]="machineLocation()"
+        >Machines</a
+      >
+    </nav>
+    <div class="account">
+      @if (status() === 'authenticated') {
+        <details #menu>
+          <summary #menuButton role="button" data-testid="account-menu-button">
+            <span class="user-label">{{ userLabel() }}</span>
+            <span class="chevron" aria-hidden="true"></span>
+          </summary>
+          <div class="menu-panel">
+            <cockpit-theme-switcher />
+            <button
+              type="button"
+              [disabled]="signingOut()"
+              (click)="signOut()"
+              data-testid="sign-out-button"
+            >
+              {{ signingOut() ? 'Signing out…' : 'Sign out' }}
+            </button>
+            @if (signOutError()) {
+              <p role="alert">{{ signOutError() }}</p>
+            }
+          </div>
+        </details>
+      } @else if (status() === 'notAuthenticated') {
+        <cockpit-theme-switcher />
+        <a routerLink="/login" [queryParams]="loginParams()" class="login"
+          >Log in</a
+        >
+      }
+    </div>
+  </div>
+</header>
