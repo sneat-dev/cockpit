@@ -45,22 +45,26 @@ describe('Cockpit browser and account themes', () => {
     document.documentElement.classList.remove('ion-palette-dark');
     delete scheme['theme'];
   });
-  it('uses the system appearance until explicitly overridden and persists signed-out choices locally', () => {
+  it('defaults to light appearance until explicitly overridden and persists signed-out choices locally', () => {
     const media = Object.assign(new EventTarget(), { matches: true });
     vi.stubGlobal('matchMedia', () => media);
     create();
-    expect(service.choice()).toBe('system');
-    expect(scheme['theme']).toBe('dark');
-    service.set('light');
+    expect(service.choice()).toBe('light');
+    expect(scheme['theme']).toBe('light');
     expect(
       document.documentElement.classList.contains('ion-palette-dark'),
     ).toBe(false);
+    service.set('dark');
+    expect(scheme['theme']).toBe('dark');
+    expect(
+      document.documentElement.classList.contains('ion-palette-dark'),
+    ).toBe(true);
     media.dispatchEvent(new Event('change'));
-    expect(scheme['theme']).toBe('light');
-    expect(localStorage.getItem('sneat.cockpit.theme')).toBe('light');
+    expect(scheme['theme']).toBe('dark');
+    expect(localStorage.getItem('sneat.cockpit.theme')).toBe('dark');
     TestBed.resetTestingModule();
     create();
-    expect(service.choice()).toBe('light');
+    expect(service.choice()).toBe('dark');
     service.set('system');
     media.matches = false;
     media.dispatchEvent(new Event('change'));

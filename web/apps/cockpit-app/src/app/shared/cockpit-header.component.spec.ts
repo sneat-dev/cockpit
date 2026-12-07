@@ -43,13 +43,14 @@ describe('Cockpit application header', () => {
   }
 
   it.each([
-    ['/repositories', 'Repositories', 'page'],
-    ['/repo/github.com/org/project?branch=main', 'Repositories', 'location'],
-    ['/machines', 'Machines', 'page'],
-    ['/connect', 'Machines', 'location'],
+    ['/', 'Overview', 'page', false],
+    ['/repositories', 'Repositories', 'page', false],
+    ['/repo/github.com/org/project?branch=main', 'Repositories', 'location', true],
+    ['/machines', 'Machines', 'page', false],
+    ['/connect', 'Machines', 'location', true],
   ])(
-    'shows the two destinations and identifies the current section at %s',
-    async (path, name, current) => {
+    'shows the three destinations, identifies the current section, and toggles Back at %s',
+    async (path, name, current, expectsBack) => {
       const { fixture, host, router } = setup();
       await router.navigateByUrl(path);
       fixture.detectChanges();
@@ -62,6 +63,7 @@ describe('Cockpit application header', () => {
           new URL(link.href).pathname,
         ]),
       ).toEqual([
+        ['Overview', '/'],
         ['Repositories', '/repositories'],
         ['Machines', '/machines'],
       ]);
@@ -72,6 +74,9 @@ describe('Cockpit application header', () => {
           link.getAttribute('aria-current'),
         ]),
       ).toEqual([[name, current]]);
+      expect(
+        Boolean(host.querySelector('button[aria-label="Back"]')),
+      ).toBe(expectsBack);
     },
   );
 

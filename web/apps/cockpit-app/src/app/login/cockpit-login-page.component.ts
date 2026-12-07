@@ -158,7 +158,7 @@ export class CockpitLoginPageComponent {
     () => this.params().get('method') === 'other',
   );
   protected readonly isGitHubRecovery = computed(
-    () => this.params().get('githubRecovery') === '1' && this.isAuditReturn(),
+    () => this.params().get('githubRecovery') === '1',
   );
   private readonly returnUrl = computed(() => {
     const requested = this.params().get('returnUrl');

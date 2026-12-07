@@ -39,7 +39,7 @@ import { CockpitAuthService } from './cockpit-auth.service';
               class="primary"
               routerLink="/login"
               [queryParams]="{
-                returnUrl: '/repositories',
+                returnUrl: '/',
                 method: 'other',
                 githubRecovery: '1',
               }"
@@ -88,7 +88,7 @@ import { CockpitAuthService } from './cockpit-auth.service';
       <a
         class="recovery-link"
         routerLink="/login"
-        [queryParams]="{ returnUrl: '/repositories', method: 'other' }"
+        [queryParams]="{ returnUrl: '/', method: 'other' }"
       >
         Use another sign-in method
       </a>
@@ -240,7 +240,7 @@ export class GitHubSignInComponent {
       this.offerRecovery.set(false);
       this.message.set('GitHub sign-in complete. Opening Cockpit…');
       if (this.openAudit() && this.router.url === enteredFrom) {
-        await this.router.navigateByUrl('/repositories');
+        await this.router.navigateByUrl('/');
       }
     } catch (error) {
       this.offerRecovery.set(true);
@@ -256,8 +256,8 @@ export class GitHubSignInComponent {
         }
         this.message.set(
           this.openAudit()
-            ? 'Use your usual sign-in method for this account, such as Google. Cockpit will then open the repository picker.'
-            : 'Choose your usual sign-in method below, such as Google. Then select Connect GitHub in the repository picker if prompted.',
+            ? 'Use your usual sign-in method for this account, such as Google. Cockpit will then open your Overview.'
+            : 'Choose your usual sign-in method below, such as Google. Then select Connect GitHub if prompted.',
         );
         this.showOtherMethods.emit(false);
         afterNextRender(() => this.recoveryHeading()?.nativeElement.focus(), {

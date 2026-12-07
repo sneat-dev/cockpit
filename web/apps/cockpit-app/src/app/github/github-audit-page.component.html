@@ -1,183 +1,532 @@
 <ion-content>
   <main class="audit">
-    <h1>Repositories</h1>
-    <p>
-      Open a public GitHub repository or choose one from a connected GitHub
-      account.
-    </p>
-    <cockpit-public-repository-entry
-      [signedIn]="status() === 'authenticated'"
-      fieldId="directory-repository"
-    />
-    <cockpit-saved-repositories />
-    <div role="status">
+    <header class="page-header">
+      <div>
+        <h1>Repositories</h1>
+        <p class="page-subtitle">
+          Browse repositories across your GitHub account and organizations.
+        </p>
+      </div>
       @if (justConnectedGitHub()) {
-        <p>GitHub connected to your Sneat account.</p>
+        <div class="connected-pill" role="status">
+          <span>GitHub connected</span>
+          <button
+            type="button"
+            class="dismiss-pill"
+            aria-label="Dismiss GitHub connected notice"
+            (click)="dismissedConnectedNotice.set(true)"
+          >
+            ×
+          </button>
+        </div>
       }
-    </div>
+    </header>
+
     @if (status() === 'authenticating') {
-      <p role="status">Checking your sign-in…</p>
+      <p class="status-note" role="status">Checking your sign-in…</p>
     } @else if (status() === 'notAuthenticated') {
-      <section aria-labelledby="github-browse-heading">
+      <section class="panel" aria-labelledby="github-browse-heading">
         <h2 id="github-browse-heading">Browse your GitHub accounts</h2>
         <p>Sign in to pick from your GitHub repositories and organizations.</p>
         <cockpit-github-sign-in />
       </section>
     } @else if (!githubId()) {
-      <cockpit-github-connect (connected)="connectedUid.set($event)" />
+      <section class="panel">
+        <cockpit-github-connect
+          (connected)="connectedUid.set($event); dismissedConnectedNotice.set(false)"
+        />
+      </section>
     } @else if (self.isLoading()) {
-      <p role="status">Loading your GitHub account…</p>
+      <p class="status-note" role="status">Loading your GitHub account…</p>
     } @else if (self.error(); as err) {
-      <p role="alert">{{ err.message }}</p>
-      <button (click)="self.reload()">Retry account</button>
+      <section class="panel" role="alert">
+        <p>{{ err.message }}</p>
+        <button type="button" class="secondary-btn" (click)="self.reload()">
+          Retry account
+        </button>
+      </section>
     } @else if (self.hasValue()) {
-      <section>
-        <h2>Account</h2>
-        <div class="choices">
+      <section class="controls-section" aria-label="Organization filter and search">
+        <div class="org-bar" role="group" aria-label="Organizations">
           <button
-            [attr.aria-pressed]="account()?.login === login()"
-            (click)="account.set(self.value())"
+            type="button"
+            class="org-pill"
+            [attr.aria-pressed]="selectedOrg() === 'all'"
+            (click)="selectOrg('all')"
           >
-            {{ login() }}
+            <span>All organizations</span>
+            @if (totalOrgStats(); as total) {
+              <span class="tab-count" title="Repositories">
+                {{ total.repos }}{{ total.more ? '+' : '' }}
+              </span>
+              @if (total.attention > 0) {
+                <span
+                  class="tab-attention"
+                  [title]="total.attention + ' open items needing attention'"
+                >
+                  {{ total.attention }}
+                </span>
+              }
+            }
+          </button>
+          <button
+            type="button"
+            class="org-pill"
+            [attr.aria-pressed]="selectedOrg() === login()"
+            (click)="selectOrg(login()!)"
+          >
+            <span>{{ login() }}</span>
+            @if (orgStats()[login()!]; as stat) {
+              <span class="tab-count" title="Repositories">
+                {{ stat.repos }}{{ stat.more ? '+' : '' }}
+              </span>
+              @if (stat.attention > 0) {
+                <span
+                  class="tab-attention"
+                  [title]="stat.attention + ' open items needing attention'"
+                >
+                  {{ stat.attention }}
+                </span>
+              }
+            }
           </button>
           @if (orgs.hasValue()) {
             @for (org of orgs.value().rows; track org.login) {
               <button
-                [attr.aria-pressed]="account()?.login === org.login"
-                (click)="
-                  account.set({ login: org.login, type: 'Organization' })
-                "
+                type="button"
+                class="org-pill"
+                [attr.aria-pressed]="selectedOrg() === org.login"
+                (click)="selectOrg(org.login)"
               >
-                {{ org.login }}
+                <span>{{ org.login }}</span>
+                @if (orgStats()[org.login]; as stat) {
+                  <span class="tab-count" title="Repositories">
+                    {{ stat.repos }}{{ stat.more ? '+' : '' }}
+                  </span>
+                  @if (stat.attention > 0) {
+                    <span
+                      class="tab-attention"
+                      [title]="stat.attention + ' open items needing attention'"
+                    >
+                      {{ stat.attention }}
+                    </span>
+                  }
+                }
               </button>
             }
           }
+          @if (orgPage() > 1) {
+            <button
+              type="button"
+              class="org-pill org-pager"
+              (click)="orgPage.set(orgPage() - 1)"
+            >
+              Previous organizations
+            </button>
+          }
+          @if (orgs.hasValue() && orgs.value().more) {
+            <button
+              type="button"
+              class="org-pill org-pager"
+              (click)="orgPage.set(orgPage() + 1)"
+            >
+              Next organizations
+            </button>
+          }
         </div>
+
         @if (orgs.error(); as err) {
-          <p role="alert">{{ err.message }}</p>
-          <button (click)="orgs.reload()">Retry organizations</button>
+          <div class="inline-notice inline-error" role="alert">
+            <span>{{ err.message }}</span>
+            <button type="button" class="secondary-btn" (click)="orgs.reload()">
+              Retry organizations
+            </button>
+          </div>
         }
-        @if (orgPage() > 1) {
-          <button (click)="orgPage.set(orgPage() - 1)">
-            Previous organizations
+
+        <div class="toolbar">
+          <label class="search-field">
+            <span class="sr-only">Search repositories</span>
+            <input
+              type="search"
+              placeholder="Search repositories…"
+              aria-label="Search repositories"
+              [value]="searchQuery()"
+              (input)="onSearchInput($event)"
+            />
+          </label>
+          <button
+            type="button"
+            class="toggle-btn"
+            [attr.aria-pressed]="hideForks()"
+            (click)="toggleHideForks()"
+          >
+            <span class="toggle-indicator" aria-hidden="true"></span>
+            Hide forks
           </button>
-        }
-        @if (orgs.hasValue() && orgs.value().more) {
-          <button (click)="orgPage.set(orgPage() + 1)">
-            Next organizations
-          </button>
-        }
+        </div>
+
         @if (!extraOrgs() || orgs.error()) {
-          <p>
-            Only public organization memberships are listed. You can authorize
-            GitHub to show your other memberships here.
-          </p>
-          <button (click)="authorize()" [disabled]="authorizing()">
-            Authorize organization access
-          </button>
+          <div class="inline-notice">
+            <p>
+              Only public organizations are shown. Missing an organization or
+              private repo?
+            </p>
+            <button
+              type="button"
+              class="secondary-btn"
+              (click)="authorize()"
+              [disabled]="authorizing()"
+            >
+              {{
+                authorizing()
+                  ? 'Requesting access…'
+                  : 'Grant organization access'
+              }}
+            </button>
+          </div>
         }
+
         @if (authorizationError()) {
-          <p role="status">{{ authorizationError() }}</p>
+          <p class="status-note" role="status">{{ authorizationError() }}</p>
         }
       </section>
-      @if (account(); as owner) {
-        <section>
-          <h2>{{ owner.login }} repositories</h2>
-          @if (repos.error(); as err) {
-            <p role="alert">{{ err.message }}</p>
-            <button (click)="repos.reload()">Retry repositories</button>
-          } @else if (repos.hasValue()) {
-            <ul>
-              @for (r of repos.value().rows; track r.name) {
-                <li>
-                  <button
-                    [attr.aria-pressed]="repo()?.name === r.name"
-                    (click)="selectRepo(r)"
-                  >
-                    {{ r.name }}
-                  </button>
-                  <a
-                    [routerLink]="repositoryCommands(identity(r))"
-                    [attr.aria-label]="
-                      'Open repository ' + r.owner.login + '/' + r.name
-                    "
-                    >Open repository</a
-                  >
-                  <cockpit-save-repository-button
-                    [identity]="identity(r)"
-                    [describeRepository]="true"
-                  />
-                  <span
-                    >{{ r.archived ? 'Archived · ' : ''
-                    }}{{ r.fork ? 'Fork · ' : ''
-                    }}{{
-                      r.pushed_at
-                        ? 'Last push ' + r.pushed_at.slice(0, 10)
-                        : 'No push date reported'
-                    }}</span
-                  >
-                </li>
-              } @empty {
-                <li>No public repositories on this page.</li>
-              }
-            </ul>
-            @if (repoPage() > 1) {
-              <button (click)="repoPage.set(repoPage() - 1)">
-                Previous repositories
-              </button>
+
+      @if (selectedOrg() === 'all') {
+        @if (groupedRepos.isLoading() || orgs.isLoading()) {
+          <p class="status-note" role="status">Loading repositories…</p>
+        } @else if (groupedRepos.hasValue()) {
+          <div class="org-groups">
+            @for (group of filteredGroups(); track group.account.login) {
+              <section
+                class="org-group"
+                [attr.aria-label]="group.account.login + ' repositories'"
+              >
+                <header class="org-group-header">
+                  <div class="org-group-title">
+                    <h2>{{ group.account.login }}</h2>
+                    @if (group.account.type === 'User') {
+                      <span class="org-kind-badge">Personal</span>
+                    }
+                  </div>
+                  <span class="repo-count">
+                    @if (hasActiveFilters()) {
+                      {{ group.filteredRows.length }} / {{ group.totalCount }}
+                    } @else {
+                      {{ group.totalCount }}
+                    }
+                  </span>
+                </header>
+
+                @if (group.error) {
+                  <div class="group-error" role="alert">
+                    <p>{{ group.error }}</p>
+                    <button
+                      type="button"
+                      class="secondary-btn"
+                      (click)="groupedRepos.reload()"
+                    >
+                      Retry repositories
+                    </button>
+                  </div>
+                } @else if (group.filteredRows.length) {
+                  <ul class="repo-list">
+                    @for (r of group.filteredRows; track r.name) {
+                      <li class="repo-row">
+                        <div class="repo-main">
+                          <div class="repo-title-line">
+                            <a
+                              class="repo-name"
+                              [routerLink]="repositoryCommands(identity(r))"
+                            >
+                              {{ r.name }}
+                            </a>
+                            @if (r.private) {
+                              <span class="badge">Private</span>
+                            }
+                            @if (r.fork) {
+                              <span class="badge">Fork</span>
+                            }
+                            @if (r.archived) {
+                              <span class="badge badge-muted">Archived</span>
+                            }
+                            @if (r.default_branch) {
+                              <code class="branch-chip">{{ r.default_branch }}</code>
+                            }
+                            @if (r.language) {
+                              <span class="lang-chip">{{ r.language }}</span>
+                            }
+                          </div>
+                          @if (r.description) {
+                            <p class="repo-desc">{{ r.description }}</p>
+                          }
+                        </div>
+                        <div class="repo-actions">
+                          @if (r.stargazers_count) {
+                            <span class="repo-metric" [title]="r.stargazers_count + ' stars'">★ {{ r.stargazers_count }}</span>
+                          }
+                          @if (r.open_issues_count) {
+                            <span class="repo-metric">{{ r.open_issues_count }} open</span>
+                          }
+                          <span
+                            class="repo-meta"
+                            [title]="
+                              r.pushed_at
+                                ? 'Last push ' + r.pushed_at.slice(0, 10)
+                                : 'No push date'
+                            "
+                          >
+                            {{ formatPushAge(r.pushed_at) }}
+                          </span>
+                          <button
+                            type="button"
+                            class="branches-btn"
+                            [attr.aria-pressed]="isSelectedRepo(r)"
+                            [attr.aria-label]="
+                              'Inspect branches for ' + r.name +
+                              (branchCountFor(r) !== null ? ' (' + branchCountFor(r) + ')' : '')
+                            "
+                            (click)="selectRepo(r)"
+                          >
+                            <span>Branches</span>
+                            @if (branchCountFor(r); as count) {
+                              <span class="count-chip">{{ count }}</span>
+                            }
+                          </button>
+                        </div>
+                      </li>
+                    }
+                  </ul>
+                  @if (group.more) {
+                    <div class="group-footer">
+                      <button
+                        type="button"
+                        class="text-btn"
+                        (click)="selectOrg(group.account.login)"
+                      >
+                        View all in {{ group.account.login }}
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    </div>
+                  }
+                } @else {
+                  <p class="group-empty">No public repositories in this account.</p>
+                }
+              </section>
+            } @empty {
+              <section class="panel">
+                <p class="group-empty">
+                  No repositories match your current filters.
+                </p>
+              </section>
             }
-            @if (repos.value().more) {
-              <button (click)="repoPage.set(repoPage() + 1)">
-                Next repositories
+          </div>
+        }
+      } @else if (selectedAccount(); as owner) {
+        <section
+          class="org-group"
+          [attr.aria-label]="owner.login + ' repositories'"
+        >
+          <header class="org-group-header">
+            <div class="org-group-title">
+              <h2>{{ owner.login }} repositories</h2>
+              @if (owner.type === 'User') {
+                <span class="org-kind-badge">Personal</span>
+              }
+            </div>
+            @if (singleOrgRepos.hasValue()) {
+              <span class="repo-count">
+                @if (hasActiveFilters()) {
+                  {{ filteredSingleOrgRepos().length }} /
+                  {{ singleOrgRepos.value().rows.length }}
+                } @else {
+                  {{ singleOrgRepos.value().rows.length }}
+                }
+              </span>
+            }
+          </header>
+
+          @if (singleOrgRepos.error(); as err) {
+            <div class="group-error" role="alert">
+              <p>{{ err.message }}</p>
+              <button
+                type="button"
+                class="secondary-btn"
+                (click)="singleOrgRepos.reload()"
+              >
+                Retry repositories
               </button>
+            </div>
+          } @else if (singleOrgRepos.hasValue()) {
+            @if (filteredSingleOrgRepos().length) {
+              <ul class="repo-list">
+                @for (r of filteredSingleOrgRepos(); track r.name) {
+                  <li class="repo-row">
+                    <div class="repo-main">
+                      <div class="repo-title-line">
+                        <a
+                          class="repo-name"
+                          [routerLink]="repositoryCommands(identity(r))"
+                        >
+                          {{ r.name }}
+                        </a>
+                        @if (r.private) {
+                          <span class="badge">Private</span>
+                        }
+                        @if (r.fork) {
+                          <span class="badge">Fork</span>
+                        }
+                        @if (r.archived) {
+                          <span class="badge badge-muted">Archived</span>
+                        }
+                        @if (r.default_branch) {
+                          <code class="branch-chip">{{ r.default_branch }}</code>
+                        }
+                        @if (r.language) {
+                          <span class="lang-chip">{{ r.language }}</span>
+                        }
+                      </div>
+                      @if (r.description) {
+                        <p class="repo-desc">{{ r.description }}</p>
+                      }
+                    </div>
+                    <div class="repo-actions">
+                      @if (r.stargazers_count) {
+                        <span class="repo-metric" [title]="r.stargazers_count + ' stars'">★ {{ r.stargazers_count }}</span>
+                      }
+                      @if (r.open_issues_count) {
+                        <span class="repo-metric">{{ r.open_issues_count }} open</span>
+                      }
+                      <span
+                        class="repo-meta"
+                        [title]="
+                          r.pushed_at
+                            ? 'Last push ' + r.pushed_at.slice(0, 10)
+                            : 'No push date'
+                        "
+                      >
+                        {{ formatPushAge(r.pushed_at) }}
+                      </span>
+                      <button
+                        type="button"
+                        class="branches-btn"
+                        [attr.aria-pressed]="isSelectedRepo(r)"
+                        [attr.aria-label]="
+                          'Inspect branches for ' + r.name +
+                          (branchCountFor(r) !== null ? ' (' + branchCountFor(r) + ')' : '')
+                        "
+                        (click)="selectRepo(r)"
+                      >
+                        <span>Branches</span>
+                        @if (branchCountFor(r); as count) {
+                          <span class="count-chip">{{ count }}</span>
+                        }
+                      </button>
+                    </div>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="group-empty">
+                {{
+                  hasActiveFilters()
+                    ? 'No repositories match your current filters.'
+                    : 'No public repositories on this page.'
+                }}
+              </p>
+            }
+
+            @if (repoPage() > 1 || singleOrgRepos.value().more) {
+              <div class="pagination-row">
+                @if (repoPage() > 1) {
+                  <button
+                    type="button"
+                    class="secondary-btn"
+                    (click)="repoPage.set(repoPage() - 1)"
+                  >
+                    Previous repositories
+                  </button>
+                }
+                @if (singleOrgRepos.value().more) {
+                  <button
+                    type="button"
+                    class="secondary-btn"
+                    (click)="repoPage.set(repoPage() + 1)"
+                  >
+                    Next repositories
+                  </button>
+                }
+              </div>
             }
           } @else {
-            <p role="status">Loading repositories…</p>
+            <p class="status-note" role="status">Loading repositories…</p>
           }
         </section>
       }
+
       @if (repo(); as r) {
-        <section>
+        <section class="panel branch-panel">
           <h2 #branchHeading tabindex="-1">Branches in {{ r.name }}</h2>
-          <p>
+          <p class="branch-default">
             Default branch <code>{{ r.default_branch }}</code>
           </p>
           @if (branches.error(); as err) {
             <p role="alert">{{ err.message }}</p>
-            <button (click)="branches.reload()">Retry branches</button>
+            <button
+              type="button"
+              class="secondary-btn"
+              (click)="branches.reload()"
+            >
+              Retry branches
+            </button>
           } @else if (branches.hasValue()) {
-            <ul>
+            <ul class="branch-list">
               @for (branch of branches.value().rows; track branch.name) {
-                <li>
+                <li class="branch-item">
                   <button
+                    type="button"
+                    class="secondary-btn"
                     [attr.aria-pressed]="selectedBranch()?.name === branch.name"
                     (click)="selectBranch(branch)"
                   >
                     {{ branch.name }}
                   </button>
-                  <span
-                    ><code>{{ branch.commit.sha.slice(0, 8) }}</code>
-                    {{ branch.protected ? ' · Protected' : '' }}</span
-                  >
+                  <span class="branch-meta">
+                    <code>{{ branch.commit.sha.slice(0, 8) }}</code>
+                    {{ branch.protected ? ' · Protected' : '' }}
+                  </span>
                 </li>
               } @empty {
-                <li>No branches reported.</li>
+                <li class="group-empty">No branches reported.</li>
               }
             </ul>
-            @if (branchPage() > 1) {
-              <button (click)="branchPage.set(branchPage() - 1)">
-                Previous branches
-              </button>
-            }
-            @if (branches.value().more) {
-              <button (click)="branchPage.set(branchPage() + 1)">
-                Next branches
-              </button>
+            @if (branchPage() > 1 || branches.value().more) {
+              <div class="pagination-row">
+                @if (branchPage() > 1) {
+                  <button
+                    type="button"
+                    class="secondary-btn"
+                    (click)="branchPage.set(branchPage() - 1)"
+                  >
+                    Previous branches
+                  </button>
+                }
+                @if (branches.value().more) {
+                  <button
+                    type="button"
+                    class="secondary-btn"
+                    (click)="branchPage.set(branchPage() + 1)"
+                  >
+                    Next branches
+                  </button>
+                }
+              </div>
             }
           } @else {
-            <p role="status">Loading branches…</p>
+            <p class="status-note" role="status">Loading branches…</p>
           }
         </section>
+
         @if (!r.private) {
           <cockpit-relevant-spec-review
             [owner]="r.owner.login"
@@ -186,23 +535,39 @@
             [defaultBranch]="r.default_branch"
           />
         }
+
         @if (selectedBranch(); as selected) {
-          <section aria-label="Branch audit" #auditPanel tabindex="-1">
+          <section
+            class="panel"
+            aria-label="Branch audit"
+            #auditPanel
+            tabindex="-1"
+          >
             <h2>{{ selected.name }} compared with {{ r.default_branch }}</h2>
             @if (defaultBranch.error(); as err) {
               <p role="alert">{{ err.message }}</p>
-              <button (click)="defaultBranch.reload()">
+              <button
+                type="button"
+                class="secondary-btn"
+                (click)="defaultBranch.reload()"
+              >
                 Retry default branch
               </button>
             } @else if (comparison.error(); as err) {
               <p role="alert">{{ err.message }}</p>
-              <button (click)="comparison.reload()">Retry comparison</button>
+              <button
+                type="button"
+                class="secondary-btn"
+                (click)="comparison.reload()"
+              >
+                Retry comparison
+              </button>
             } @else if (comparison.hasValue()) {
               <p>
-                <strong
-                  >{{ comparison.value().ahead_by }} ahead ·
-                  {{ comparison.value().behind_by }} behind</strong
-                >
+                <strong>
+                  {{ comparison.value().ahead_by }} ahead ·
+                  {{ comparison.value().behind_by }} behind
+                </strong>
               </p>
               @if (comparison.value().ahead_by === 0) {
                 <p>The default branch contains this branch tip.</p>
@@ -214,7 +579,9 @@
                 </p>
               }
             } @else {
-              <p role="status">Comparing commit history…</p>
+              <p class="status-note" role="status">
+                Comparing commit history…
+              </p>
             }
           </section>
           <cockpit-repository-artifacts
@@ -231,7 +598,21 @@
         }
       }
     } @else {
-      <p role="status">Loading GitHub account…</p>
+      <p class="status-note" role="status">Loading GitHub account…</p>
     }
+
+    <details
+      class="public-lookup"
+      [open]="status() !== 'authenticated'"
+    >
+      <summary>Open any public repository</summary>
+      <div class="public-lookup-body">
+        <cockpit-public-repository-entry
+          class="compact"
+          [signedIn]="status() === 'authenticated'"
+          fieldId="directory-repository"
+        />
+      </div>
+    </details>
   </main>
 </ion-content>

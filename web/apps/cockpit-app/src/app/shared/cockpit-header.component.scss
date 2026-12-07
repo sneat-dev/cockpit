@@ -18,9 +18,9 @@ header {
 
 .bar {
   box-sizing: border-box;
-  width: min(100%, 88rem);
+  width: min(100%, var(--cockpit-shell-max-width, 88rem));
   margin-inline: auto;
-  padding: 0.4rem clamp(0.75rem, 3vw, 2.5rem);
+  padding: 0.4rem var(--cockpit-shell-gutter, clamp(1rem, 3vw, 2.5rem));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
