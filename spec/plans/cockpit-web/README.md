@@ -12,7 +12,7 @@ status: Draft
 
 ## Summary
 
-Build the hosted Cockpit web application at `cockpit.sneat.dev` in `web/` (Nx + pnpm, Angular 22 standalone components with signals and zoneless change detection, Ionic 9 standalone components, and `@sneat/*` libraries pinned from npm), deployed as a Cloudflare Worker serving Angular assets on the `cockpit.sneat.dev/*` zone route and serving `cockpit.sneat.dev/v0/cockpit/*` reaches the API proxy Worker.
+Build the hosted Cockpit web application at `cockpit.sneat.dev` in `web/` (Nx + pnpm, Angular 22 standalone components with signals and zoneless change detection, Ionic 9 standalone components, and `@sneat/*` libraries pinned from npm), deployed as pure Cloudflare Workers Static Assets on the `cockpit.sneat.dev/*` zone route calling the Cockpit API at `https://api.sneat.cloud/v0/cockpit/*`.
 
 Task 1 delivers the signed-in shell, Sneat/Firebase authentication (`auth.sneat.co`), the signed-in home placeholder (`/`), and the device-code approval page (`/connect` and `/connect?code=XXXX-XXXX`) from [cockpit-ingest](../../features/cockpit-ingest/README.md). Tasks 2–7 deliver the read-only fleet views of [cockpit-fleet-view](../../features/cockpit-fleet-view/README.md): space switcher and polling shell, Overview ("Needs attention"), Machines, Repositories, Tasks and Pull requests, and the team/company Stage board and Repository matrix.
 

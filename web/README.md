@@ -16,15 +16,11 @@ pnpm serve
 
 The Angular dev server runs on `http://localhost:4200`.
 
-### API proxy configuration
+### API configuration
 
-Production Cockpit API requests go to same-origin `/v0/` (via the dedicated `COCKPIT_API_BASE_URL` token in `apps/cockpit-app/src/app/connect/cockpit-connect-api.service.ts`). The global `@sneat/api` `SneatApiBaseUrl` token is NOT overridden so shared Sneat services (such as `SneatUserService` and `users/init_user_record`) continue calling `https://api.sneat.cloud/v0/`.
+Production Cockpit API requests go directly to `https://api.sneat.cloud/v0/` via `@sneat/api-public`'s `SneatApiBaseUrl` token (the same default used by shared Sneat services such as `SneatUserService` and `users/init_user_record`).
 
-Locally on `localhost`, the app uses `/v0/` and `apps/cockpit-app/proxy.conf.cjs` forwards `/v0/cockpit/*` to `http://localhost:4300` by default. To target a different local backend port or host:
-
-```sh
-COCKPIT_API_PROXY_TARGET=http://localhost:8080 pnpm serve
-```
+Locally on `localhost`, `getStandardSneatProviders` resolves `SneatApiBaseUrl` to the local Sneat backend (`https://sneat-api.dev.localhost:4300/v0/`). For hermetic Playwright E2E runs (`provide-cockpit-auth.e2e.ts`), `SneatApiBaseUrl` is set to `/v0/` so Playwright can intercept `**/v0/cockpit/...` on localhost, and `apps/cockpit-app/proxy.conf.cjs` forwards `/v0/cockpit/*` to `http://localhost:4300` (or `COCKPIT_API_PROXY_TARGET`) when running `pnpm serve` against a local proxy.
 
 ### Firebase environment and emulator
 
@@ -51,9 +47,9 @@ pnpm nx e2e cockpit-app-e2e
 
 ## Hosting and deployment
 
-The `cockpit-web` Worker serves the built Angular assets and falls back to `index.html` for SPA navigations, including `/connect?code=...` and `/connect?user_code=...` deep links. The Angular guard keeps a same-origin return path through Sneat sign-in.
+`cockpit-web` deploys to Cloudflare Workers Static Assets (`web/wrangler.jsonc` with no Worker entrypoint — zero Worker invocations) on `cockpit.sneat.dev/*` and falls back to `index.html` (`"not_found_handling": "single-page-application"`) for SPA navigations, including `/connect?code=...` and `/connect?user_code=...` deep links. The Angular guard keeps a same-origin return path through Sneat sign-in.
 
-The API proxy owns the more specific `/v0/cockpit/*` zone route on `cockpit.sneat.dev`. The backend issues verification links at `https://cockpit.sneat.dev/connect`. The Workbench enrollment command is `wb cockpit connect --url https://cockpit.sneat.dev`.
+The Cockpit API is served on `https://api.sneat.cloud/v0/cockpit/*` (with `https://cockpit.sneat.dev` allowed by CORS). The backend issues verification links at `https://cockpit.sneat.dev/connect`. The Workbench enrollment command is `wb cockpit connect` (default `https://api.sneat.cloud`).
 
 Production deploys run on pushes to `main` touching `web/**` or the workflow itself. Coordinate rollout before merging.
 
@@ -61,7 +57,7 @@ Production deploys run on pushes to `main` touching `web/**` or the workflow its
 
 1. Configure HTTPS and proxied DNS for `cockpit.sneat.dev` in the `sneat.dev` zone.
 2. Add `cockpit.sneat.dev` to the authorized domains in Firebase project `sneat-eur3-1`. The shared OAuth handler remains on `auth.sneat.co`. Check provider settings if they restrict allowed origins. Verify sign-in returns to a canonical `/connect` deep link with its code intact.
-3. Prepare the backend version that accepts `cockpit.sneat.dev`, its normal origin secret, and the `/v0/cockpit/*` proxy route. The web route uses a Cloudflare zone route, leaving the more specific `/v0/cockpit/*` API route in control.
+3. Prepare the backend version that accepts `api.sneat.cloud`, its normal origin secret, and allows `https://cockpit.sneat.dev` via `extension.RegisterKnownHosts`. The web deployment uses pure Cloudflare Workers Static Assets on `cockpit.sneat.dev/*`.
 4. Confirm the deploy workflow can access `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Verify fresh sign-in, approval and denial, and CLI connection flow.
 
 The shared header offers Light, Dark and System. Guest settings live in the current browser. Signed-in settings use the Cockpit preference API, which follows the Sneat account across browsers. **My machines** reads the signed-in user's personal fleet. Deploy a Sneat host that includes those Cockpit API routes before relying on account preferences or the machine list.

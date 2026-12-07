@@ -41,12 +41,13 @@ containing this route.
 
 ## Hosting & Origin Secret
 
-- **Known host:** `cockpit.sneat.dev`.
-- **Cloud Run proxy forwarding:** requests to `*.run.app` with a single `X-Forwarded-Host` naming `cockpit.sneat.dev` are accepted when authenticated by the origin secret.
+- **API host:** `api.sneat.cloud` (accepted directly or via Cloud Run forwarding).
+- **Web host (CORS & verification URI):** `cockpit.sneat.dev` (`const4cockpit.KnownHost` registered with `extension.RegisterKnownHosts` so `sneat-go-host` CORS allows `https://cockpit.sneat.dev`, and `const4cockpit.VerificationURI` points to `https://cockpit.sneat.dev/connect`).
+- **Cloud Run proxy forwarding:** requests to `*.run.app` with a single `X-Forwarded-Host` naming `api.sneat.cloud` are accepted when authenticated by the origin secret.
 - **Origin secret header:** `X-Cockpit-Origin-Secret`, compared in constant time against `COCKPIT_ORIGIN_SECRET`. Requests with a missing or invalid secret receive `404`.
 - **Local development hosts:** `localhost`, `127.0.0.1`, `::1`, and `local-api.sneat.ws` bypass the origin-secret check **only** when `COCKPIT_ALLOW_LOCAL_HOSTS=true` (dev only). Otherwise they are refused with `404` like any other host.
 - **Client IP trust:** `CF-Connecting-IP` is used for per-IP rate limits only when `X-Cockpit-Origin-Secret` was verified; otherwise `RemoteAddr` is used. `X-Forwarded-For` is never trusted.
-- **Mounted routes:** `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS` on `/v0/cockpit/*path`.
+- **Mounted routes:** `GET`, `POST`, `PUT`, `DELETE` on `/v0/cockpit/*path` (`OPTIONS` is intentionally omitted so `httprouter` delegates browser CORS preflights to `GlobalOPTIONS` in `sneat-go-host`).
 
 ## Environment Variables & Secrets
 

@@ -103,7 +103,7 @@ describe('Saved repositories', () => {
     await idle();
     expect(transport).toHaveBeenCalledTimes(2);
     const [url, opts] = transport.mock.calls[1];
-    expect(url).toBe('/v0/cockpit/preferences/repositories');
+    expect(url).toBe('https://api.sneat.cloud/v0/cockpit/preferences/repositories');
     expect(opts).toMatchObject({
       method: 'PUT',
       credentials: 'omit',
@@ -119,7 +119,7 @@ describe('Saved repositories', () => {
       .mockResolvedValueOnce(json([ref('other')], 7));
     expect(await service.remove(ref('offline'))).toBe(true);
     expect(transport.mock.calls.at(-1)?.[0]).toBe(
-      '/v0/cockpit/preferences/repositories?host=github.com&org=sneat-co&repo=offline',
+      'https://api.sneat.cloud/v0/cockpit/preferences/repositories?host=github.com&org=sneat-co&repo=offline',
     );
     expect(service.repositories()).toEqual([ref('other')]);
     status.set('notAuthenticated');

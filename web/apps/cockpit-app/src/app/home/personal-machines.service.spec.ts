@@ -3,7 +3,7 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { SneatApiAuthTokenBridge, SneatApiBaseUrl } from '@sneat/api-public';
+import { SneatApiAuthTokenBridge } from '@sneat/api-public';
 import { provideSneatPublicBootstrap } from '@sneat/app-public';
 import { firstValueFrom } from 'rxjs';
 import { PersonalMachinesService } from './personal-machines.service';
@@ -16,7 +16,6 @@ describe('My machines', () => {
       providers: [
         provideSneatPublicBootstrap(),
         provideHttpClientTesting(),
-        { provide: SneatApiBaseUrl, useValue: '/v0/' },
         PersonalMachinesService,
       ],
     });
@@ -27,7 +26,7 @@ describe('My machines', () => {
   afterEach(() => http.verify());
 
   function spaces(body: object) {
-    const req = http.expectOne('/v0/cockpit/spaces');
+    const req = http.expectOne('https://api.sneat.cloud/v0/cockpit/spaces');
     expect(req.request.headers.get('Authorization')).toBe(
       'Bearer fixture-token',
     );
@@ -42,7 +41,9 @@ describe('My machines', () => {
         { id: 'me', personal: true },
       ],
     });
-    const fleet = http.expectOne('/v0/cockpit/spaces/me/fleet');
+    const fleet = http.expectOne(
+      'https://api.sneat.cloud/v0/cockpit/spaces/me/fleet',
+    );
     expect(fleet.request.headers.get('Authorization')).toBe(
       'Bearer fixture-token',
     );
@@ -91,7 +92,7 @@ describe('My machines', () => {
   it('preserves a service error without displaying an empty fleet', async () => {
     const list = firstValueFrom(api.list('user'));
     http
-      .expectOne('/v0/cockpit/spaces')
+      .expectOne('https://api.sneat.cloud/v0/cockpit/spaces')
       .flush(null, { status: 503, statusText: 'Unavailable' });
     await expect(list).rejects.toMatchObject({ status: 503 });
   });
@@ -106,7 +107,9 @@ describe('My machines', () => {
   ])('refuses a malformed fleet or unexpected owner', async (body) => {
     const list = firstValueFrom(api.list('user'));
     spaces({ spaces: [{ id: 'me', personal: true }] });
-    http.expectOne('/v0/cockpit/spaces/me/fleet').flush(body);
+    http
+      .expectOne('https://api.sneat.cloud/v0/cockpit/spaces/me/fleet')
+      .flush(body);
     await expect(list).rejects.toThrow();
   });
 });

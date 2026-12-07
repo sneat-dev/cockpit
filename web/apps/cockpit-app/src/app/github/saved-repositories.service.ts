@@ -8,6 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { DefaultSneatAppApiBaseUrl, SneatApiBaseUrl } from '@sneat/api-public';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { validOwner, validRepo } from '../explore/github-target';
 import type { RepositoryIdentity } from '../explore/repository-navigation.service';
@@ -16,7 +17,7 @@ export type SavedRepository = RepositoryIdentity;
 type Snapshot = { version: number; repositories: SavedRepository[] };
 type Intent = { repository: SavedRepository; save: boolean; id: string };
 const limit = 100;
-const endpoint = '/v0/cockpit/preferences/repositories';
+const endpointPath = '/cockpit/preferences/repositories';
 const limitMessage = 'You can save up to 100 repositories.';
 const offlineMessage =
   'Account sync is unavailable. Retry when you are connected.';
@@ -65,6 +66,8 @@ function snapshot(v: Partial<Snapshot> | null): Snapshot | undefined {
 export class SavedRepositoriesService {
   private readonly auth = inject(CockpitAuthService);
   private readonly win = inject(DOCUMENT).defaultView;
+  private readonly apiBaseUrl =
+    inject(SneatApiBaseUrl, { optional: true }) ?? DefaultSneatAppApiBaseUrl;
   private readonly scope = computed(() => {
     if (this.auth.status() === 'authenticating') return undefined;
     return this.auth.status() === 'authenticated'
@@ -281,6 +284,7 @@ export class SavedRepositoriesService {
         throw new Error('Account changed.');
     };
     const token = await this.auth.getAccountToken(uid);
+    const endpoint = this.apiBaseUrl.replace(/\/+$/, '') + endpointPath;
     const request = async (item?: Intent) => {
       check();
       const query =

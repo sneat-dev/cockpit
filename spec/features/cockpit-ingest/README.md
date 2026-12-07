@@ -279,9 +279,9 @@ latency.
 
 Ingest MUST run as the `cockpit` extension, built in this repository's `backend/` Go module
 (`github.com/sneat-dev/cockpit/backend`) and mounted by `sneat-co/sneat-go`. sneat-go only wires it:
-its AGENTS.md forbids domain logic and persistence in the host. The extension mounts on the
-`cockpit.sneat.dev` known host and checks an origin secret header the same way the workbench
-extension checks its own. Local development hosts skip the origin secret only when
+its AGENTS.md forbids domain logic and persistence in the host. The extension accepts requests on the
+`api.sneat.cloud` API host and checks an origin secret header the same way the workbench
+extension checks its own (while registering `cockpit.sneat.dev` as its known host for CORS). Local development hosts skip the origin secret only when
 `COCKPIT_ALLOW_LOCAL_HOSTS=true` is set. It depends on `github.com/sneat-dev/wb/api/cockpit` and on nothing else
 from `wb`.
 
