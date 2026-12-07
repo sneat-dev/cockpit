@@ -26,6 +26,7 @@ import { CockpitHeaderComponent } from './shared/cockpit-header.component';
       position: relative;
       flex: 1;
       min-height: 0;
+      overflow: hidden;
     }
   `,
 })

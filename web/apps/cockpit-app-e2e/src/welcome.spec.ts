@@ -83,15 +83,24 @@ test('public entry accepts a numeric GitHub ID without sign-in', async ({
   await expect(page).toHaveURL(/\/repo\/github\.com\/example\/numeric-demo$/);
 });
 
-test('a returning user sees their existing signed-in home', async ({
+test('a returning user sees their signed-in Cockpit Overview dashboard', async ({
   page,
 }) => {
   await page.goto('/');
   await expect(
+    page.getByRole('heading', { name: 'Overview', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Needs attention', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Efforts', exact: true }),
+  ).toBeVisible();
+  await expect(
     page.getByRole('heading', { name: 'My machines' }),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Pick up where you left off.' }),
+    page.getByRole('heading', { name: 'Repositories', exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Continue with GitHub' }),

@@ -1,7 +1,1 @@
 @use '../shared/root/root';
-.primary {
-  display: inline-flex; gap: .75rem; align-items: center;
-  font-weight: 650; color: var(--surface); background: var(--ink);
-  text-decoration: none; padding: .76rem 1.1rem; border-radius: .55rem;
-}
-.primary:hover { text-decoration: underline; }

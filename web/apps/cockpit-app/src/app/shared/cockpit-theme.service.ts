@@ -194,9 +194,9 @@ export class CockpitThemeService {
   private localGuest(): ThemeChoice {
     try {
       const value = this.win?.localStorage.getItem(localKey);
-      return isTheme(value) ? value : 'system';
+      return isTheme(value) ? value : 'light';
     } catch {
-      return 'system';
+      return 'light';
     }
   }
 

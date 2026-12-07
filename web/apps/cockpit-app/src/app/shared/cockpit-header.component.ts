@@ -43,6 +43,12 @@ export class CockpitHeaderComponent {
     { initialValue: this.router.url },
   );
   protected readonly path = computed(() => this.url().split(/[?#]/, 1)[0]);
+  protected readonly showBack = computed(
+    () => !['/', '/repositories', '/machines'].includes(this.path()),
+  );
+  protected readonly overviewLocation = computed(() =>
+    this.path() === '/' ? 'page' : null,
+  );
   protected readonly repositoryLocation = computed(() => {
     const path = this.path();
     if (path === '/repositories') return 'page';

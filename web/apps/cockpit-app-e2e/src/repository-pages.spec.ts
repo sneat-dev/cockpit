@@ -37,6 +37,9 @@ test('repository URLs open a stable page and guests can save and remove it acros
 }) => {
   await stubPublicRepository(page);
   await page.goto(guestOrigin + '/repositories');
+  await expect(
+    page.getByRole('region', { name: 'Saved repositories' }),
+  ).toHaveCount(0);
   await page.getByLabel('Explore a public GitHub repository').fill(upstream);
   await page.getByRole('button', { name: 'Explore repository' }).click();
   await expect(page).toHaveURL(guestOrigin + canonical);
@@ -47,22 +50,14 @@ test('repository URLs open a stable page and guests can save and remove it acros
   await expect(
     page.getByRole('button', { name: 'Remove from repositories' }),
   ).toBeVisible();
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('link', { name: 'Repositories' })
-    .click();
-  const saved = page.getByRole('region', { name: 'Saved repositories' });
-  await expect(
-    saved.getByRole('link', { name: 'ingitdb/geo-ingitdb' }),
-  ).toHaveAttribute('href', canonical);
   await page.reload();
   await expect(
-    saved.getByRole('link', { name: 'ingitdb/geo-ingitdb' }),
-  ).toHaveCount(1);
-  await saved.getByRole('button', { name: 'Remove from repositories' }).click();
+    page.getByRole('button', { name: 'Remove from repositories' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Remove from repositories' }).click();
   await expect(
-    saved.getByRole('link', { name: 'ingitdb/geo-ingitdb' }),
-  ).toHaveCount(0);
+    page.getByRole('button', { name: 'Add to repositories' }),
+  ).toBeVisible();
 });
 
 test('legacy paths retain a usable destination and unrelated query parameters', async ({
@@ -105,11 +100,9 @@ test('signed-in users store the canonical repository identity through their acco
   await page.goto(canonical);
   await page.getByRole('button', { name: 'Add to repositories' }).click();
   await expect.poll(() => writes).toBe(1);
-  await page.goto('/repositories');
+  await page.reload();
   await expect(
-    page
-      .getByRole('region', { name: 'Saved repositories' })
-      .getByRole('link', { name: 'ingitdb/geo-ingitdb' }),
+    page.getByRole('button', { name: 'Remove from repositories' }),
   ).toBeVisible();
 });
 
@@ -143,10 +136,8 @@ test('signed-in saves remain available on this device while account sync is unav
   await expect(
     page.getByText('Changes saved on this device. Account sync pending.'),
   ).toBeVisible();
-  await page.goto('/repositories');
+  await page.reload();
   await expect(
-    page
-      .getByRole('region', { name: 'Saved repositories' })
-      .getByRole('link', { name: 'ingitdb/geo-ingitdb' }),
+    page.getByRole('button', { name: 'Remove from repositories' }),
   ).toBeVisible();
 });

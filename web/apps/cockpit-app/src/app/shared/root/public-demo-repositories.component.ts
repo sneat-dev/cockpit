@@ -7,8 +7,8 @@ import { repositoryCommands } from '../../explore/repository-navigation.service'
   imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav aria-label="Public demo repositories">
-      <h2>Public demo repositories</h2>
+    <nav aria-label="Public Repos Of The Week">
+      <h2>Public Repos Of The Week</h2>
       <ul>
         @for (example of examples; track example.repo) {
           <li>

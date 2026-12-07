@@ -20,9 +20,12 @@
 @include meta.load-css('@ionic/angular/css/palettes/dark.class.css');
 
 @include meta.load-css('@sneat/components/src/sneat-styles.scss');
+@include meta.load-css('./app/shared/cockpit-workspace.scss');
 
 :root {
   --cockpit-content-max-width: 720px;
+  --cockpit-shell-max-width: 88rem;
+  --cockpit-shell-gutter: clamp(1rem, 3vw, 2.5rem);
   color-scheme: light;
   --cockpit-surface: #f4f7f8;
   --cockpit-surface-raised: #fff;

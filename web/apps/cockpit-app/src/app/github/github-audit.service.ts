@@ -8,6 +8,11 @@ export interface GitHubAccount {
 export interface GitHubRepo {
   name: string;
   owner: { login: string };
+  description?: string | null;
+  language?: string | null;
+  open_issues_count?: number;
+  stargazers_count?: number;
+  forks_count?: number;
   private: boolean;
   archived: boolean;
   fork: boolean;
@@ -35,6 +40,8 @@ export interface Results<T> {
 const API = 'https://api.github.com';
 const PAGE_SIZE = 30;
 const MAX_FILE_BYTES = 512 * 1024;
+const BRANCH_COUNT_MIN_RATE_LIMIT = 15;
+let lastRateLimitRemaining: number | null = null;
 
 function segment(value: string): string {
   if (!value || value === '.' || value === '..')
@@ -70,6 +77,11 @@ async function github(
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
   });
+  const remainingHeader = response.headers.get('x-ratelimit-remaining');
+  if (remainingHeader !== null) {
+    const parsed = Number(remainingHeader);
+    if (Number.isFinite(parsed)) lastRateLimitRemaining = parsed;
+  }
   if (!response.ok) {
     if (response.status === 403 || response.status === 429) {
       if (
@@ -135,19 +147,63 @@ export function publicRepoRead(
 // Shared, anonymous transport for repository inspection in both entry points.
 @Injectable({ providedIn: 'root' })
 export class PublicGitHubReader {
+  private readonly branchCountCache = new Map<string, number>();
+
   async repositoryById(id: string, signal: AbortSignal): Promise<Response> {
     if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))
       throw new Error('Enter a positive numeric GitHub repository ID.');
     return github('/repositories/' + id, signal);
   }
 
-  branches(
+  async branchCount(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+  ): Promise<number | null> {
+    const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
+    const cached = this.branchCountCache.get(key);
+    if (cached !== undefined) return cached;
+    if (
+      lastRateLimitRemaining !== null &&
+      lastRateLimitRemaining < BRANCH_COUNT_MIN_RATE_LIMIT
+    ) {
+      return null;
+    }
+    const response = await github(
+      repository(owner, repo) + '/branches?per_page=1',
+      signal,
+    );
+    const link = response.headers.get('link') ?? '';
+    const lastMatch = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link);
+    let count: number;
+    if (lastMatch) {
+      count = Number(lastMatch[1]);
+    } else {
+      const rows = (await response.json()) as unknown[];
+      count = Array.isArray(rows) ? rows.length : 0;
+    }
+    this.branchCountCache.set(key, count);
+    return count;
+  }
+
+  async branches(
     owner: string,
     repo: string,
     page: number,
     signal?: AbortSignal,
   ): Promise<Results<GitHubBranch>> {
-    return pageOf(repository(owner, repo) + '/branches', page, signal);
+    const result = await pageOf<GitHubBranch>(
+      repository(owner, repo) + '/branches',
+      page,
+      signal,
+    );
+    if (page === 1 && !result.more) {
+      this.branchCountCache.set(
+        `${owner.toLowerCase()}/${repo.toLowerCase()}`,
+        result.rows.length,
+      );
+    }
+    return result;
   }
 
   async branch(

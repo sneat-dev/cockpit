@@ -16,15 +16,37 @@ test('the signed-in shell keeps the same account trigger and supports returning 
     name: 'Main navigation',
   });
   await expect(navigation.getByRole('link')).toHaveText([
+    'Overview',
     'Repositories',
     'Machines',
   ]);
   await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
   await expect(header.getByTestId('sign-out-button')).toBeHidden();
 
+  const assertNotClipped = async () => {
+    const headerBox = await header.boundingBox();
+    const headingBox = await page.getByRole('heading', { level: 1 }).first().boundingBox();
+    expect(headerBox).toBeTruthy();
+    expect(headingBox).toBeTruthy();
+    expect(headingBox!.y).toBeGreaterThanOrEqual(
+      headerBox!.y + headerBox!.height - 1,
+    );
+  };
+  await assertNotClipped();
+
   await header.getByRole('link', { name: 'Repositories', exact: true }).click();
   await expect(page).toHaveURL(/\/repositories/);
   await expect(account).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await assertNotClipped();
+
+  await header.getByRole('link', { name: 'Machines', exact: true }).click();
+  await expect(page).toHaveURL(/\/machines/);
+  await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await assertNotClipped();
+
+  await page.goto('/connect');
+  await expect(header.getByRole('button', { name: 'Back' })).toBeVisible();
   await header.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(account).toBeVisible();
@@ -37,7 +59,7 @@ test('the signed-out shell offers login on the welcome page and on a public deep
   const header = page.getByRole('banner');
   await expect(header.getByRole('link', { name: /log in/i })).toBeVisible();
   const demos = page.getByRole('navigation', {
-    name: 'Public demo repositories',
+    name: 'Public Repos Of The Week',
   });
   await expect(demos.getByRole('link', { name: 'inGitDB' })).toHaveAttribute(
     'href',
@@ -45,6 +67,9 @@ test('the signed-out shell offers login on the welcome page and on a public deep
   );
   await page.goto(productionURL + '/repositories');
   await expect(header.getByRole('link', { name: /log in/i })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
+  await page.goto(productionURL + '/repo/github.com/ingitdb/ingitdb');
+  await expect(header.getByRole('button', { name: 'Back' })).toBeVisible();
   await header.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(productionURL + '/');
 });
@@ -68,11 +93,25 @@ test('My machines has a permanent connect action and a distinct empty state', as
     route.fulfill({ json: { space: { id: 'personal-test' }, machines } }),
   );
   await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Overview', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Needs attention', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Efforts', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Repositories', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('No workstation connected')).toBeVisible();
+  const machinesCard = page.locator('cockpit-my-machines');
   const connect = page.getByTestId('home-connect-link');
   await expect(connect).toBeVisible();
-  await expect(page.getByText('No machines connected yet.')).toBeVisible();
+  await expect(machinesCard.getByText('No machines connected yet.')).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'Connect machine', exact: true }),
+    machinesCard.getByRole('link', { name: 'Connect machine', exact: true }),
   ).toHaveCount(2);
 
   machines = [
@@ -86,14 +125,17 @@ test('My machines has a permanent connect action and a distinct empty state', as
   ];
   await page.reload();
   await expect(connect).toBeVisible();
-  await expect(page.getByText('QA workstation')).toBeVisible();
-  await expect(page.getByText('No machines connected yet.')).toHaveCount(0);
+  await expect(machinesCard.getByText('QA workstation')).toBeVisible();
+  await expect(machinesCard.getByText('No machines connected yet.')).toHaveCount(0);
   await expect(
-    page.getByRole('link', { name: 'Connect machine', exact: true }),
+    machinesCard.getByRole('link', { name: 'Connect machine', exact: true }),
   ).toHaveCount(1);
+  await expect(
+    page.getByText('All clear — nothing needs your attention right now.'),
+  ).toBeVisible();
 
   const demos = page.getByRole('navigation', {
-    name: 'Public demo repositories',
+    name: 'Public Repos Of The Week',
   });
   await expect(demos.getByRole('link', { name: 'DALgo' })).toHaveAttribute(
     'href',
@@ -112,16 +154,16 @@ test('My machines has a permanent connect action and a distinct empty state', as
   ).toBeVisible();
 });
 
-test('signed-out theme follows an explicit local choice and can return to system', async ({
+test('signed-out theme defaults to light, follows an explicit local choice, and can switch to system', async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(productionURL);
   const appearance = page.getByRole('button', { name: 'Appearance' });
   const themes = page.getByRole('group', { name: 'Color theme' });
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await appearance.press('Enter');
-  await expect(themes.getByRole('button', { name: 'System' })).toHaveAttribute(
+  await expect(themes.getByRole('button', { name: 'Light' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -129,17 +171,17 @@ test('signed-out theme follows an explicit local choice and can return to system
   await expect(themes).toBeHidden();
   await expect(appearance).toBeFocused();
   await appearance.click();
-  await themes.getByRole('button', { name: 'Light' }).click();
+  await themes.getByRole('button', { name: 'Dark' }).click();
   await expect(themes).toBeHidden();
   await expect(appearance).toBeFocused();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
   await appearance.click();
-  await expect(themes.getByRole('button', { name: 'Light' })).toHaveAttribute(
+  await expect(themes.getByRole('button', { name: 'Dark' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page
     .getByRole('heading', { name: 'Pick up where you left off.' })
     .click();

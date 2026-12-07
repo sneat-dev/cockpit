@@ -4,6 +4,7 @@ p { margin: 0; }
 a { color: var(--accent); text-underline-offset: .22em; }
 :is(a, input, button):focus-visible { outline: 3px solid var(--cockpit-focus); outline-offset: 3px; }
 form { margin-top: 1.7rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+:host(.compact) form { margin-top: 0; padding-top: 0.9rem; }
 label { display: block; font-size: 1rem; font-weight: 650; }
 .form-controls { display: flex; gap: .5rem; margin: .55rem 0 .45rem; }
 input, button { border-radius: .45rem; font: inherit; }

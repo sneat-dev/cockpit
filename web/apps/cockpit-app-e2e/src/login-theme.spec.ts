@@ -21,6 +21,11 @@ test('keeps native fields, cards and provider labels readable as the system them
   page,
 }) => {
   await page.goto('/login?returnUrl=%2Frepositories');
+  await page.getByRole('button', { name: 'Appearance' }).click();
+  await page
+    .getByRole('group', { name: 'Color theme' })
+    .getByRole('button', { name: 'System' })
+    .click();
   await expect(
     page.getByRole('button', { name: 'Continue with GitHub' }),
   ).toBeVisible();

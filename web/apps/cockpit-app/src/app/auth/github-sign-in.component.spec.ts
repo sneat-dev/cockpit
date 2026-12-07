@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { CockpitAuthService } from './cockpit-auth.service';
 import { GitHubSignInComponent } from './github-sign-in.component';
 
@@ -17,8 +17,19 @@ describe('GitHub sign-in feedback', () => {
     const host = fixture.nativeElement as HTMLElement;
     const button = host.querySelector('button');
     if (!button) throw new Error('Missing GitHub sign-in button.');
-    return { fixture, host, button };
+    const router = TestBed.inject(Router);
+    return { fixture, host, button, router };
   }
+
+  it('lands on the Overview root after GitHub sign-in by default', async () => {
+    const signIn = vi.fn().mockResolvedValue(undefined);
+    const { fixture, button, router } = render(signIn);
+    const nav = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    button.click();
+    await fixture.whenStable();
+    expect(signIn).toHaveBeenCalledOnce();
+    expect(nav).toHaveBeenCalledWith('/');
+  });
 
   it('explains a closed popup in the original tab and allows a retry', async () => {
     const signIn = vi.fn().mockRejectedValue({
