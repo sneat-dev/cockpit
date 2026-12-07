@@ -10,7 +10,6 @@ import {
   linkedSignal,
   resource,
   signal,
-  untracked,
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -49,7 +48,6 @@ export interface OrgRepoGroup {
     RepositoryArtifactsComponent,
     RelevantSpecReviewComponent,
   ],
-  providers: [GitHubAuditService],
   templateUrl: './github-audit-page.component.html',
   styleUrl: './github-audit-page.component.scss',
 })
@@ -102,16 +100,27 @@ export class GitHubAuditPageComponent {
 
   protected readonly authorizing = signal(false);
   protected readonly authorizationError = signal('');
+  protected readonly refreshNonce = signal(0);
 
   protected readonly orgs = resource({
     params: () => {
       const login = this.login();
       return login
-        ? { login, page: this.orgPage(), expanded: this.extraOrgs() }
+        ? {
+            login,
+            page: this.orgPage(),
+            expanded: this.extraOrgs(),
+            refresh: this.refreshNonce(),
+          }
         : undefined;
     },
     loader: ({ params, abortSignal }) =>
-      this.api.organizations(params.login, params.page, abortSignal),
+      this.api.organizations(
+        params.login,
+        params.page,
+        abortSignal,
+        params.refresh > 0,
+      ),
   });
 
   protected readonly allAccounts = computed<GitHubAccount[]>(() => {
@@ -155,7 +164,6 @@ export class GitHubAuditPageComponent {
   protected readonly searchQuery = signal('');
   protected readonly hideForks = signal(false);
   protected readonly branchCounts = signal<Record<string, number>>({});
-  private readonly branchCountAttempted = new Set<string>();
 
   protected readonly repoPage = linkedSignal(() => {
     this.selectedOrg();
@@ -170,12 +178,13 @@ export class GitHubAuditPageComponent {
         accounts: this.allAccounts(),
         expanded: this.extraOrgs(),
         orgPage: this.orgPage(),
+        refresh: this.refreshNonce(),
       };
     },
     loader: async ({ params, abortSignal }): Promise<OrgRepoGroup[]> => {
       const settled = await Promise.allSettled(
         params.accounts.map((account) =>
-          this.api.repos(account, 1, abortSignal),
+          this.api.repos(account, 1, abortSignal, params.refresh > 0),
         ),
       );
       return params.accounts.map((account, index) => {
@@ -204,10 +213,17 @@ export class GitHubAuditPageComponent {
   protected readonly singleOrgRepos = resource({
     params: () => {
       const account = this.selectedAccount();
-      return account ? { account, page: this.repoPage() } : undefined;
+      return account
+        ? { account, page: this.repoPage(), refresh: this.refreshNonce() }
+        : undefined;
     },
     loader: ({ params, abortSignal }) =>
-      this.api.repos(params.account, params.page, abortSignal),
+      this.api.repos(
+        params.account,
+        params.page,
+        abortSignal,
+        params.refresh > 0,
+      ),
   });
 
   protected readonly hasActiveFilters = computed(
@@ -364,31 +380,7 @@ export class GitHubAuditPageComponent {
   private readonly auditPanel =
     viewChild<ElementRef<HTMLElement>>('auditPanel');
 
-  private readonly visibleRepos = computed<GitHubRepo[]>(() =>
-    this.selectedOrg() === 'all'
-      ? this.filteredGroups().flatMap((group) => group.filteredRows)
-      : this.filteredSingleOrgRepos(),
-  );
-
   constructor() {
-    effect((onCleanup) => {
-      const repos = this.visibleRepos();
-      const known = untracked(() => this.branchCounts());
-      const pending = repos
-        .filter((r) => {
-          const key = this.repoKey(r);
-          return (
-            known[key] === undefined && !this.branchCountAttempted.has(key)
-          );
-        })
-        .slice(0, 15);
-      if (!pending.length) return;
-      for (const r of pending) this.branchCountAttempted.add(this.repoKey(r));
-      const controller = new AbortController();
-      onCleanup(() => controller.abort());
-      void this.loadBranchCounts(pending, controller.signal);
-    });
-
     effect(() => {
       const active = this.repo();
       if (!active || !this.branches.hasValue() || this.branchPage() !== 1) return;
@@ -404,37 +396,8 @@ export class GitHubAuditPageComponent {
     });
   }
 
-  private async loadBranchCounts(
-    repos: GitHubRepo[],
-    signal: AbortSignal,
-  ): Promise<void> {
-    const concurrency = 4;
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < repos.length && !signal.aborted) {
-        const current = repos[cursor++];
-        try {
-          const count = await this.api.branchCount(
-            current.owner.login,
-            current.name,
-            signal,
-          );
-          if (count !== null && !signal.aborted) {
-            const key = this.repoKey(current);
-            this.branchCounts.update((counts) =>
-              counts[key] === count ? counts : { ...counts, [key]: count },
-            );
-          }
-        } catch {
-          // Best-effort enrichment; ignore transient or rate-limit errors.
-        }
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(concurrency, repos.length) }, () =>
-        worker(),
-      ),
-    );
+  protected refreshRepos(): void {
+    this.refreshNonce.update((n) => n + 1);
   }
 
   protected repoKey(repo: GitHubRepo): string {
@@ -442,8 +405,9 @@ export class GitHubAuditPageComponent {
   }
 
   protected branchCountFor(repo: GitHubRepo): number | null {
-    const count = this.branchCounts()[this.repoKey(repo)];
-    return count === undefined ? null : count;
+    const live = this.branchCounts()[this.repoKey(repo)];
+    if (live !== undefined) return live;
+    return this.api.getCachedBranchCount(repo.owner.login, repo.name);
   }
 
   protected formatPushAge(iso: string | null): string {

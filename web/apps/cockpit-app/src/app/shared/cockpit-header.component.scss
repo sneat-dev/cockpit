@@ -181,9 +181,17 @@ details[open] .chevron {
   box-shadow: 0 0.5rem 1.5rem #0002;
 }
 
-.menu-panel button {
+.menu-panel button,
+.menu-panel .menu-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  border-radius: 0.4rem;
   justify-content: flex-start;
   padding-inline: 0.6rem;
+}
+.menu-panel .menu-link:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
 .menu-panel p {
   margin: 0.25rem 0;

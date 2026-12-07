@@ -40,8 +40,63 @@ export interface Results<T> {
 const API = 'https://api.github.com';
 const PAGE_SIZE = 30;
 const MAX_FILE_BYTES = 512 * 1024;
-const BRANCH_COUNT_MIN_RATE_LIMIT = 15;
-let lastRateLimitRemaining: number | null = null;
+const CACHE_PREFIX = 'sneat.cockpit.gh.v1:';
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface CachedEntry<T> {
+  readonly data: T;
+  readonly etag?: string;
+  readonly savedAt: number;
+}
+
+function readCache<T>(key: string): CachedEntry<T> | undefined {
+  try {
+    const raw = globalThis.localStorage?.getItem(CACHE_PREFIX + key);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as CachedEntry<T>;
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      typeof parsed.savedAt === 'number' &&
+      'data' in parsed
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Ignore unavailable or corrupt storage.
+  }
+  return undefined;
+}
+
+function writeCache<T>(key: string, data: T, etag?: string): void {
+  try {
+    const entry: CachedEntry<T> = {
+      data,
+      ...(etag ? { etag } : {}),
+      savedAt: Date.now(),
+    };
+    globalThis.localStorage?.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
+  } catch {
+    // Ignore quota or restricted storage errors.
+  }
+}
+
+function formatRateLimitMessage(response: Response): string {
+  const resetHeader = response.headers.get('x-ratelimit-reset');
+  if (resetHeader) {
+    const resetSec = Number(resetHeader);
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      const resetMs = resetSec * 1000;
+      const diffMin = Math.max(1, Math.ceil((resetMs - Date.now()) / 60_000));
+      const time = new Date(resetMs).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      return `GitHub rate limit reached. Resets at ${time} (in ${diffMin} min).`;
+    }
+  }
+  return 'GitHub rate limit reached. Try again after the limit resets.';
+}
 
 function segment(value: string): string {
   if (!value || value === '.' || value === '..')
@@ -63,11 +118,13 @@ async function github(
   path: string,
   signal?: AbortSignal,
   token?: string,
+  etag?: string,
 ): Promise<Response> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
   };
   if (token) headers['Authorization'] = 'Bearer ' + token;
+  if (etag) headers['If-None-Match'] = etag;
   const response = await fetch(API + path, {
     method: 'GET',
     headers,
@@ -77,11 +134,7 @@ async function github(
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
   });
-  const remainingHeader = response.headers.get('x-ratelimit-remaining');
-  if (remainingHeader !== null) {
-    const parsed = Number(remainingHeader);
-    if (Number.isFinite(parsed)) lastRateLimitRemaining = parsed;
-  }
+  if (response.status === 304) return response;
   if (!response.ok) {
     if (response.status === 403 || response.status === 429) {
       if (
@@ -89,9 +142,7 @@ async function github(
         response.headers.get('x-ratelimit-remaining') === '0' ||
         response.headers.has('retry-after')
       )
-        throw new Error(
-          'GitHub rate limit reached. Try again after the limit resets.',
-        );
+        throw new Error(formatRateLimitMessage(response));
       throw new Error('GitHub restricted access to this resource.');
     }
     if (response.status === 404)
@@ -115,24 +166,80 @@ async function github(
   return response;
 }
 
+async function cachedJson<T>(
+  cacheKey: string,
+  path: string,
+  options?: {
+    signal?: AbortSignal;
+    token?: string;
+    forceRefresh?: boolean;
+  },
+): Promise<T> {
+  const cached = readCache<T>(cacheKey);
+  if (
+    cached &&
+    !options?.forceRefresh &&
+    Date.now() - cached.savedAt < CACHE_TTL_MS
+  ) {
+    return cached.data;
+  }
+  try {
+    const response = await github(
+      path,
+      options?.signal,
+      options?.token,
+      cached?.etag,
+    );
+    if (response.status === 304 && cached) {
+      writeCache(cacheKey, cached.data, cached.etag);
+      return cached.data;
+    }
+    const data = (await response.json()) as T;
+    writeCache(cacheKey, data, response.headers.get('etag') ?? undefined);
+    return data;
+  } catch (err) {
+    if (cached && err instanceof Error && /rate limit/i.test(err.message)) {
+      return cached.data;
+    }
+    throw err;
+  }
+}
+
 async function pageOf<T>(
   path: string,
   page: number,
   signal?: AbortSignal,
   token?: string,
+  cacheKey?: string,
+  forceRefresh?: boolean,
 ): Promise<Results<T>> {
-  const response = await github(
-    path +
-      (path.includes('?') ? '&' : '?') +
-      `per_page=${PAGE_SIZE}&page=${page}`,
-    signal,
-    token,
-  );
-  // Only derive a continuation flag. All request URLs are constructed here.
-  return {
-    rows: (await response.json()) as T[],
-    more: /rel="next"/.test(response.headers.get('link') ?? ''),
-  };
+  const fullPath =
+    path + (path.includes('?') ? '&' : '?') + `per_page=${PAGE_SIZE}&page=${page}`;
+  const cached = cacheKey ? readCache<Results<T>>(cacheKey) : undefined;
+  if (cached && !forceRefresh && Date.now() - cached.savedAt < CACHE_TTL_MS) {
+    return cached.data;
+  }
+  try {
+    const response = await github(fullPath, signal, token, cached?.etag);
+    if (response.status === 304 && cached) {
+      if (cacheKey) writeCache(cacheKey, cached.data, cached.etag);
+      return cached.data;
+    }
+    // Only derive a continuation flag. All request URLs are constructed here.
+    const result: Results<T> = {
+      rows: (await response.json()) as T[],
+      more: /rel="next"/.test(response.headers.get('link') ?? ''),
+    };
+    if (cacheKey) {
+      writeCache(cacheKey, result, response.headers.get('etag') ?? undefined);
+    }
+    return result;
+  } catch (err) {
+    if (cached && err instanceof Error && /rate limit/i.test(err.message)) {
+      return cached.data;
+    }
+    throw err;
+  }
 }
 
 export function publicRepoRead(
@@ -155,35 +262,16 @@ export class PublicGitHubReader {
     return github('/repositories/' + id, signal);
   }
 
-  async branchCount(
-    owner: string,
-    repo: string,
-    signal?: AbortSignal,
-  ): Promise<number | null> {
+  getCachedBranchCount(owner: string, repo: string): number | null {
     const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
-    const cached = this.branchCountCache.get(key);
-    if (cached !== undefined) return cached;
-    if (
-      lastRateLimitRemaining !== null &&
-      lastRateLimitRemaining < BRANCH_COUNT_MIN_RATE_LIMIT
-    ) {
-      return null;
+    const mem = this.branchCountCache.get(key);
+    if (mem !== undefined) return mem;
+    const stored = readCache<number>('branch-count:' + key);
+    if (stored !== undefined) {
+      this.branchCountCache.set(key, stored.data);
+      return stored.data;
     }
-    const response = await github(
-      repository(owner, repo) + '/branches?per_page=1',
-      signal,
-    );
-    const link = response.headers.get('link') ?? '';
-    const lastMatch = /[?&]page=(\d+)[^>]*>;\s*rel="last"/.exec(link);
-    let count: number;
-    if (lastMatch) {
-      count = Number(lastMatch[1]);
-    } else {
-      const rows = (await response.json()) as unknown[];
-      count = Array.isArray(rows) ? rows.length : 0;
-    }
-    this.branchCountCache.set(key, count);
-    return count;
+    return null;
   }
 
   async branches(
@@ -198,10 +286,9 @@ export class PublicGitHubReader {
       signal,
     );
     if (page === 1 && !result.more) {
-      this.branchCountCache.set(
-        `${owner.toLowerCase()}/${repo.toLowerCase()}`,
-        result.rows.length,
-      );
+      const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
+      this.branchCountCache.set(key, result.rows.length);
+      writeCache('branch-count:' + key, result.rows.length);
     }
     return result;
   }
@@ -307,7 +394,7 @@ export class PublicGitHubReader {
   }
 }
 
-@Injectable()
+@Injectable({ providedIn: 'root' })
 export class GitHubAuditService extends PublicGitHubReader {
   private readonly auth = inject(CockpitAuthService);
   private membershipGrant?: { uid: string; token: string };
@@ -320,12 +407,19 @@ export class GitHubAuditService extends PublicGitHubReader {
     });
   }
 
-  async account(id: string, signal?: AbortSignal): Promise<GitHubAccount> {
+  async account(
+    id: string,
+    signal?: AbortSignal,
+    forceRefresh?: boolean,
+  ): Promise<GitHubAccount> {
     if (!/^\d+$/.test(id))
       throw new Error(
         'Sign in to Cockpit with GitHub to explore your repositories.',
       );
-    return (await github('/user/' + id, signal)).json();
+    return cachedJson<GitHubAccount>(`user:${id}`, '/user/' + id, {
+      signal,
+      forceRefresh,
+    });
   }
 
   async authorizeOrganizations(): Promise<void> {
@@ -341,17 +435,33 @@ export class GitHubAuditService extends PublicGitHubReader {
     login: string,
     page: number,
     signal?: AbortSignal,
+    forceRefresh?: boolean,
   ): Promise<Results<GitHubAccount>> {
     const grant = this.membershipGrant;
     if (grant && this.auth.user()?.uid === grant.uid)
-      return pageOf('/user/orgs', page, signal, grant.token);
-    return pageOf('/users/' + segment(login) + '/orgs', page, signal);
+      return pageOf(
+        '/user/orgs',
+        page,
+        signal,
+        grant.token,
+        `orgs:auth:${grant.uid}:${page}`,
+        forceRefresh,
+      );
+    return pageOf(
+      '/users/' + segment(login) + '/orgs',
+      page,
+      signal,
+      undefined,
+      `orgs:pub:${login.toLowerCase()}:${page}`,
+      forceRefresh,
+    );
   }
 
   async repos(
     account: GitHubAccount,
     page: number,
     signal?: AbortSignal,
+    forceRefresh?: boolean,
   ): Promise<Results<GitHubRepo>> {
     const root = account.type === 'Organization' ? 'orgs' : 'users';
     const type = root === 'orgs' ? 'public' : 'owner';
@@ -359,6 +469,9 @@ export class GitHubAuditService extends PublicGitHubReader {
       `/${root}/${segment(account.login)}/repos?sort=pushed&type=${type}`,
       page,
       signal,
+      undefined,
+      `repos:${root}:${account.login.toLowerCase()}:${page}`,
+      forceRefresh,
     );
     return {
       ...result,

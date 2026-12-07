@@ -13,6 +13,7 @@ const ok = (value: unknown) =>
 describe('GitHub audit access', () => {
   let api: GitHubAuditService;
   beforeEach(() => {
+    localStorage.clear();
     uid.set({ uid: 'user-1', githubId: '123' });
     vi.stubGlobal('fetch', transport);
     TestBed.configureTestingModule({
@@ -118,6 +119,61 @@ describe('GitHub audit access', () => {
     expect(transport.mock.calls[0][0]).toContain(
       '/users/one/repos?sort=pushed&type=owner&per_page=30&page=1',
     );
+  });
+
+  it('caches repos in localStorage, revalidates with ETag 304 on forceRefresh, and falls back to cache on rate limit', async () => {
+    const repoRow = {
+      name: 'cached-repo',
+      owner: { login: 'alex' },
+      private: false,
+      archived: false,
+      fork: false,
+      default_branch: 'main',
+      pushed_at: '2026-12-07T00:00:00Z',
+    };
+    transport.mockResolvedValueOnce(
+      new Response(JSON.stringify([repoRow]), {
+        status: 200,
+        headers: { etag: '"v1"' },
+      }),
+    );
+    const first = await api.repos({ login: 'alex', type: 'User' }, 1);
+    expect(first.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(transport).toHaveBeenCalledTimes(1);
+
+    // Within TTL, returns cached data with zero network calls.
+    const second = await api.repos({ login: 'alex', type: 'User' }, 1);
+    expect(second.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(transport).toHaveBeenCalledTimes(1);
+
+    // forceRefresh sends If-None-Match and honors 304 Not Modified.
+    transport.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const third = await api.repos(
+      { login: 'alex', type: 'User' },
+      1,
+      undefined,
+      true,
+    );
+    expect(third.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(transport.mock.calls[1][1]?.headers).toHaveProperty(
+      'If-None-Match',
+      '"v1"',
+    );
+
+    // Rate-limit on refresh falls back to cached data seamlessly.
+    transport.mockResolvedValueOnce(
+      new Response(null, {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0' },
+      }),
+    );
+    const fourth = await api.repos(
+      { login: 'alex', type: 'User' },
+      1,
+      undefined,
+      true,
+    );
+    expect(fourth.rows.map((r) => r.name)).toEqual(['cached-repo']);
   });
 });
 
