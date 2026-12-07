@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { Route, Router } from '@angular/router';
+import { authRoutes } from '@sneat/auth-ui';
 import { CockpitAuthService } from './auth/cockpit-auth.service';
 import { cockpitAuthGuard } from './auth/cockpit-auth.guard';
 
@@ -101,6 +102,7 @@ export const appRoutes: Route[] = [
     title: 'Sign in | Sneat Cockpit',
     data: { title: 'Sign in' },
   },
+  ...authRoutes.filter((route) => route.path === 'sign-in-from-email-link'),
   {
     path: 'signed-out',
     pathMatch: 'full',
