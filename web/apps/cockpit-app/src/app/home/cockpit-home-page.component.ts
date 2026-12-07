@@ -63,7 +63,7 @@ const SESSIONS_STORAGE_KEY = 'sneat.cockpit.sessions';
     PublicRepositoryEntryComponent,
     MyMachinesComponent,
   ],
-  providers: [PersonalMachinesService, GitHubAuditService],
+  providers: [PersonalMachinesService],
   templateUrl: './cockpit-home-page.component.html',
   styleUrl: './cockpit-home-page.component.scss',
 })

@@ -84,6 +84,15 @@ export const appRoutes: Route[] = [
     title: 'Machines · Sneat Cockpit',
   },
   {
+    path: 'profile',
+    canActivate: [cockpitAuthGuard],
+    loadComponent: () =>
+      import('./profile/profile-page.component').then(
+        (m) => m.ProfilePageComponent,
+      ),
+    title: 'Profile & settings · Sneat Cockpit',
+  },
+  {
     path: 'connect',
     canActivate: [cockpitAuthGuard],
     loadComponent: () =>

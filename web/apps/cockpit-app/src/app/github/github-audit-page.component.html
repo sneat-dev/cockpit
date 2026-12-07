@@ -164,6 +164,14 @@
             <span class="toggle-indicator" aria-hidden="true"></span>
             Hide forks
           </button>
+          <button
+            type="button"
+            class="secondary-btn"
+            title="Revalidate repositories with GitHub (uses ETag)"
+            (click)="refreshRepos()"
+          >
+            Refresh
+          </button>
         </div>
 
         @if (!extraOrgs() || orgs.error()) {
