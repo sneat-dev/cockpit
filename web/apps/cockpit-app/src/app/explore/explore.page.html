@@ -1,0 +1,145 @@
+<ion-content>
+  @if (active()) {
+  <main>
+    @if (isRepository() && selection.hasValue()) {
+      <h1>{{ selection.value().repo.owner.login }}/{{ selection.value().repo.name }}</h1>
+    } @else {
+      <h1>Explore a public repository</h1>
+    }
+    <form (submit)="open($event)">
+      <label for="repository">GitHub repository URL or ID</label>
+      <div class="input-row">
+        <input
+          id="repository"
+          #field
+          type="text"
+          required
+          maxlength="2000"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="formats"
+          placeholder="owner/repo"
+          [value]="entry()"
+          (input)="entry.set(field.value)"
+        />
+        <button type="submit">Explore</button>
+      </div>
+      <p id="formats">
+        Paste a GitHub URL, owner/repo or numeric repository ID. Branch, pull
+        request and commit links also work.
+      </p>
+    </form>
+    @if (selection.isLoading()) {
+      <p role="status">Reading public repository from GitHub…</p>
+    } @else if (selection.error(); as err) {
+      <p role="alert">{{ err.message }}</p>
+    } @else if (selection.hasValue()) {
+      @let selected = selection.value();
+      <section aria-label="Repository overview">
+        <p class="meta">
+          Public repository · ID {{ selected.repo.id }}
+          @if (selected.repo.archived) {
+            · Archived
+          }
+          @if (selected.repo.fork) {
+            · Fork
+          }
+        </p>
+        <cockpit-save-repository-button [identity]="selected.identity" />
+        @if (selected.repo.description) {
+          <p>{{ selected.repo.description }}</p>
+        }
+        <a [href]="selected.href" rel="noreferrer">View repository on GitHub</a>
+        @if (details.isLoading()) {
+          <p role="status">Reading revision…</p>
+        } @else if (details.error(); as err) {
+          <p role="alert">{{ err.message }}</p>
+          @if (selected.target.revision.kind === 'branch') {
+            <p>
+              Use the branch’s own GitHub URL. Links to directories and tags are
+              unsupported.
+            </p>
+          }
+          <button (click)="details.reload()">Retry revision</button>
+        } @else if (details.hasValue()) {
+          @let detail = details.value();
+          <article>
+            @if (detail.headLabel) {
+              <p class="meta">{{ detail.headLabel }}</p>
+            }
+            <h2>{{ detail.title }}</h2>
+            @if (detail.summary) {
+              <p>{{ detail.summary }}</p>
+            }
+            @if (detail.source) {
+              <a [href]="detail.source" rel="noreferrer"
+                >View revision on GitHub</a
+              >
+            }
+            @if (detail.sha) {
+              <p>
+                Commit
+                <a
+                  [href]="selected.href + '/commit/' + detail.sha"
+                  rel="noreferrer"
+                  ><code>{{ detail.sha }}</code></a
+                >
+              </p>
+            }
+            @if (detail.branches; as branches) {
+              @if (branches.rows.length) {
+                <details>
+                  <summary>Browse branches</summary>
+                  <ul>
+                    @for (branch of branches.rows; track branch.name) {
+                      <li>
+                        <a
+                          [routerLink]="repositoryCommands(selected.identity)"
+                          [queryParams]="{ branch: branch.name }"
+                          >{{ branch.name }}</a
+                        >
+                      </li>
+                    }
+                  </ul>
+                  @if (branches.more) {
+                    <a [href]="selected.href + '/branches'" rel="noreferrer"
+                      >See all branches on GitHub</a
+                    >
+                  }
+                </details>
+              } @else {
+                <p>GitHub has no branches to inspect in this repository yet.</p>
+              }
+            }
+          </article>
+          @if (detail.review) {
+            <cockpit-relevant-spec-review
+              [owner]="selected.repo.owner.login"
+              [repo]="selected.repo.name"
+              [branch]="detail.selectedBranch || ''"
+              [defaultBranch]="selected.repo.default_branch"
+              [initialReview]="detail.review"
+            />
+          } @else if (selected.target.revision.kind === 'pull') {
+            <p>
+              The pull request’s head repository is unavailable for public
+              review.
+            </p>
+          }
+          @if (detail.sha) {
+            <cockpit-repository-artifacts
+              [owner]="selected.repo.owner.login"
+              [repo]="selected.repo.name"
+              [branch]="detail.selectedBranch || ''"
+              [sha]="detail.sha"
+              [defaultSha]="detail.defaultSha || ''"
+              [defaultBranch]="selected.repo.default_branch"
+              [privateRepo]="false"
+            />
+          }
+        }
+      </section>
+    }
+  </main>
+  }
+</ion-content>

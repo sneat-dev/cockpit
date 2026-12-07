@@ -1,0 +1,113 @@
+import { inject } from '@angular/core';
+import { Route, Router } from '@angular/router';
+import { CockpitAuthService } from './auth/cockpit-auth.service';
+import { cockpitAuthGuard } from './auth/cockpit-auth.guard';
+
+import {
+  normalizeRepositoryPath,
+  redirectNamedExplore,
+} from './explore/repository-navigation.service';
+
+export const appRoutes: Route[] = [
+  {
+    path: '',
+    pathMatch: 'full',
+    canMatch: [
+      () =>
+        inject(CockpitAuthService)
+          .waitForResolution()
+          .then((status) => status === 'authenticated'),
+    ],
+    loadComponent: () =>
+      import('./home/cockpit-home-page.component').then(
+        (m) => m.CockpitHomePageComponent,
+      ),
+    title: 'Sneat Cockpit',
+    data: { title: 'Home' },
+  },
+  {
+    path: '',
+    pathMatch: 'full',
+    loadComponent: () =>
+      import('./welcome/public-welcome.component').then(
+        (m) => m.PublicWelcomeComponent,
+      ),
+    title: 'Sneat Cockpit',
+  },
+  {
+    path: 'explore',
+    canActivate: [redirectNamedExplore],
+    runGuardsAndResolvers: 'paramsOrQueryParamsChange',
+    loadComponent: () =>
+      import('./explore/explore.page').then((m) => m.ExplorePage),
+    title: 'Explore a public repository · Sneat Cockpit',
+  },
+  {
+    path: 'repo/:host/:org/:repo',
+    canActivate: [normalizeRepositoryPath],
+    loadComponent: () =>
+      import('./explore/explore.page').then((m) => m.ExplorePage),
+    title: 'Repository · Sneat Cockpit',
+  },
+  {
+    path: 'github',
+    pathMatch: 'full',
+    redirectTo: ({ queryParams, fragment }) =>
+      inject(Router).createUrlTree(['/repositories'], {
+        queryParams,
+        fragment: fragment ?? undefined,
+      }),
+  },
+  {
+    path: 'repositories',
+    loadComponent: () =>
+      import('./github/github-audit-page.component').then(
+        (m) => m.GitHubAuditPageComponent,
+      ),
+    title: 'Repositories · Sneat Cockpit',
+  },
+  {
+    path: 'onboarding',
+    loadComponent: () =>
+      import('./onboarding/onboarding-page.component').then(
+        (m) => m.OnboardingPageComponent,
+      ),
+    title: 'Discovery onboarding · Sneat Cockpit',
+  },
+  {
+    path: 'machines',
+    loadComponent: () =>
+      import('./home/machines-page.component').then(
+        (m) => m.MachinesPageComponent,
+      ),
+    title: 'Machines · Sneat Cockpit',
+  },
+  {
+    path: 'connect',
+    canActivate: [cockpitAuthGuard],
+    loadComponent: () =>
+      import('./connect/connect-page.component').then(
+        (m) => m.ConnectPageComponent,
+      ),
+    title: 'Connect a machine | Sneat Cockpit',
+    data: { title: 'Connect machine' },
+  },
+  {
+    path: 'login',
+    loadComponent: () =>
+      import('./login/cockpit-login-page.component').then(
+        (m) => m.CockpitLoginPageComponent,
+      ),
+    title: 'Sign in | Sneat Cockpit',
+    data: { title: 'Sign in' },
+  },
+  {
+    path: 'signed-out',
+    pathMatch: 'full',
+    redirectTo: 'login',
+  },
+  {
+    path: '**',
+    redirectTo: '',
+  },
+];

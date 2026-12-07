@@ -1,0 +1,20 @@
+:host { display: block; margin: 0 0 2.25rem; }
+nav {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: .9rem;
+  padding: clamp(1.1rem, 2.5vw, 1.65rem);
+  box-shadow: 0 .25rem .75rem #14333c08;
+}
+h2 { margin: 0 0 .95rem; font-size: 1.24rem; font-weight: 650; letter-spacing: -.025em; }
+ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.4rem, 1fr)); gap: .9rem 1rem; margin: 0; padding: 0; list-style: none; }
+li { border-inline-start: 2px solid var(--line); padding-inline-start: .7rem; }
+a { display: inline-flex; gap: .4rem; align-items: baseline; color: var(--accent); font-weight: 650; text-underline-offset: .22em; }
+a span { font-size: .86em; }
+a:focus-visible { outline: 3px solid var(--cockpit-focus); outline-offset: 3px; }
+p { margin: .15rem 0 0; font-size: .88rem; line-height: 1.4; color: var(--muted); }
+@media (max-width: 460px) {
+  ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  li { padding-inline-start: .5rem; }
+}

@@ -1,0 +1,100 @@
+.cockpit-intro {
+  margin: 0 0 12px;
+}
+
+.cockpit-code-item {
+  --padding-start: 0;
+}
+
+.cockpit-code-input {
+  font-size: 1.25rem;
+  letter-spacing: 0.12em;
+}
+
+.cockpit-field-error {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+
+.cockpit-form-submit {
+  margin-top: 16px;
+}
+
+.cockpit-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cockpit-value {
+  color: var(--ion-text-color);
+  font-size: 0.95rem;
+  margin-top: 2px;
+}
+
+.cockpit-detail-row {
+  margin-top: 4px;
+}
+
+.cockpit-detail-description {
+  margin-top: 6px;
+  color: var(--ion-text-color);
+}
+
+.cockpit-space-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cockpit-space-title {
+  font-weight: 600;
+}
+
+.cockpit-space-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.cockpit-eligible-space {
+  border-top: 1px solid var(--ion-color-step-100, rgba(0, 0, 0, 0.08));
+}
+
+.cockpit-space-level-item {
+  --padding-start: 48px;
+}
+
+.cockpit-cap-note {
+  padding: 0 16px 10px 48px;
+  font-size: 0.82rem;
+}
+
+.cockpit-expired-notice {
+  margin-bottom: 12px;
+}
+
+.cockpit-decision-actions,
+.cockpit-result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.cockpit-result-heading {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.cockpit-result-shares {
+  margin: 8px 0;
+}
+
+.cockpit-error-message {
+  margin: 0 0 8px;
+  font-weight: 500;
+}

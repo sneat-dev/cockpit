@@ -29,16 +29,16 @@ import (
 
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
-	"github.com/sneat-co/desk/backend/api4desk"
-	"github.com/sneat-co/desk/backend/const4desk"
-	"github.com/sneat-co/desk/backend/dal4desk"
-	"github.com/sneat-co/desk/backend/dbo4desk"
-	"github.com/sneat-co/desk/backend/deskext"
-	"github.com/sneat-co/desk/backend/facade4desk"
+	"github.com/sneat-dev/cockpit/backend/api4cockpit"
+	"github.com/sneat-dev/cockpit/backend/const4cockpit"
+	"github.com/sneat-dev/cockpit/backend/dal4cockpit"
+	"github.com/sneat-dev/cockpit/backend/dbo4cockpit"
+	"github.com/sneat-dev/cockpit/backend/cockpitext"
+	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/firestorepolicy"
-	"github.com/sneat-dev/wb/api/desk"
+	"github.com/sneat-dev/wb/api/cockpit"
 )
 
 const (
@@ -74,18 +74,18 @@ func (b *syncBuffer) String() string {
 
 type fakeViewer struct{}
 
-func (fakeViewer) Viewer(r *http.Request) (facade4desk.ViewerInfo, error) {
+func (fakeViewer) Viewer(r *http.Request) (facade4cockpit.ViewerInfo, error) {
 	uid := strings.TrimSpace(r.Header.Get("X-Test-User"))
 	if uid == "" {
-		return facade4desk.ViewerInfo{}, nil
+		return facade4cockpit.ViewerInfo{}, nil
 	}
-	return facade4desk.ViewerInfo{Authenticated: true, UserID: uid}, nil
+	return facade4cockpit.ViewerInfo{Authenticated: true, UserID: uid}, nil
 }
 
 type fakeSpaces struct {
 	mu           sync.Mutex
 	personal     map[string]string
-	spaces       map[string][]facade4desk.SpaceSummary
+	spaces       map[string][]facade4cockpit.SpaceSummary
 	displayNames map[string]string
 }
 
@@ -104,10 +104,10 @@ func (s *fakeSpaces) EnsurePersonalSpace(_ context.Context, userID string) (stri
 	return s.personal[userID], nil
 }
 
-func (s *fakeSpaces) UserSpaces(_ context.Context, userID string) ([]facade4desk.SpaceSummary, error) {
+func (s *fakeSpaces) UserSpaces(_ context.Context, userID string) ([]facade4cockpit.SpaceSummary, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]facade4desk.SpaceSummary, len(s.spaces[userID]))
+	out := make([]facade4cockpit.SpaceSummary, len(s.spaces[userID]))
 	copy(out, s.spaces[userID])
 	return out, nil
 }
@@ -123,12 +123,12 @@ func (s *fakeSpaces) MemberRoleTx(_ context.Context, _ dal.ReadwriteTransaction,
 	return const4contactus.SpaceMemberRoleExcluded, "", nil
 }
 
-func (s *fakeSpaces) SpaceMember(_ context.Context, userID, spaceID string) (facade4desk.SpaceMemberInfo, error) {
+func (s *fakeSpaces) SpaceMember(_ context.Context, userID, spaceID string) (facade4cockpit.SpaceMemberInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name := s.displayNames[userID]
 	if s.personal[userID] == spaceID && spaceID != "" {
-		return facade4desk.SpaceMemberInfo{
+		return facade4cockpit.SpaceMemberInfo{
 			SpaceType:     coretypes.SpaceTypePersonal,
 			SpaceTitle:    "Personal",
 			Role:          const4contactus.SpaceMemberRoleOwner,
@@ -138,7 +138,7 @@ func (s *fakeSpaces) SpaceMember(_ context.Context, userID, spaceID string) (fac
 	}
 	for _, sp := range s.spaces[userID] {
 		if sp.SpaceID == spaceID {
-			return facade4desk.SpaceMemberInfo{
+			return facade4cockpit.SpaceMemberInfo{
 				SpaceType:   sp.SpaceType,
 				SpaceTitle:  sp.Title,
 				Role:        sp.Role,
@@ -146,7 +146,7 @@ func (s *fakeSpaces) SpaceMember(_ context.Context, userID, spaceID string) (fac
 			}, nil
 		}
 	}
-	return facade4desk.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}, nil
+	return facade4cockpit.SpaceMemberInfo{Role: const4contactus.SpaceMemberRoleExcluded}, nil
 }
 
 type fakeAccountStatus struct{}
@@ -186,7 +186,7 @@ func (e *journeyEnv) dumpDiagnostics(t *testing.T) {
 	for _, entry := range logs {
 		t.Log(entry)
 	}
-	t.Logf("=== desk server logs ===\n%s", e.serverLogs.String())
+	t.Logf("=== cockpit server logs ===\n%s", e.serverLogs.String())
 	runtimeDir := filepath.Join(e.projectsRoot, ".wb", "runtime")
 	daemonLog := filepath.Join(runtimeDir, "daemon.log")
 	if raw, err := os.ReadFile(daemonLog); err == nil {
@@ -224,16 +224,16 @@ func (e *journeyEnv) runWB(t *testing.T, timeout time.Duration, label string, ar
 func TestJourneyRealWBDaemon(t *testing.T) {
 	env := setupJourneyEnv(t)
 
-	// Step 1: `wb desk connect` prints the user code; approve via GET /grant + POST /decide.
+	// Step 1: `wb cockpit connect` prints the user code; approve via GET /grant + POST /decide.
 	machineID, credFile, credential := runConnectStep(t, env, "", "")
 
 	// Step 2: Start the real daemon on isolated ports/dirs and wait for automatic publish at repositories detail.
 	startIsolatedDaemon(t, env)
 
-	machineKeyID := dal4desk.OwnerScopedMachineKey(testUserID, machineID)
+	machineKeyID := dal4cockpit.OwnerScopedMachineKey(testUserID, machineID)
 	snap := waitForSnapshot(t, env.db, testPersonalSpaceID, machineKeyID, 60*time.Second)
-	if snap.Detail != desk.LevelRepositories {
-		t.Fatalf("first snapshot detail = %q, want %q", snap.Detail, desk.LevelRepositories)
+	if snap.Detail != cockpit.LevelRepositories {
+		t.Fatalf("first snapshot detail = %q, want %q", snap.Detail, cockpit.LevelRepositories)
 	}
 	if snap.TaskKeyID == "" {
 		t.Fatal("first snapshot missing task_key_id at repositories detail")
@@ -241,23 +241,23 @@ func TestJourneyRealWBDaemon(t *testing.T) {
 	rawEnvelope := gunzipBytes(t, snap.EnvelopeGzip)
 	assertCleanRepositoriesEnvelope(t, rawEnvelope)
 
-	// Step 3: `wb desk status` reports published (not "never").
-	// Note: `wb desk status` does not accept --projects-root (it reads wb.yaml via XDG_CONFIG_HOME).
-	statusOut, statusErr, err := env.runWB(t, 20*time.Second, "desk status", "desk", "status")
+	// Step 3: `wb cockpit status` reports published (not "never").
+	// Note: `wb cockpit status` does not accept --projects-root (it reads wb.yaml via XDG_CONFIG_HOME).
+	statusOut, statusErr, err := env.runWB(t, 20*time.Second, "cockpit status", "cockpit", "status")
 	if err != nil {
-		t.Fatalf("wb desk status failed: %v\nstdout:\n%s\nstderr:\n%s", err, statusOut, statusErr)
+		t.Fatalf("wb cockpit status failed: %v\nstdout:\n%s\nstderr:\n%s", err, statusOut, statusErr)
 	}
 	assertStatusPublished(t, statusOut, env.server.URL)
 
-	// Step 4: `wb desk push` succeeds, and the server's latest snapshot carries a throughput block.
-	pushOut, pushErr, err := env.runWB(t, 30*time.Second, "desk push", "--projects-root", env.projectsRoot, "desk", "push")
+	// Step 4: `wb cockpit push` succeeds, and the server's latest snapshot carries a throughput block.
+	pushOut, pushErr, err := env.runWB(t, 30*time.Second, "cockpit push", "--projects-root", env.projectsRoot, "cockpit", "push")
 	if err != nil {
-		t.Fatalf("wb desk push failed: %v\nstdout:\n%s\nstderr:\n%s", err, pushOut, pushErr)
+		t.Fatalf("wb cockpit push failed: %v\nstdout:\n%s\nstderr:\n%s", err, pushOut, pushErr)
 	}
 	if !strings.Contains(pushOut, "Published to "+env.server.URL) {
-		t.Fatalf("unexpected wb desk push output:\n%s", pushOut)
+		t.Fatalf("unexpected wb cockpit push output:\n%s", pushOut)
 	}
-	latestSnap, found, err := dal4desk.GetLatestSnapshot(context.Background(), env.db, testPersonalSpaceID, machineKeyID)
+	latestSnap, found, err := dal4cockpit.GetLatestSnapshot(context.Background(), env.db, testPersonalSpaceID, machineKeyID)
 	if err != nil || !found {
 		t.Fatalf("GetLatestSnapshot after push: found=%v err=%v", found, err)
 	}
@@ -265,31 +265,31 @@ func TestJourneyRealWBDaemon(t *testing.T) {
 	assertCleanRepositoriesEnvelope(t, pushedEnvelope)
 	assertHasThroughputBlock(t, pushedEnvelope)
 
-	// Step 5: `wb desk disconnect` succeeds, removes local credential, and old credential answers 401.
-	discOut, discErr, err := env.runWB(t, 30*time.Second, "desk disconnect", "--projects-root", env.projectsRoot, "desk", "disconnect")
+	// Step 5: `wb cockpit disconnect` succeeds, removes local credential, and old credential answers 401.
+	discOut, discErr, err := env.runWB(t, 30*time.Second, "cockpit disconnect", "--projects-root", env.projectsRoot, "cockpit", "disconnect")
 	if err != nil {
-		t.Fatalf("wb desk disconnect failed: %v\nstdout:\n%s\nstderr:\n%s", err, discOut, discErr)
+		t.Fatalf("wb cockpit disconnect failed: %v\nstdout:\n%s\nstderr:\n%s", err, discOut, discErr)
 	}
-	if !strings.Contains(discOut, "Disconnected from Desk") || !strings.Contains(discOut, "revoked     true") {
-		t.Fatalf("unexpected wb desk disconnect output:\n%s", discOut)
+	if !strings.Contains(discOut, "Disconnected from Cockpit") || !strings.Contains(discOut, "revoked     true") {
+		t.Fatalf("unexpected wb cockpit disconnect output:\n%s", discOut)
 	}
 	if _, statErr := os.Stat(credFile); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("credential file %s still exists after disconnect: %v", credFile, statErr)
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, env.server.URL+desk.PathMachineSelf, nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, env.server.URL+cockpit.PathMachineSelf, nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+credential)
 	resp, err := env.server.Client().Do(req)
 	if err != nil {
-		t.Fatalf("GET %s with revoked credential: %v", desk.PathMachineSelf, err)
+		t.Fatalf("GET %s with revoked credential: %v", cockpit.PathMachineSelf, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("GET %s with revoked credential status = %d, want 401; body=%s", desk.PathMachineSelf, resp.StatusCode, string(body))
+		t.Fatalf("GET %s with revoked credential status = %d, want 401; body=%s", cockpit.PathMachineSelf, resp.StatusCode, string(body))
 	}
 }
 
@@ -297,24 +297,24 @@ func TestJourneyFleetReadFullAndRepositories(t *testing.T) {
 	env := setupJourneyEnv(t)
 
 	// Connect at full detail and share into the team space at repositories level.
-	machineID, _, _ := runConnectStep(t, env, desk.LevelFull, desk.ShareRepositories)
+	machineID, _, _ := runConnectStep(t, env, cockpit.LevelFull, cockpit.ShareRepositories)
 	startIsolatedDaemon(t, env)
 
-	machineKeyID := dal4desk.OwnerScopedMachineKey(testUserID, machineID)
+	machineKeyID := dal4cockpit.OwnerScopedMachineKey(testUserID, machineID)
 	snap := waitForSnapshot(t, env.db, testPersonalSpaceID, machineKeyID, 60*time.Second)
-	if snap.Detail != desk.LevelFull {
-		t.Fatalf("snapshot detail = %q, want %q", snap.Detail, desk.LevelFull)
+	if snap.Detail != cockpit.LevelFull {
+		t.Fatalf("snapshot detail = %q, want %q", snap.Detail, cockpit.LevelFull)
 	}
 	if snap.TaskKeyID == "" || len(snap.RepositoriesEnvelopeGzip) == 0 {
 		t.Fatalf("full snapshot missing task_key_id (%q) or repositories copy (%d bytes)", snap.TaskKeyID, len(snap.RepositoriesEnvelopeGzip))
 	}
 
-	// Verify GET /v0/desk/spaces lists personal space first, then team space.
-	spacesResp, spacesBody := getViewerEndpoint(t, env, const4desk.PathSpaces, "")
+	// Verify GET /v0/cockpit/spaces lists personal space first, then team space.
+	spacesResp, spacesBody := getViewerEndpoint(t, env, const4cockpit.PathSpaces, "")
 	if spacesResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET %s status=%d body=%s", const4desk.PathSpaces, spacesResp.StatusCode, string(spacesBody))
+		t.Fatalf("GET %s status=%d body=%s", const4cockpit.PathSpaces, spacesResp.StatusCode, string(spacesBody))
 	}
-	var spacesOut facade4desk.ViewerSpacesResponse
+	var spacesOut facade4cockpit.ViewerSpacesResponse
 	if err := json.Unmarshal(spacesBody, &spacesOut); err != nil {
 		t.Fatalf("unmarshal spaces: %v\n%s", err, string(spacesBody))
 	}
@@ -324,7 +324,7 @@ func TestJourneyFleetReadFullAndRepositories(t *testing.T) {
 	}
 
 	// Team fleet shows the machine at repositories level with no task or branch name from the temp fleet.
-	teamPath := const4desk.PathSpaces + "/" + testTeamSpaceID + "/fleet"
+	teamPath := const4cockpit.PathSpaces + "/" + testTeamSpaceID + "/fleet"
 	teamResp, teamBody := getViewerEndpoint(t, env, teamPath, "")
 	if teamResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s status=%d body=%s", teamPath, teamResp.StatusCode, string(teamBody))
@@ -333,7 +333,7 @@ func TestJourneyFleetReadFullAndRepositories(t *testing.T) {
 	if teamETag == "" {
 		t.Fatal("team fleet response missing ETag")
 	}
-	var teamDoc facade4desk.SpaceFleetDocument
+	var teamDoc facade4cockpit.SpaceFleetDocument
 	if err := json.Unmarshal(teamBody, &teamDoc); err != nil {
 		t.Fatalf("unmarshal team fleet: %v\n%s", err, string(teamBody))
 	}
@@ -341,7 +341,7 @@ func TestJourneyFleetReadFullAndRepositories(t *testing.T) {
 		t.Fatalf("team fleet machines = %d, want 1", len(teamDoc.Machines))
 	}
 	tm := teamDoc.Machines[0]
-	if tm.MachineID != machineID || tm.EffectiveLevel != desk.ShareRepositories || tm.Owner.UserID != testUserID || tm.Owner.Name != "Alice Journey" {
+	if tm.MachineID != machineID || tm.EffectiveLevel != cockpit.ShareRepositories || tm.Owner.UserID != testUserID || tm.Owner.Name != "Alice Journey" {
 		t.Fatalf("unexpected team machine entry: %+v", tm)
 	}
 	if tm.Summary.Repositories < 1 || len(tm.Fleet) == 0 {
@@ -369,16 +369,16 @@ func TestJourneyFleetReadFullAndRepositories(t *testing.T) {
 	}
 
 	// Personal fleet shows the machine at full level with the temp fleet's task and branch names.
-	personalPath := const4desk.PathSpaces + "/" + testPersonalSpaceID + "/fleet"
+	personalPath := const4cockpit.PathSpaces + "/" + testPersonalSpaceID + "/fleet"
 	personalResp, personalBody := getViewerEndpoint(t, env, personalPath, "")
 	if personalResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s status=%d body=%s", personalPath, personalResp.StatusCode, string(personalBody))
 	}
-	var personalDoc facade4desk.SpaceFleetDocument
+	var personalDoc facade4cockpit.SpaceFleetDocument
 	if err := json.Unmarshal(personalBody, &personalDoc); err != nil {
 		t.Fatalf("unmarshal personal fleet: %v\n%s", err, string(personalBody))
 	}
-	if len(personalDoc.Machines) != 1 || personalDoc.Machines[0].EffectiveLevel != desk.ShareFull || len(personalDoc.Machines[0].Fleet) == 0 {
+	if len(personalDoc.Machines) != 1 || personalDoc.Machines[0].EffectiveLevel != cockpit.ShareFull || len(personalDoc.Machines[0].Fleet) == 0 {
 		t.Fatalf("unexpected personal fleet machines: %+v", personalDoc.Machines)
 	}
 	personalText := string(personalBody)
@@ -411,7 +411,7 @@ func setupJourneyEnv(t *testing.T) *journeyEnv {
 
 	// Use a short base directory under /tmp so the daemon's Unix domain socket
 	// path stays comfortably below the OS sun_path length limit (~108 bytes).
-	baseDir, err := os.MkdirTemp("", "wb-desk-e2e-")
+	baseDir, err := os.MkdirTemp("", "wb-cockpit-e2e-")
 	if err != nil {
 		t.Fatalf("MkdirTemp: %v", err)
 	}
@@ -429,40 +429,40 @@ func setupJourneyEnv(t *testing.T) *journeyEnv {
 	spaces := &fakeSpaces{
 		personal:     map[string]string{testUserID: testPersonalSpaceID},
 		displayNames: map[string]string{testUserID: "Alice Journey"},
-		spaces: map[string][]facade4desk.SpaceSummary{
+		spaces: map[string][]facade4cockpit.SpaceSummary{
 			testUserID: {
 				{
 					SpaceID:                  testTeamSpaceID,
 					SpaceType:                coretypes.SpaceTypeTeam,
 					Title:                    "Engineering",
 					Role:                     const4contactus.SpaceMemberRoleOwner,
-					RequestedLevel:           desk.ShareFull,
+					RequestedLevel:           cockpit.ShareFull,
 					RequireShareConfirmation: false,
 				},
 			},
 		},
 	}
-	svc, err := facade4desk.NewService(facade4desk.Config{
+	svc, err := facade4cockpit.NewService(facade4cockpit.Config{
 		DB:               protectedDB,
 		Pepper:           bytes.Repeat([]byte{0x42}, 32),
-		Clock:            facade4desk.RealClock{},
+		Clock:            facade4cockpit.RealClock{},
 		Spaces:           spaces,
 		Accounts:         fakeAccountStatus{},
-		MinSchemaVersion: desk.SchemaVersion,
+		MinSchemaVersion: cockpit.SchemaVersion,
 	})
 	if err != nil {
-		t.Fatalf("facade4desk.NewService: %v", err)
+		t.Fatalf("facade4cockpit.NewService: %v", err)
 	}
 
 	serverLogs := &syncBuffer{}
-	inner := api4desk.NewHandler(api4desk.HandlerOptions{
+	inner := api4cockpit.NewHandler(api4cockpit.HandlerOptions{
 		Service: svc,
 		Viewer:  fakeViewer{},
 		Logger:  slog.New(slog.NewJSONHandler(serverLogs, nil)),
-		Clock:   facade4desk.RealClock{},
+		Clock:   facade4cockpit.RealClock{},
 	})
-	// Wrap with deskext's host check using local-hosts enabled (same as DESK_ALLOW_LOCAL_HOSTS=true).
-	handler := deskext.WrapWithHostCheck(inner, nil, true)
+	// Wrap with cockpitext's host check using local-hosts enabled (same as COCKPIT_ALLOW_LOCAL_HOSTS=true).
+	handler := cockpitext.WrapWithHostCheck(inner, nil, true)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
@@ -480,7 +480,7 @@ func setupJourneyEnv(t *testing.T) *journeyEnv {
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
 		t.Fatalf("MkdirAll config dir: %v", err)
 	}
-	initialYAML := fmt.Sprintf("desk:\n  url: %s\n", srv.URL)
+	initialYAML := fmt.Sprintf("cockpit:\n  cloud:\n    url: %s\n", srv.URL)
 	if err := os.WriteFile(configPath, []byte(initialYAML), 0o600); err != nil {
 		t.Fatalf("write initial wb.yaml: %v", err)
 	}
@@ -565,7 +565,7 @@ func buildWBBinary(t *testing.T, outDir string) string {
 
 	binPath := filepath.Join(outDir, "wb")
 	// Build from inside the wb module directory so its own go.mod/go.sum resolve cmd/wb's dependencies
-	// without adding cmd/wb dependencies to desk/backend's go.mod.
+	// without adding cmd/wb dependencies to cockpit/backend's go.mod.
 	buildCmd := exec.CommandContext(ctx, "go", "build", "-o", binPath, "./cmd/wb")
 	buildCmd.Dir = wbDir
 	if out, buildErr := buildCmd.CombinedOutput(); buildErr != nil {
@@ -667,14 +667,14 @@ func createTempFleet(t *testing.T, projectsRoot string) {
 	}
 }
 
-func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel desk.ShareLevel) (machineID, credFile, credential string) {
+func runConnectStep(t *testing.T, env *journeyEnv, detail cockpit.Level, shareLevel cockpit.ShareLevel) (machineID, credFile, credential string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	args := []string{
 		"--projects-root", env.projectsRoot,
-		"desk", "connect",
+		"cockpit", "connect",
 		"--no-browser",
 		"--no-restart",
 		"--machine", testMachineName,
@@ -696,7 +696,7 @@ func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel
 		t.Fatalf("StderrPipe: %v", err)
 	}
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start wb desk connect: %v", err)
+		t.Fatalf("start wb cockpit connect: %v", err)
 	}
 	t.Cleanup(func() {
 		if cmd.Process != nil && cmd.ProcessState == nil {
@@ -726,33 +726,33 @@ func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel
 	case <-time.After(15 * time.Second):
 		_ = cmd.Process.Kill()
 		<-readDone
-		env.recordCommand("desk connect", args, stdoutBuf.String(), stderrBuf.String(), errors.New("timed out waiting for user code"))
-		t.Fatalf("timed out waiting for user code from wb desk connect; stderr:\n%s", stderrBuf.String())
+		env.recordCommand("cockpit connect", args, stdoutBuf.String(), stderrBuf.String(), errors.New("timed out waiting for user code"))
+		t.Fatalf("timed out waiting for user code from wb cockpit connect; stderr:\n%s", stderrBuf.String())
 	}
 
-	// Approve through GET /v0/desk/connect/grant and POST /v0/desk/connect/decide.
+	// Approve through GET /v0/cockpit/connect/grant and POST /v0/cockpit/connect/decide.
 	grantReq, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		env.server.URL+const4desk.PathConnectGrant+"?user_code="+userCode, nil)
+		env.server.URL+const4cockpit.PathConnectGrant+"?user_code="+userCode, nil)
 	if err != nil {
 		t.Fatalf("new grant request: %v", err)
 	}
 	grantReq.Header.Set("X-Test-User", testUserID)
 	grantResp, err := env.server.Client().Do(grantReq)
 	if err != nil {
-		t.Fatalf("GET %s: %v", const4desk.PathConnectGrant, err)
+		t.Fatalf("GET %s: %v", const4cockpit.PathConnectGrant, err)
 	}
 	grantBody, _ := io.ReadAll(grantResp.Body)
 	_ = grantResp.Body.Close()
 	if grantResp.StatusCode != http.StatusOK {
-		t.Fatalf("GET %s status=%d body=%s", const4desk.PathConnectGrant, grantResp.StatusCode, string(grantBody))
+		t.Fatalf("GET %s status=%d body=%s", const4cockpit.PathConnectGrant, grantResp.StatusCode, string(grantBody))
 	}
-	var view facade4desk.GrantApprovalView
+	var view facade4cockpit.GrantApprovalView
 	if err := json.Unmarshal(grantBody, &view); err != nil {
 		t.Fatalf("unmarshal GrantApprovalView: %v\n%s", err, string(grantBody))
 	}
 	wantDetail := detail
 	if wantDetail == "" {
-		wantDetail = desk.LevelRepositories
+		wantDetail = cockpit.LevelRepositories
 	}
 	if view.Machine.Name != testMachineName || view.Detail != wantDetail {
 		t.Fatalf("unexpected grant view machine/detail: %+v", view)
@@ -766,10 +766,10 @@ func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel
 	if chosenShareLevel == "" {
 		chosenShareLevel = view.EligibleSpaces[0].PreselectedLevel
 	}
-	decidePayload, err := json.Marshal(facade4desk.DecideGrantRequest{
+	decidePayload, err := json.Marshal(facade4cockpit.DecideGrantRequest{
 		UserCode: userCode,
 		Approve:  true,
-		Shares: []facade4desk.DecideShare{
+		Shares: []facade4cockpit.DecideShare{
 			{SpaceID: testTeamSpaceID, Level: chosenShareLevel},
 		},
 	})
@@ -777,7 +777,7 @@ func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel
 		t.Fatalf("marshal DecideGrantRequest: %v", err)
 	}
 	decideReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		env.server.URL+const4desk.PathConnectDecide, bytes.NewReader(decidePayload))
+		env.server.URL+const4cockpit.PathConnectDecide, bytes.NewReader(decidePayload))
 	if err != nil {
 		t.Fatalf("new decide request: %v", err)
 	}
@@ -785,31 +785,31 @@ func runConnectStep(t *testing.T, env *journeyEnv, detail desk.Level, shareLevel
 	decideReq.Header.Set("X-Test-User", testUserID)
 	decideResp, err := env.server.Client().Do(decideReq)
 	if err != nil {
-		t.Fatalf("POST %s: %v", const4desk.PathConnectDecide, err)
+		t.Fatalf("POST %s: %v", const4cockpit.PathConnectDecide, err)
 	}
 	decideBody, _ := io.ReadAll(decideResp.Body)
 	_ = decideResp.Body.Close()
 	if decideResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST %s status=%d body=%s", const4desk.PathConnectDecide, decideResp.StatusCode, string(decideBody))
+		t.Fatalf("POST %s status=%d body=%s", const4cockpit.PathConnectDecide, decideResp.StatusCode, string(decideBody))
 	}
 
 	waitErr := cmd.Wait()
 	<-readDone
-	env.recordCommand("desk connect", args, stdoutBuf.String(), stderrBuf.String(), waitErr)
+	env.recordCommand("cockpit connect", args, stdoutBuf.String(), stderrBuf.String(), waitErr)
 	if waitErr != nil {
-		t.Fatalf("wb desk connect failed: %v\nstdout:\n%s\nstderr:\n%s", waitErr, stdoutBuf.String(), stderrBuf.String())
+		t.Fatalf("wb cockpit connect failed: %v\nstdout:\n%s\nstderr:\n%s", waitErr, stdoutBuf.String(), stderrBuf.String())
 	}
 	if !strings.Contains(stdoutBuf.String(), "Connected "+testMachineName+" to "+env.server.URL) {
-		t.Fatalf("unexpected wb desk connect output:\n%s", stdoutBuf.String())
+		t.Fatalf("unexpected wb cockpit connect output:\n%s", stdoutBuf.String())
 	}
 
-	credFile = filepath.Join(env.xdgConfigDir, "wb", "credentials", "desk-"+testMachineName+".token")
+	credFile = filepath.Join(env.xdgConfigDir, "wb", "credentials", "cockpit-"+testMachineName+".token")
 	rawCred, err := os.ReadFile(credFile)
 	if err != nil {
 		t.Fatalf("read credential file %s: %v", credFile, err)
 	}
 	credential = strings.TrimSpace(string(rawCred))
-	if !strings.HasPrefix(credential, const4desk.CredentialPrefix) {
+	if !strings.HasPrefix(credential, const4cockpit.CredentialPrefix) {
 		t.Fatalf("unexpected credential prefix in %s", credFile)
 	}
 	return machineID, credFile, credential
@@ -867,11 +867,11 @@ func freeLoopbackAddr(t *testing.T) string {
 	return addr
 }
 
-func waitForSnapshot(t *testing.T, db dal.DB, personalSpaceID, machineKeyID string, timeout time.Duration) *dbo4desk.SnapshotDbo {
+func waitForSnapshot(t *testing.T, db dal.DB, personalSpaceID, machineKeyID string, timeout time.Duration) *dbo4cockpit.SnapshotDbo {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for {
-		snap, found, err := dal4desk.GetLatestSnapshot(context.Background(), db, personalSpaceID, machineKeyID)
+		snap, found, err := dal4cockpit.GetLatestSnapshot(context.Background(), db, personalSpaceID, machineKeyID)
 		if err != nil {
 			t.Fatalf("GetLatestSnapshot: %v", err)
 		}
@@ -901,8 +901,8 @@ func gunzipBytes(t *testing.T, compressed []byte) []byte {
 
 func assertCleanRepositoriesEnvelope(t *testing.T, rawEnvelope []byte) {
 	t.Helper()
-	if err := desk.CheckLevel(json.RawMessage(rawEnvelope), desk.LevelRepositories); err != nil {
-		t.Fatalf("desk.CheckLevel(repositories) failed: %v\nenvelope=%s", err, string(rawEnvelope))
+	if err := cockpit.CheckLevel(json.RawMessage(rawEnvelope), cockpit.LevelRepositories); err != nil {
+		t.Fatalf("cockpit.CheckLevel(repositories) failed: %v\nenvelope=%s", err, string(rawEnvelope))
 	}
 	var parsed struct {
 		Fleet struct {

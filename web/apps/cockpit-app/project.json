@@ -1,0 +1,109 @@
+{
+  "name": "cockpit-app",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "cockpit",
+  "sourceRoot": "apps/cockpit-app/src",
+  "tags": ["domain:cockpit", "layer:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{options.outputPath}"],
+      "options": {
+        "outputPath": "dist/apps/cockpit-app",
+        "browser": "apps/cockpit-app/src/main.ts",
+        "tsConfig": "apps/cockpit-app/tsconfig.app.json",
+        "inlineStyleLanguage": "scss",
+        "assets": [
+          {
+            "glob": "**/*",
+            "input": "apps/cockpit-app/public"
+          }
+        ],
+        "styles": ["apps/cockpit-app/src/styles.scss"]
+      },
+      "configurations": {
+        "production": {
+          "budgets": [
+            {
+              "type": "initial",
+              "maximumWarning": "4mb",
+              "maximumError": "6mb"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true
+        },
+        "e2e": {
+          "outputPath": "dist/apps/cockpit-app-e2e",
+          "optimization": true,
+          "outputHashing": "all",
+          "fileReplacements": [
+            {
+              "replace": "apps/cockpit-app/src/app/auth/provide-cockpit-auth.ts",
+              "with": "apps/cockpit-app/src/app/auth/provide-cockpit-auth.e2e.ts"
+            }
+          ]
+        }
+      },
+      "defaultConfiguration": "production"
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "@angular/build:dev-server",
+      "options": {
+        "proxyConfig": "apps/cockpit-app/proxy.conf.cjs"
+      },
+      "configurations": {
+        "production": {
+          "buildTarget": "cockpit-app:build:production"
+        },
+        "development": {
+          "buildTarget": "cockpit-app:build:development"
+        },
+        "e2e": {
+          "buildTarget": "cockpit-app:build:e2e"
+        }
+      },
+      "defaultConfiguration": "development"
+    },
+    "test": {
+      "executor": "@angular/build:unit-test",
+      "options": {
+        "watch": false,
+        "runnerConfig": "apps/cockpit-app/vitest.config.ts"
+      }
+    },
+    "serve-static": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "cockpit-app:build:production",
+        "host": "127.0.0.1",
+        "port": 4200,
+        "staticFilePath": "dist/apps/cockpit-app/browser",
+        "spa": true
+      }
+    },
+    "serve-e2e": {
+      "continuous": true,
+      "executor": "@nx/web:file-server",
+      "options": {
+        "buildTarget": "cockpit-app:build:e2e",
+        "host": "127.0.0.1",
+        "port": 4200,
+        "staticFilePath": "dist/apps/cockpit-app-e2e/browser",
+        "spa": true
+      }
+    }
+  }
+}

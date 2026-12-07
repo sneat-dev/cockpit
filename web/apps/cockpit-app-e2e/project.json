@@ -1,0 +1,9 @@
+{
+  "name": "cockpit-app-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/cockpit-app-e2e/src",
+  "implicitDependencies": ["cockpit-app"],
+  "targets": {},
+  "tags": ["domain:cockpit", "layer:e2e"]
+}

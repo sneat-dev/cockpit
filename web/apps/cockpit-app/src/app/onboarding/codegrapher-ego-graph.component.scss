@@ -1,0 +1,168 @@
+.ego-graph {
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--cockpit-border, rgba(128, 128, 128, 0.35));
+  border-radius: 0.5rem;
+  background: var(--cockpit-surface, transparent);
+  color: var(--cockpit-text, inherit);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.ego-graph-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ego-graph-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.ego-graph-hint,
+.ego-meta {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--cockpit-text-muted, inherit);
+  opacity: 0.9;
+}
+
+.ego-clear-btn {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--cockpit-link, currentColor);
+  background: var(--cockpit-surface-raised, transparent);
+  color: var(--cockpit-link, inherit);
+  cursor: pointer;
+}
+
+.ego-clear-btn:focus-visible {
+  outline: 2px solid var(--cockpit-focus, currentColor);
+  outline-offset: 2px;
+}
+
+.ego-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ego-svg {
+  display: block;
+  width: 100%;
+  min-width: 540px;
+  height: auto;
+}
+
+.ego-edge {
+  fill: none;
+  stroke: var(--cockpit-border, currentColor);
+  stroke-width: 1.4;
+  opacity: 0.45;
+  transition: stroke 140ms ease, opacity 140ms ease, stroke-width 140ms ease;
+}
+
+.ego-edge.highlighted {
+  stroke: var(--cockpit-link, currentColor);
+  stroke-width: 2;
+  opacity: 0.9;
+}
+
+.ego-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 140ms ease;
+}
+
+.ego-node.dimmed {
+  opacity: 0.42;
+}
+
+.ego-node rect {
+  fill: var(--cockpit-surface-raised, transparent);
+  stroke: var(--cockpit-border, currentColor);
+  stroke-width: 1.3;
+  transition: stroke 140ms ease, stroke-width 140ms ease;
+}
+
+.ego-node:hover rect,
+.ego-node.selected rect {
+  stroke: var(--cockpit-link, currentColor);
+  stroke-width: 2;
+}
+
+.ego-node:focus-visible rect {
+  stroke: var(--cockpit-focus, currentColor);
+  stroke-width: 2.5;
+}
+
+.ego-root rect {
+  stroke: var(--cockpit-link, currentColor);
+}
+
+.hotspot-dot {
+  fill: var(--cockpit-link, currentColor);
+  opacity: 0.75;
+}
+
+.ego-hotspot.selected .hotspot-dot {
+  opacity: 1;
+}
+
+.symbol-dot {
+  fill: var(--cockpit-text-muted, currentColor);
+  opacity: 0.7;
+}
+
+.ego-symbol.exported .symbol-dot,
+.ego-symbol.selected .symbol-dot {
+  fill: var(--cockpit-link, currentColor);
+  opacity: 1;
+}
+
+.node-title {
+  fill: var(--cockpit-text, currentColor);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.node-title.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.node-sub,
+.node-count {
+  fill: var(--cockpit-text-muted, currentColor);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ego-callout {
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--cockpit-border, rgba(128, 128, 128, 0.3));
+  background: var(--cockpit-surface-raised, transparent);
+  font-size: 0.84rem;
+}
+
+.ego-callout-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ego-edge,
+  .ego-node,
+  .ego-node rect {
+    transition: none;
+  }
+}

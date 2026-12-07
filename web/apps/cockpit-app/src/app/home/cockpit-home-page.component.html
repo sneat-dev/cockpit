@@ -1,0 +1,13 @@
+<main class="page-width">
+  <div class="workspace">
+    <section class="intro" aria-labelledby="home-title">
+      <h1 id="home-title">Pick up where<br class="desktop-break" /> you left off.</h1>
+      <p class="lead">Choose a repository from your GitHub account or organization to see which files and specs changed.</p>
+      <a class="primary" data-testid="github-audit-link" routerLink="/repositories">Explore GitHub repositories <span aria-hidden="true">→</span></a>
+      <a class="secondary" data-testid="onboarding-link" routerLink="/onboarding">Run GitHub discovery onboarding <span aria-hidden="true">→</span></a>
+      <cockpit-public-repository-entry [signedIn]="true" fieldId="home-repository" />
+    </section>
+    <cockpit-my-machines />
+  </div>
+  <cockpit-public-demo-repositories />
+</main>
