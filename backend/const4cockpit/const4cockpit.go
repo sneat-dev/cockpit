@@ -14,6 +14,7 @@ const ExtensionID coretypes.ExtID = "cockpit"
 // Host, route, and URL constants.
 const (
 	KnownHost             = "cockpit.sneat.dev"
+	APIHost               = "api.sneat.cloud"
 	VerificationURI       = "https://" + KnownHost + "/connect"
 	RoutePrefix           = "/v0/cockpit"
 	PathConnectGrant      = "/v0/cockpit/connect/grant"

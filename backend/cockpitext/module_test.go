@@ -68,7 +68,6 @@ func TestExtensionRegistrationAndKnownHosts(t *testing.T) {
 		"POST /v0/cockpit/*path",
 		"PUT /v0/cockpit/*path",
 		"DELETE /v0/cockpit/*path",
-		"OPTIONS /v0/cockpit/*path",
 	}
 	if !slices.Equal(registered, want) {
 		t.Fatalf("registered=%v want %v", registered, want)
@@ -95,23 +94,25 @@ func TestAllowedRequestHostOriginSecretAndLocalHostsFlag(t *testing.T) {
 		{name: "127.0.0.1 allowed when COCKPIT_ALLOW_LOCAL_HOSTS=true", host: "127.0.0.1:9000", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
 		{name: "ipv6 loopback allowed when COCKPIT_ALLOW_LOCAL_HOSTS=true", host: "[::1]:8080", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
 		{name: "local-api.sneat.ws allowed when COCKPIT_ALLOW_LOCAL_HOSTS=true", host: "local-api.sneat.ws", secret: secret, allowLocal: true, want: true, wantViaOrigin: false},
-		{name: "canonical host with valid secret", host: "cockpit.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
-		{name: "canonical host with port and valid secret", host: "COCKPIT.SNEAT.DEV:443", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
-		{name: "forwarded canonical host with valid secret", host: "sneat-api-abc.a.run.app", forwardedHost: "cockpit.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
-		{name: "canonical host without secret", host: "cockpit.sneat.dev", secret: secret, want: false},
-		{name: "canonical host with wrong secret", host: "cockpit.sneat.dev", originHeader: "wrong", secret: secret, want: false},
-		{name: "canonical host with empty expected secret", host: "cockpit.sneat.dev", originHeader: "", secret: nil, want: false},
+		{name: "api host with valid secret", host: "api.sneat.cloud", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
+		{name: "api host with port and valid secret", host: "API.SNEAT.CLOUD:443", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
+		{name: "forwarded api host with valid secret", host: "sneat-api-abc.a.run.app", forwardedHost: "api.sneat.cloud", originHeader: "top-secret-origin-token", secret: secret, want: true, wantViaOrigin: true},
+		{name: "api host without secret", host: "api.sneat.cloud", secret: secret, want: false},
+		{name: "api host with wrong secret", host: "api.sneat.cloud", originHeader: "wrong", secret: secret, want: false},
+		{name: "api host with empty expected secret", host: "api.sneat.cloud", originHeader: "", secret: nil, want: false},
+		{name: "web host cockpit.sneat.dev rejected", host: "cockpit.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: false},
+		{name: "cloud run forwarded web host cockpit.sneat.dev rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "cockpit.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: false},
 		{name: "legacy desk host rejected", host: "desk.sneat.dev", originHeader: "top-secret-origin-token", secret: secret, want: false},
-		{name: "cloud run forwarded comma-separated host rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "cockpit.sneat.dev,evil.example", originHeader: "top-secret-origin-token", secret: secret, want: false},
+		{name: "cloud run forwarded comma-separated host rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "api.sneat.cloud,evil.example", originHeader: "top-secret-origin-token", secret: secret, want: false},
 		{name: "cloud run forwarded wrong host rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "sneat.work", originHeader: "top-secret-origin-token", secret: secret, want: false},
-		{name: "cloud run missing secret rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "cockpit.sneat.dev", secret: secret, want: false},
+		{name: "cloud run missing secret rejected", host: "sneat-api-abc.a.run.app", forwardedHost: "api.sneat.cloud", secret: secret, want: false},
 		{name: "unknown host rejected", host: "example.com", originHeader: "top-secret-origin-token", secret: secret, want: false},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			req := httptest.NewRequest(http.MethodGet, "https://cockpit.sneat.dev/v0/cockpit/machines/self", nil)
+			req := httptest.NewRequest(http.MethodGet, "https://api.sneat.cloud/v0/cockpit/machines/self", nil)
 			req.Host = tc.host
 			if tc.forwardedHost != "" {
 				req.Header.Set("X-Forwarded-Host", tc.forwardedHost)
@@ -401,8 +402,8 @@ func TestTransientFirestoreInitFailureRetriesAfterFiveSeconds(t *testing.T) {
 
 	body := `{"schema_version":1,"machine":{"id":"0123456789abcdef0123456789abcdef","name":"box"},"wb_version":"0.211.0","os":"linux","arch":"amd64","detail":"repositories"}`
 	doReq := func() int {
-		r := httptest.NewRequest(http.MethodPost, "https://cockpit.sneat.dev/v0/cockpit/connect/start", bytes.NewBufferString(body))
-		r.Host = "cockpit.sneat.dev"
+		r := httptest.NewRequest(http.MethodPost, "https://api.sneat.cloud/v0/cockpit/connect/start", bytes.NewBufferString(body))
+		r.Host = "api.sneat.cloud"
 		r.Header.Set(const4cockpit.HeaderOriginSecret, "my-secret")
 		rec := httptest.NewRecorder()
 		serve(rec, r)

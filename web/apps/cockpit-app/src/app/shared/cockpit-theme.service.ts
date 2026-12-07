@@ -7,6 +7,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { DefaultSneatAppApiBaseUrl, SneatApiBaseUrl } from '@sneat/api-public';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -28,6 +29,8 @@ type SyncState =
 @Injectable({ providedIn: 'root' })
 export class CockpitThemeAccountStore {
   private readonly auth = inject(CockpitAuthService);
+  private readonly apiBaseUrl =
+    inject(SneatApiBaseUrl, { optional: true }) ?? DefaultSneatAppApiBaseUrl;
 
   async request(
     uid: string,
@@ -37,7 +40,9 @@ export class CockpitThemeAccountStore {
     const token = await this.auth.getAccountToken(uid);
     if (this.auth.user()?.uid !== uid || signal.aborted)
       throw new Error('Your Cockpit account changed.');
-    const response = await fetch('/v0/cockpit/preferences/theme', {
+    const url =
+      this.apiBaseUrl.replace(/\/+$/, '') + '/cockpit/preferences/theme';
+    const response = await fetch(url, {
       method: theme ? 'PUT' : 'GET',
       headers: {
         Authorization: 'Bearer ' + token,

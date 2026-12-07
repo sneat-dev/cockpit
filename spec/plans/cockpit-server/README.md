@@ -90,7 +90,7 @@ is tested against, so the two cannot drift apart.
 **Status:** planning
 
 Create the `backend/` module with `cockpitext.Extension()`, wire it into sneat-go's
-`buildExtraModules` (wiring only), mount the five `api/cockpit` routes on the `cockpit.sneat.dev` known host behind the origin secret, and add the
+`buildExtraModules` (wiring only), mount the five `api/cockpit` routes on the `api.sneat.cloud` API host behind the origin secret (with `cockpit.sneat.dev` registered as the CORS known host), and add the
 `api/cockpit` dependency. Add the status mapping (cockpit-ingest#req:status-codes), the schema gate,
 and the size bounds as shared middleware, each answered from `api/cockpit` types.
 

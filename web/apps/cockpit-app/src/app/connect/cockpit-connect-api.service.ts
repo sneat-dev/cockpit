@@ -4,13 +4,14 @@ import {
   HttpHeaders,
   HttpParams,
 } from '@angular/common/http';
-import { Injectable, InjectionToken, inject } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import {
+  DefaultSneatAppApiBaseUrl,
   SneatApiAuthTokenBridge,
+  SneatApiBaseUrl,
   SneatApiNotAuthenticatedError,
 } from '@sneat/api-public';
 import { Observable, catchError, map, switchMap, throwError } from 'rxjs';
-import { cockpitApiBaseUrl } from '../../environments/environment';
 import {
   DecideGrantRequest,
   DecideGrantResult,
@@ -18,20 +19,6 @@ import {
   parseHttpDateMs,
   parseRetryAfterSeconds,
 } from './cockpit-connect.models';
-
-/**
- * Dedicated base-URL token for Cockpit API requests (`/v0/`). Kept separate from
- * `@sneat/api`'s `SneatApiBaseUrl` so shared Sneat services (such as
- * `SneatUserService` and `users/init_user_record`) continue targeting the
- * default Sneat API (`https://api.sneat.cloud/v0/`).
- */
-export const COCKPIT_API_BASE_URL = new InjectionToken<string>(
-  'COCKPIT_API_BASE_URL',
-  {
-    providedIn: 'root',
-    factory: () => cockpitApiBaseUrl(),
-  },
-);
 
 export interface GrantLookupResponse {
   readonly grant: GrantApprovalView;
@@ -84,11 +71,12 @@ export function classifyCockpitApiError(err: unknown): CockpitApiError {
 export class CockpitConnectApiService {
   private readonly httpClient = inject(HttpClient);
   private readonly authTokenBridge = inject(SneatApiAuthTokenBridge);
-  private readonly baseUrl = inject(COCKPIT_API_BASE_URL);
+  private readonly apiBaseUrl =
+    inject(SneatApiBaseUrl, { optional: true }) ?? DefaultSneatAppApiBaseUrl;
 
   getGrant(userCode: string): Observable<GrantLookupResponse> {
     const params = new HttpParams().set('user_code', userCode);
-    const url = this.buildUrl('cockpit/connect/grant');
+    const url = this.buildUrl('/cockpit/connect/grant');
     return this.withAuth(
       (headers) =>
         this.httpClient.get<GrantApprovalView>(url, {
@@ -113,7 +101,7 @@ export class CockpitConnectApiService {
   }
 
   decideGrant(request: DecideGrantRequest): Observable<DecideGrantResult> {
-    const url = this.buildUrl('cockpit/connect/decide');
+    const url = this.buildUrl('/cockpit/connect/decide');
     return this.withAuth(
       (headers) =>
         this.httpClient.post<DecideGrantResult>(url, request, { headers }),
@@ -122,10 +110,8 @@ export class CockpitConnectApiService {
   }
 
   private buildUrl(endpoint: string): string {
-    const base = this.baseUrl.endsWith('/')
-      ? this.baseUrl
-      : `${this.baseUrl}/`;
-    const path = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
+    const base = this.apiBaseUrl.replace(/\/+$/, '');
+    const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     return `${base}${path}`;
   }
 

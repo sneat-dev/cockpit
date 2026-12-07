@@ -88,7 +88,7 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'My machines' })).toBeVisible();
   await page.getByTestId('home-connect-link').click();
-  await expect(page.getByText('wb cockpit connect --url https://cockpit.sneat.dev', { exact: true })).toBeVisible();
+  await expect(page.getByText('wb cockpit connect', { exact: true })).toBeVisible();
   await expect(page.getByText('Using an older Workbench release?', { exact: false })).toHaveCount(0);
 
   // 2. Approve journey via /connect?code=BCDF-GHJK

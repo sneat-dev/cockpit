@@ -9,10 +9,10 @@ Sneat Cockpit is a development control centre for machines, repositories, worktr
 Install the [current Sneat Workbench release](https://sneat.dev/workbench/#install) on the machine. Run:
 
 ```sh
-wb cockpit connect --url https://cockpit.sneat.dev
+wb cockpit connect
 ```
 
-Sign in to Cockpit in the browser, review what the machine will share, and approve its code. The running CLI receives the result. In Cockpit, **My machines** shows your connected machines. Use **Connect machine** to connect another one.
+Sign in to Cockpit in the browser, review what the machine will share, and approve its code (`wb cockpit connect` targets `https://api.sneat.cloud` by default). The running CLI receives the result. In Cockpit, **My machines** shows your connected machines. Use **Connect machine** to connect another one.
 
 The Workbench CLI uses `wb cockpit connect`, `wb cockpit status`, `wb cockpit push`, and `wb cockpit disconnect` for hosted Cockpit machine connections, while `wb cockpit` opens the [local control centre](https://github.com/sneat-dev/wb/tree/main/cockpit/web) for tasks, repositories, worktrees, agents and machine metrics.
 

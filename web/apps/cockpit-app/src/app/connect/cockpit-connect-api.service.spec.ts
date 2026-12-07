@@ -15,7 +15,6 @@ import { provideSneatPublicBootstrap } from '@sneat/app-public';
 import { firstValueFrom } from 'rxjs';
 import { provideCockpitAuth } from '../auth/provide-cockpit-auth';
 import {
-  COCKPIT_API_BASE_URL,
   CockpitConnectApiService,
   classifyCockpitApiError,
 } from './cockpit-connect-api.service';
@@ -42,7 +41,7 @@ describe('CockpitConnectApiService and base URL isolation', () => {
     TestBed.resetTestingModule();
   });
 
-  it('does not override global SneatApiBaseUrl in provideCockpitAuth() and provides COCKPIT_API_BASE_URL', () => {
+  it('uses global SneatApiBaseUrl in provideCockpitAuth() without a separate Cockpit token override', () => {
     const providers = provideCockpitAuth();
     const hasGlobalBaseUrlOverride = providers.some(
       (p) =>
@@ -51,24 +50,15 @@ describe('CockpitConnectApiService and base URL isolation', () => {
         'provide' in p &&
         p.provide === SneatApiBaseUrl,
     );
-    const cockpitBaseUrlProvider = providers.find(
-      (p) =>
-        typeof p === 'object' &&
-        p !== null &&
-        'provide' in p &&
-        p.provide === COCKPIT_API_BASE_URL,
-    ) as { useValue?: unknown } | undefined;
 
     expect(hasGlobalBaseUrlOverride).toBe(false);
-    expect(cockpitBaseUrlProvider?.useValue).toBe('/v0/');
   });
 
-  it('keeps shared SneatApiService calls on https://api.sneat.cloud/v0/ while routing Cockpit API calls through COCKPIT_API_BASE_URL', async () => {
+  it('routes both shared SneatApiService and CockpitConnectApiService calls to https://api.sneat.cloud/v0/ by default', async () => {
     TestBed.configureTestingModule({
       providers: [
         provideSneatPublicBootstrap(),
         provideHttpClientTesting(),
-        { provide: COCKPIT_API_BASE_URL, useValue: '/v0/' },
       ],
     });
 
@@ -95,11 +85,11 @@ describe('CockpitConnectApiService and base URL isolation', () => {
     sneatReq.flush({ ok: true });
     await expect(userInitPromise).resolves.toEqual({ ok: true });
 
-    // Cockpit API call uses COCKPIT_API_BASE_URL (/v0/) with the same token bridge
+    // Cockpit API call uses SneatApiBaseUrl (https://api.sneat.cloud/v0/) with the same token bridge
     const grantPromise = firstValueFrom(cockpitApi.getGrant('BCDF-GHJK'));
     const cockpitReq = httpMock.expectOne(
       (req) =>
-        req.url === '/v0/cockpit/connect/grant' &&
+        req.url === 'https://api.sneat.cloud/v0/cockpit/connect/grant' &&
         req.params.get('user_code') === 'BCDF-GHJK',
     );
     expect(cockpitReq.request.headers.get('Authorization')).toBe(
@@ -123,7 +113,6 @@ describe('CockpitConnectApiService and base URL isolation', () => {
       providers: [
         provideSneatPublicBootstrap(),
         provideHttpClientTesting(),
-        { provide: COCKPIT_API_BASE_URL, useValue: '/v0/' },
       ],
     });
 
@@ -142,7 +131,9 @@ describe('CockpitConnectApiService and base URL isolation', () => {
     // Wait a microtask for async token resolution
     await Promise.resolve();
 
-    const firstReq = httpMock.expectOne('/v0/cockpit/connect/grant?user_code=BCDF-GHJK');
+    const firstReq = httpMock.expectOne(
+      'https://api.sneat.cloud/v0/cockpit/connect/grant?user_code=BCDF-GHJK',
+    );
     expect(firstReq.request.headers.get('Authorization')).toBe(
       'Bearer stale-token',
     );
@@ -153,7 +144,9 @@ describe('CockpitConnectApiService and base URL isolation', () => {
 
     await Promise.resolve();
 
-    const retryReq = httpMock.expectOne('/v0/cockpit/connect/grant?user_code=BCDF-GHJK');
+    const retryReq = httpMock.expectOne(
+      'https://api.sneat.cloud/v0/cockpit/connect/grant?user_code=BCDF-GHJK',
+    );
     expect(retryReq.request.headers.get('Authorization')).toBe(
       'Bearer refreshed-token',
     );
@@ -169,13 +162,35 @@ describe('CockpitConnectApiService and base URL isolation', () => {
       cockpitApi.decideGrant({ user_code: 'BCDF-GHJK', approve: false }),
     );
     await Promise.resolve();
-    const decideReq = httpMock.expectOne('/v0/cockpit/connect/decide');
+    const decideReq = httpMock.expectOne(
+      'https://api.sneat.cloud/v0/cockpit/connect/decide',
+    );
     decideReq.flush(
       { error: 'unauthorized' },
       { status: 401, statusText: 'Unauthorized' },
     );
     await expect(decidePromise).rejects.toMatchObject({ status: 401 });
 
+    httpMock.verify();
+  });
+
+  it('honors an overridden SneatApiBaseUrl (e.g. /v0/ in E2E)', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideSneatPublicBootstrap(),
+        provideHttpClientTesting(),
+        { provide: SneatApiBaseUrl, useValue: '/v0/' },
+      ],
+    });
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    TestBed.inject(SneatApiAuthTokenBridge).setExplicitToken('e2e-token');
+    const cockpitApi = TestBed.inject(CockpitConnectApiService);
+
+    const grantPromise = firstValueFrom(cockpitApi.getGrant('BCDF-GHJK'));
+    const req = httpMock.expectOne('/v0/cockpit/connect/grant?user_code=BCDF-GHJK');
+    req.flush(SAMPLE_GRANT);
+    await expect(grantPromise).resolves.toMatchObject({ grant: SAMPLE_GRANT });
     httpMock.verify();
   });
 

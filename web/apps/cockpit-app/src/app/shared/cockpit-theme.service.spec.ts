@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { SneatApiBaseUrl } from '@sneat/api-public';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CockpitAuthService, type CockpitAuthUser } from '../auth/cockpit-auth.service';
 import {
@@ -167,5 +168,63 @@ describe('Cockpit browser and account themes', () => {
     token.resolve('test-only');
     await expect(pending).rejects.toThrow('account changed');
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('requests theme preferences from https://api.sneat.cloud/v0/cockpit/preferences/theme by default and honors SneatApiBaseUrl', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ theme: 'dark' }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    user.set({ uid: 'alice' });
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: CockpitAuthService,
+          useValue: { user, getAccountToken: async () => 'token-alice' },
+        },
+      ],
+    });
+    const theme = await TestBed.inject(CockpitThemeAccountStore).request(
+      'alice',
+      new AbortController().signal,
+      'dark',
+    );
+    expect(theme).toBe('dark');
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://api.sneat.cloud/v0/cockpit/preferences/theme',
+      expect.objectContaining({
+        method: 'PUT',
+        credentials: 'omit',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: {
+          Authorization: 'Bearer token-alice',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ theme: 'dark' }),
+      }),
+    );
+
+    TestBed.resetTestingModule();
+    fetcher.mockClear().mockResolvedValue(
+      new Response(JSON.stringify({ theme: 'light' }), { status: 200 }),
+    );
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SneatApiBaseUrl, useValue: '/v0/' },
+        {
+          provide: CockpitAuthService,
+          useValue: { user, getAccountToken: async () => 'token-alice' },
+        },
+      ],
+    });
+    await TestBed.inject(CockpitThemeAccountStore).request(
+      'alice',
+      new AbortController().signal,
+    );
+    expect(fetcher).toHaveBeenCalledWith(
+      '/v0/cockpit/preferences/theme',
+      expect.objectContaining({ method: 'GET' }),
+    );
   });
 });

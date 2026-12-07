@@ -112,7 +112,7 @@ func validOriginSecret(supplied string, expected []byte) bool {
 
 func cockpitHost(host string) bool {
 	name := hostWithoutPort(host)
-	return strings.EqualFold(name, const4cockpit.KnownHost)
+	return strings.EqualFold(name, const4cockpit.APIHost)
 }
 
 func localHost(host string) bool {
@@ -208,14 +208,15 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	getDefaultHandler(r.Context()).ServeHTTP(w, r)
 }
 
-// RegisterHttpRoutes registers GET, POST, PUT, DELETE, and OPTIONS for /v0/cockpit/*path.
+// RegisterHttpRoutes registers GET, POST, PUT, and DELETE for /v0/cockpit/*path.
+// OPTIONS is intentionally omitted so httprouter delegates browser CORS
+// preflight requests to GlobalOPTIONS in sneat-go-host.
 func RegisterHttpRoutes(register extension.HTTPHandleFunc) {
 	for _, method := range []string{
 		http.MethodGet,
 		http.MethodPost,
 		http.MethodPut,
 		http.MethodDelete,
-		http.MethodOptions,
 	} {
 		register(method, const4cockpit.RoutePrefix+"/*path", serve)
 	}

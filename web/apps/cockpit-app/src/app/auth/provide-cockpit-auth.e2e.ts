@@ -6,12 +6,11 @@ import {
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
-import { SneatApiAuthTokenBridge } from '@sneat/api-public';
+import { SneatApiAuthTokenBridge, SneatApiBaseUrl } from '@sneat/api-public';
 import { provideSneatIonicShell } from '@sneat/app-ionic';
 import { provideSneatPublicBootstrap } from '@sneat/app-public';
 import { TopMenuService } from '@sneat/core';
 import { provideErrorLogger } from '@sneat/logging';
-import { COCKPIT_API_BASE_URL } from '../connect/cockpit-connect-api.service';
 import {
   CockpitAuthService,
   CockpitAuthStatus,
@@ -92,7 +91,7 @@ export function provideCockpitAuth(): readonly (Provider | EnvironmentProviders)
     provideSneatIonicShell(),
     provideErrorLogger(),
     TopMenuService,
-    { provide: COCKPIT_API_BASE_URL, useValue: '/v0/' },
+    { provide: SneatApiBaseUrl, useValue: '/v0/' },
     { provide: CockpitAuthService, useClass: E2eStubCockpitAuthService },
   ];
 }
