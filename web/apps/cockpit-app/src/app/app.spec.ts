@@ -56,5 +56,15 @@ describe('App', () => {
     expect(route('github')?.redirectTo).toBeDefined();
     expect(route('connect')?.canActivate).toContain(cockpitAuthGuard);
     expect(route('login')?.canActivate).toBeUndefined();
+    const emailLinkIndex = appRoutes.findIndex(
+      (candidate) => candidate.path === 'sign-in-from-email-link',
+    );
+    const wildcardIndex = appRoutes.findIndex(
+      (candidate) => candidate.path === '**',
+    );
+    expect(emailLinkIndex).toBeGreaterThan(-1);
+    expect(emailLinkIndex).toBeLessThan(wildcardIndex);
+    expect(route('sign-in-from-email-link')?.loadComponent).toBeDefined();
+    expect(route('sign-in-from-email-link')?.canActivate).toBeUndefined();
   });
 });
