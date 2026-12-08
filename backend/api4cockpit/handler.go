@@ -190,6 +190,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.handleSpacesGet(w, r, meta)
 
+	case const4cockpit.PathGitHubWebhook:
+		route = const4cockpit.PathGitHubWebhook
+		h.handleGitHubWebhook(w, r, meta)
+
+	case const4cockpit.PathGitHubInstallations:
+		route = const4cockpit.PathGitHubInstallations
+		h.handleGitHubInstallations(w, r, meta)
+
+	case const4cockpit.PathGitHubInstallationsLink:
+		route = const4cockpit.PathGitHubInstallationsLink
+		h.handleGitHubInstallationsLink(w, r, meta)
+
+	case const4cockpit.PathGitHubRepositories:
+		route = const4cockpit.PathGitHubRepositories
+		h.handleGitHubRepositories(w, r, meta)
+
 	default:
 		if spaceID, ok := parseSpaceFleetPath(r.URL.Path); ok {
 			route = const4cockpit.PathSpaces + "/{space}/fleet"
@@ -198,6 +214,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			h.handleSpaceFleetGet(w, r, meta, spaceID)
+			return
+		}
+		if owner, repo, ok := parseGitHubRepoBranchesPath(r.URL.Path); ok {
+			route = const4cockpit.PathGitHubReposPrefix + "{owner}/{repo}/branches"
+			h.handleGitHubRepoBranches(w, r, meta, owner, repo)
 			return
 		}
 		route = "not_found"
@@ -689,6 +710,14 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, er
 		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_space")
 	case errors.Is(err, facade4cockpit.ErrInvalidInput):
 		writeError(w, meta, http.StatusUnprocessableEntity, "invalid_payload")
+	case errors.Is(err, facade4cockpit.ErrForbidden):
+		writeError(w, meta, http.StatusForbidden, "forbidden")
+	case errors.Is(err, facade4cockpit.ErrGitHubAppNotConfigured):
+		writeError(w, meta, http.StatusServiceUnavailable, "github_app_not_configured")
+	case errors.Is(err, facade4cockpit.ErrInvalidWebhookSignature):
+		writeError(w, meta, http.StatusUnauthorized, "invalid_signature")
+	case errors.Is(err, facade4cockpit.ErrGitHubUpstream):
+		writeError(w, meta, http.StatusBadGateway, "github_upstream_error")
 	default:
 		writeError(w, meta, http.StatusInternalServerError, "internal_error")
 	}

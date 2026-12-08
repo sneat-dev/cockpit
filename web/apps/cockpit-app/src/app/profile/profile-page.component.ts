@@ -11,6 +11,11 @@ import {
   CockpitAuthService,
   clearFreshSignIn,
 } from '../auth/cockpit-auth.service';
+import { GitHubAppInstallCardComponent } from '../github/github-app-install-card.component';
+import {
+  GitHubAppInstallation,
+  GitHubAppService,
+} from '../github/github-app.service';
 import { GitHubAuditService } from '../github/github-audit.service';
 import { GitHubConnectComponent } from '../github/github-connect.component';
 import {
@@ -21,7 +26,7 @@ import {
 @Component({
   selector: 'cockpit-profile-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, GitHubConnectComponent],
+  imports: [RouterLink, GitHubConnectComponent, GitHubAppInstallCardComponent],
   template: `
     <main class="profile page-width">
       <header class="profile-header">
@@ -78,6 +83,45 @@ import {
             </div>
             @if (!current.githubId) {
               <cockpit-github-connect />
+            }
+            <hr class="provider-divider" />
+            <div class="provider-row">
+              <div>
+                <h3>Sneat.dev GitHub App</h3>
+                @if (linkedInstallations().length > 0) {
+                  <p class="muted">
+                    Installed on
+                    @for (
+                      inst of linkedInstallations();
+                      track inst.installation_id;
+                      let last = $last
+                    ) {
+                      <strong>{{ inst.account_login }}</strong
+                      >{{ last ? '' : ', ' }}
+                    }
+                  </p>
+                } @else {
+                  <p class="muted">
+                    Not installed yet. Install to unlock private repos, 5,000+
+                    req/hr, and live CodeGrapher indexing.
+                  </p>
+                }
+              </div>
+              <a
+                class="secondary-action"
+                [href]="installUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{
+                  linkedInstallations().length > 0
+                    ? 'Manage on GitHub'
+                    : 'Install Sneat.dev GitHub App'
+                }}
+              </a>
+            </div>
+            @if (linkedInstallations().length === 0) {
+              <cockpit-github-app-install-card [compact]="true" />
             }
           </section>
 
@@ -163,6 +207,7 @@ import {
     .detail-list dd { margin: .15rem 0 0; font-size: .95rem; overflow-wrap: anywhere; }
     .provider-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
     .provider-row h3 { font-size: .98rem; font-weight: 650; }
+    .provider-divider { border: 0; border-top: 1px solid var(--cockpit-border); margin: .25rem 0; }
     .theme-options, .session-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
     .theme-option, .secondary-action {
       display: inline-flex; align-items: center; gap: .45rem; min-height: 2.25rem;
@@ -180,9 +225,11 @@ import {
 export class ProfilePageComponent {
   private readonly auth = inject(CockpitAuthService);
   private readonly github = inject(GitHubAuditService);
+  private readonly githubApp = inject(GitHubAppService);
   private readonly router = inject(Router);
   protected readonly theme = inject(CockpitThemeService);
 
+  protected readonly installUrl = this.githubApp.installUrl;
   protected readonly user = this.auth.user;
   protected readonly githubId = computed(() => this.user()?.githubId);
   protected readonly githubAccount = resource({
@@ -190,6 +237,18 @@ export class ProfilePageComponent {
     loader: ({ params, abortSignal }) =>
       this.github.account(params, abortSignal),
   });
+  protected readonly appInstallations = resource({
+    params: () => this.user()?.uid,
+    loader: ({ params, abortSignal }) =>
+      this.githubApp.listInstallations(params, abortSignal),
+  });
+  protected readonly linkedInstallations = computed<
+    readonly GitHubAppInstallation[]
+  >(() =>
+    this.appInstallations.hasValue()
+      ? this.appInstallations.value().installations
+      : [],
+  );
   protected readonly signingOut = signal(false);
   protected readonly cacheNotice = signal('');
 

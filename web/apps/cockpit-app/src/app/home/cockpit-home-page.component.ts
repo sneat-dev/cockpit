@@ -13,6 +13,11 @@ import {
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
+import { GitHubAppInstallCardComponent } from '../github/github-app-install-card.component';
+import {
+  GitHubAppInstallation,
+  GitHubAppService,
+} from '../github/github-app.service';
 import { GitHubAuditService } from '../github/github-audit.service';
 import { PublicDemoRepositoriesComponent } from '../shared/root/public-demo-repositories.component';
 import { PublicRepositoryEntryComponent } from '../shared/root/public-repository-entry.component';
@@ -26,6 +31,7 @@ interface AttentionItem {
   readonly description: string;
   readonly ctaLabel: string;
   readonly ctaLink: string;
+  readonly external?: boolean;
 }
 
 interface GitHubOrgChip {
@@ -59,6 +65,7 @@ const SESSIONS_STORAGE_KEY = 'sneat.cockpit.sessions';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
+    GitHubAppInstallCardComponent,
     PublicDemoRepositoriesComponent,
     PublicRepositoryEntryComponent,
     MyMachinesComponent,
@@ -71,11 +78,26 @@ export class CockpitHomePageComponent {
   private readonly auth = inject(CockpitAuthService);
   private readonly fleet = inject(PersonalMachinesService);
   private readonly github = inject(GitHubAuditService);
+  private readonly githubApp = inject(GitHubAppService);
 
   protected readonly machines = rxResource({
     params: () => this.auth.user()?.uid,
     stream: ({ params }) => this.fleet.list(params),
   });
+
+  protected readonly appInstallations = resource({
+    params: () => this.auth.user()?.uid,
+    loader: ({ params, abortSignal }) =>
+      this.githubApp.listInstallations(params, abortSignal),
+  });
+
+  protected readonly linkedInstallations = computed<
+    readonly GitHubAppInstallation[]
+  >(() =>
+    this.appInstallations.hasValue()
+      ? this.appInstallations.value().installations
+      : [],
+  );
 
   protected readonly githubId = computed(() => this.auth.user()?.githubId);
   protected readonly githubConnected = computed(() => Boolean(this.githubId()));
@@ -402,6 +424,21 @@ export class CockpitHomePageComponent {
           'Link your GitHub account to browse your organizations, repositories, and branches from Cockpit.',
         ctaLabel: 'Connect GitHub',
         ctaLink: '/repositories',
+      });
+    } else if (
+      this.appInstallations.hasValue() &&
+      this.appInstallations.value().configured &&
+      this.appInstallations.value().installations.length === 0
+    ) {
+      items.push({
+        id: 'install-github-app',
+        severity: 'action',
+        title: 'Install the Sneat.dev GitHub App',
+        description:
+          'Connect your organizations for private repos, 5,000+ req/hr, live CodeGrapher indexing, and real-time PR & check alerts.',
+        ctaLabel: 'Install GitHub App',
+        ctaLink: this.githubApp.installUrl,
+        external: true,
       });
     }
     return items;

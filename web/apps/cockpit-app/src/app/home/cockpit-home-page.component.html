@@ -59,9 +59,20 @@
                   <h3>{{ item.title }}</h3>
                   <p>{{ item.description }}</p>
                 </div>
-                <a class="secondary-action" [routerLink]="item.ctaLink">
-                  {{ item.ctaLabel }}
-                </a>
+                @if (item.external) {
+                  <a
+                    class="secondary-action"
+                    [href]="item.ctaLink"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {{ item.ctaLabel }}
+                  </a>
+                } @else {
+                  <a class="secondary-action" [routerLink]="item.ctaLink">
+                    {{ item.ctaLabel }}
+                  </a>
+                }
               </li>
             }
           </ul>
@@ -355,6 +366,11 @@
             }
           </ul>
         }
+
+        <cockpit-github-app-install-card
+          [compact]="true"
+          [installations]="linkedInstallations()"
+        />
 
         <div class="panel-footer-link">
           <a routerLink="/repositories">
