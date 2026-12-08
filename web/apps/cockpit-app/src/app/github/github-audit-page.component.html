@@ -46,6 +46,10 @@
         </button>
       </section>
     } @else if (self.hasValue()) {
+      <cockpit-github-app-install-card
+        [installations]="linkedInstallations()"
+      />
+
       <section class="controls-section" aria-label="Organization filter and search">
         <div class="org-bar" role="group" aria-label="Organizations">
           <button
@@ -115,6 +119,29 @@
               </button>
             }
           }
+          @for (org of extraAppAccounts(); track org.login) {
+            <button
+              type="button"
+              class="org-pill"
+              [attr.aria-pressed]="selectedOrg() === org.login"
+              (click)="selectOrg(org.login)"
+            >
+              <span>{{ org.login }}</span>
+              @if (orgStats()[org.login]; as stat) {
+                <span class="tab-count" title="Repositories">
+                  {{ stat.repos }}{{ stat.more ? '+' : '' }}
+                </span>
+                @if (stat.attention > 0) {
+                  <span
+                    class="tab-attention"
+                    [title]="stat.attention + ' open items needing attention'"
+                  >
+                    {{ stat.attention }}
+                  </span>
+                }
+              }
+            </button>
+          }
           @if (orgPage() > 1) {
             <button
               type="button"
@@ -174,11 +201,11 @@
           </button>
         </div>
 
-        @if (!extraOrgs() || orgs.error()) {
+        @if (!hasAppInstallations() && (!extraOrgs() || orgs.error())) {
           <div class="inline-notice">
             <p>
-              Only public organizations are shown. Missing an organization or
-              private repo?
+              Using public GitHub browsing. Prefer a quick read-only OAuth
+              check for hidden org memberships instead?
             </p>
             <button
               type="button"

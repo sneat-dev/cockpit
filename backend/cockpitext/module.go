@@ -186,6 +186,11 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		Spaces:           spacesAdapter,
 		Accounts:         NewFirebaseAccountStatus(),
 		MinSchemaVersion: minSchema,
+		GitHubApp: facade4cockpit.GitHubAppConfig{
+			AppID:         defaultEnvLookup(const4cockpit.EnvGitHubAppID),
+			PrivateKeyPEM: defaultEnvLookup(const4cockpit.EnvGitHubAppPrivateKey),
+			WebhookSecret: defaultEnvLookup(const4cockpit.EnvGitHubWebhookSecret),
+		},
 	})
 	if err != nil {
 		if closer != nil {

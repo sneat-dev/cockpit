@@ -68,6 +68,15 @@ export const appRoutes: Route[] = [
     title: 'Repositories · Sneat Cockpit',
   },
   {
+    path: 'github-app/setup',
+    canActivate: [cockpitAuthGuard],
+    loadComponent: () =>
+      import('./github/github-app-setup-page.component').then(
+        (m) => m.GitHubAppSetupPageComponent,
+      ),
+    title: 'Connect Sneat.dev GitHub App · Sneat Cockpit',
+  },
+  {
     path: 'onboarding',
     loadComponent: () =>
       import('./onboarding/onboarding-page.component').then(

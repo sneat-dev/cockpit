@@ -19,6 +19,12 @@ import { GitHubSignInComponent } from '../auth/github-sign-in.component';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { repositoryCommands } from '../explore/repository-navigation.service';
 import { PublicRepositoryEntryComponent } from '../shared/root/public-repository-entry.component';
+import { GitHubAppInstallCardComponent } from './github-app-install-card.component';
+import {
+  GitHubAppInstallation,
+  GitHubAppRepository,
+  GitHubAppService,
+} from './github-app.service';
 import {
   GitHubAccount,
   GitHubAuditService,
@@ -40,6 +46,7 @@ export interface OrgRepoGroup {
   selector: 'cockpit-github-audit-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    GitHubAppInstallCardComponent,
     GitHubConnectComponent,
     GitHubSignInComponent,
     RouterLink,
@@ -53,6 +60,7 @@ export interface OrgRepoGroup {
 })
 export class GitHubAuditPageComponent {
   private readonly api = inject(GitHubAuditService);
+  private readonly githubApp = inject(GitHubAppService);
   private readonly auth = inject(CockpitAuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly queryParams = toSignal(this.route.queryParamMap, {
@@ -60,9 +68,41 @@ export class GitHubAuditPageComponent {
   });
 
   protected readonly status = this.auth.status;
+  protected readonly userUid = computed(() => this.auth.user()?.uid);
   protected readonly repositoryCommands = repositoryCommands;
   protected readonly connectedUid = signal('');
   protected readonly dismissedConnectedNotice = signal(false);
+
+  protected readonly appInstallations = resource({
+    params: () => {
+      const uid = this.userUid();
+      return uid ? { uid, refresh: this.refreshNonce() } : undefined;
+    },
+    loader: ({ params, abortSignal }) =>
+      this.githubApp.listInstallations(params.uid, abortSignal),
+  });
+
+  protected readonly linkedInstallations = computed<
+    readonly GitHubAppInstallation[]
+  >(() =>
+    this.appInstallations.hasValue()
+      ? this.appInstallations.value().installations
+      : [],
+  );
+
+  protected readonly hasAppInstallations = computed(
+    () => this.linkedInstallations().some((inst) => !inst.suspended),
+  );
+
+  protected readonly appRepos = resource({
+    params: () => {
+      const uid = this.userUid();
+      if (!uid || !this.hasAppInstallations()) return undefined;
+      return { uid, refresh: this.refreshNonce() };
+    },
+    loader: ({ params, abortSignal }) =>
+      this.githubApp.listRepositories(params.uid, abortSignal),
+  });
   protected readonly identity = (repo: GitHubRepo) => ({
     host: 'github.com',
     org: repo.owner.login,
@@ -124,16 +164,63 @@ export class GitHubAuditPageComponent {
   });
 
   protected readonly allAccounts = computed<GitHubAccount[]>(() => {
-    if (!this.self.hasValue()) return [];
-    const personal = this.self.value();
-    const orgList: GitHubAccount[] = this.orgs.hasValue()
-      ? this.orgs.value().rows.map((org) => ({
-          login: org.login,
-          type: 'Organization' as const,
-        }))
-      : [];
-    return [personal, ...orgList];
+    const accounts: GitHubAccount[] = [];
+    const seen = new Set<string>();
+    const add = (acc: GitHubAccount) => {
+      const key = acc.login.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        accounts.push(acc);
+      }
+    };
+    if (this.self.hasValue()) {
+      add(this.self.value());
+    }
+    if (this.orgs.hasValue()) {
+      for (const org of this.orgs.value().rows) {
+        add({ login: org.login, type: 'Organization' });
+      }
+    }
+    if (this.appRepos.hasValue() && this.appRepos.value()) {
+      for (const inst of this.appRepos.value()!.installations) {
+        if (!inst.suspended) {
+          add({ login: inst.account_login, type: inst.account_type });
+        }
+      }
+    }
+    return accounts;
   });
+
+  protected readonly extraAppAccounts = computed<GitHubAccount[]>(() => {
+    const publicLogins = new Set<string>();
+    if (this.self.hasValue()) {
+      publicLogins.add(this.self.value().login.toLowerCase());
+    }
+    if (this.orgs.hasValue()) {
+      for (const org of this.orgs.value().rows) {
+        publicLogins.add(org.login.toLowerCase());
+      }
+    }
+    return this.allAccounts().filter(
+      (acc) => !publicLogins.has(acc.login.toLowerCase()),
+    );
+  });
+
+  private mapAppRepo(repo: GitHubAppRepository): GitHubRepo {
+    return {
+      name: repo.name,
+      owner: { login: repo.owner },
+      description: repo.description ?? null,
+      language: repo.language ?? null,
+      open_issues_count: repo.open_issues_count,
+      stargazers_count: repo.stargazers_count,
+      private: repo.private,
+      archived: repo.archived,
+      fork: repo.fork,
+      default_branch: repo.default_branch,
+      pushed_at: repo.pushed_at ?? null,
+    };
+  }
 
   protected readonly selectedOrg = linkedSignal<string>(() => {
     const requested = this.queryParams().get('org')?.trim();
@@ -179,13 +266,36 @@ export class GitHubAuditPageComponent {
         expanded: this.extraOrgs(),
         orgPage: this.orgPage(),
         refresh: this.refreshNonce(),
+        appData: this.appRepos.hasValue() ? this.appRepos.value() : null,
       };
     },
     loader: async ({ params, abortSignal }): Promise<OrgRepoGroup[]> => {
+      const appByOwner = new Map<string, GitHubRepo[]>();
+      if (params.appData) {
+        for (const repo of params.appData.repositories) {
+          const key = repo.owner.toLowerCase();
+          const list = appByOwner.get(key) ?? [];
+          list.push(this.mapAppRepo(repo));
+          appByOwner.set(key, list);
+        }
+      }
+      const installedOwners = new Set(
+        (params.appData?.installations ?? [])
+          .filter((inst) => !inst.suspended)
+          .map((inst) => inst.account_login.toLowerCase()),
+      );
+
       const settled = await Promise.allSettled(
-        params.accounts.map((account) =>
-          this.api.repos(account, 1, abortSignal, params.refresh > 0),
-        ),
+        params.accounts.map((account) => {
+          const ownerKey = account.login.toLowerCase();
+          if (installedOwners.has(ownerKey)) {
+            return Promise.resolve({
+              rows: appByOwner.get(ownerKey) ?? [],
+              more: false,
+            });
+          }
+          return this.api.repos(account, 1, abortSignal, params.refresh > 0);
+        }),
       );
       return params.accounts.map((account, index) => {
         const result = settled[index];
@@ -214,16 +324,34 @@ export class GitHubAuditPageComponent {
     params: () => {
       const account = this.selectedAccount();
       return account
-        ? { account, page: this.repoPage(), refresh: this.refreshNonce() }
+        ? {
+            account,
+            page: this.repoPage(),
+            refresh: this.refreshNonce(),
+            appData: this.appRepos.hasValue() ? this.appRepos.value() : null,
+          }
         : undefined;
     },
-    loader: ({ params, abortSignal }) =>
-      this.api.repos(
+    loader: ({ params, abortSignal }) => {
+      const ownerKey = params.account.login.toLowerCase();
+      const installed = (params.appData?.installations ?? []).some(
+        (inst) => !inst.suspended && inst.account_login.toLowerCase() === ownerKey,
+      );
+      if (installed && params.appData) {
+        return Promise.resolve({
+          rows: params.appData.repositories
+            .filter((r) => r.owner.toLowerCase() === ownerKey)
+            .map((r) => this.mapAppRepo(r)),
+          more: false,
+        });
+      }
+      return this.api.repos(
         params.account,
         params.page,
         abortSignal,
         params.refresh > 0,
-      ),
+      );
+    },
   });
 
   protected readonly hasActiveFilters = computed(
@@ -321,10 +449,42 @@ export class GitHubAuditPageComponent {
   protected readonly branches = resource({
     params: () => {
       const repo = this.repo();
-      return repo ? { repo, page: this.branchPage() } : undefined;
+      return repo
+        ? {
+            repo,
+            page: this.branchPage(),
+            uid: this.userUid(),
+            useApp: this.linkedInstallations().some(
+              (inst) =>
+                !inst.suspended &&
+                inst.account_login.toLowerCase() ===
+                  repo.owner.login.toLowerCase(),
+            ),
+          }
+        : undefined;
     },
-    loader: ({ params: { repo, page }, abortSignal }) =>
-      this.api.branches(repo.owner.login, repo.name, page, abortSignal),
+    loader: async ({ params: { repo, page, uid, useApp }, abortSignal }) => {
+      if (useApp && uid) {
+        const appResult = await this.githubApp.listBranches(
+          uid,
+          repo.owner.login,
+          repo.name,
+          page,
+          abortSignal,
+        );
+        if (appResult) {
+          return {
+            rows: appResult.branches.map((b) => ({
+              name: b.name,
+              protected: b.protected,
+              commit: { sha: b.commit_sha },
+            })),
+            more: appResult.has_more,
+          };
+        }
+      }
+      return this.api.branches(repo.owner.login, repo.name, page, abortSignal);
+    },
   });
 
   protected readonly selectedBranch = linkedSignal<GitHubBranch | undefined>(

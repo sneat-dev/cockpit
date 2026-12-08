@@ -19,9 +19,14 @@ const (
 	RoutePrefix           = "/v0/cockpit"
 	PathConnectGrant      = "/v0/cockpit/connect/grant"
 	PathConnectDecide     = "/v0/cockpit/connect/decide"
-	PathSavedRepositories = "/v0/cockpit/preferences/repositories"
-	PathThemePreference   = "/v0/cockpit/preferences/theme"
-	PathSpaces            = "/v0/cockpit/spaces"
+	PathSavedRepositories       = "/v0/cockpit/preferences/repositories"
+	PathThemePreference         = "/v0/cockpit/preferences/theme"
+	PathSpaces                  = "/v0/cockpit/spaces"
+	PathGitHubWebhook           = "/v0/cockpit/github/webhook"
+	PathGitHubInstallations     = "/v0/cockpit/github/installations"
+	PathGitHubInstallationsLink = "/v0/cockpit/github/installations/link"
+	PathGitHubRepositories      = "/v0/cockpit/github/repositories"
+	PathGitHubReposPrefix       = "/v0/cockpit/github/repos/"
 )
 
 // Environment variable and HTTP header names.
@@ -30,23 +35,33 @@ const (
 	EnvMachineCredentialPepper = "COCKPIT_MACHINE_CREDENTIAL_PEPPER"
 	EnvMinSchemaVersion        = "COCKPIT_MIN_SCHEMA_VERSION"
 	EnvAllowLocalHosts         = "COCKPIT_ALLOW_LOCAL_HOSTS"
+	EnvGitHubAppID             = "SNEAT_DEV_GITHUB_APP_ID"
+	EnvGitHubAppPrivateKey     = "SNEAT_DEV_GITHUB_APP_PRIVATE_KEY"
+	EnvGitHubWebhookSecret     = "SNEAT_DEV_GITHUB_WEBHOOK_SECRET"
+	DefaultGitHubAppID         = "6107681"
 	HeaderOriginSecret         = "X-Cockpit-Origin-Secret"
 	HeaderCFConnectingIP       = "CF-Connecting-IP"
+	HeaderGitHubEvent          = "X-GitHub-Event"
+	HeaderGitHubDelivery       = "X-GitHub-Delivery"
+	HeaderGitHubSignature256   = "X-Hub-Signature-256"
 )
 
 // Firestore database and collection names.
 const (
-	FirestoreDatabaseID       = "sneat"
-	SpacesCollection          = "spaces"
-	ExtCollection             = "ext"
-	GrantsCollection          = "cockpit_grants"
-	CredentialsCollection     = "cockpit_credentials"
-	MachinesCollection        = "machines"
-	SharesCollection          = "shares"
-	SnapshotsCollection       = "snapshots"
-	SnapshotHistoryCollection = "cockpit_snapshot_history"
-	AuditCollection           = "audit"
-	LatestSnapshotID          = "latest"
+	FirestoreDatabaseID               = "sneat"
+	SpacesCollection                  = "spaces"
+	ExtCollection                     = "ext"
+	GrantsCollection                  = "cockpit_grants"
+	CredentialsCollection             = "cockpit_credentials"
+	MachinesCollection                = "machines"
+	SharesCollection                  = "shares"
+	SnapshotsCollection               = "snapshots"
+	SnapshotHistoryCollection         = "cockpit_snapshot_history"
+	AuditCollection                   = "audit"
+	LatestSnapshotID                  = "latest"
+	CollectionGitHubInstallations     = "cockpit_github_installations"
+	CollectionUserGitHubInstallations = "cockpit_user_github_installations"
+	CollectionGitHubRepoStates        = "cockpit_github_repo_states"
 )
 
 // Credential, grant, and retention constants.
@@ -74,6 +89,8 @@ const (
 	// MaxCleanupBatchSize bounds the number of deletes per Firestore transaction
 	// (safely under Firestore's 500-operation transaction limit).
 	MaxCleanupBatchSize = 400
+	// MaxGitHubWebhookBytes caps incoming GitHub webhook payloads at 1 MiB.
+	MaxGitHubWebhookBytes = 1 << 20
 )
 
 // Rate limit constants (cockpit-ingest#req:rate-limits).

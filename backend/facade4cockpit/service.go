@@ -23,6 +23,7 @@ type Config struct {
 	AccountStatusCacheTTL time.Duration
 	Limiter               Limiter
 	MinSchemaVersion      int
+	GitHubApp             GitHubAppConfig
 }
 
 // Service implements Cockpit enrollment, approval, credentials, snapshots, and heartbeats.
@@ -36,6 +37,7 @@ type Service struct {
 	accountCache     *CachedAccountStatus
 	limiter          Limiter
 	minSchemaVersion int
+	githubApp        *githubAppClient
 }
 
 // NewService constructs a validated Service.
@@ -88,6 +90,7 @@ func NewService(cfg Config) (*Service, error) {
 		accountCache:     accountCache,
 		limiter:          limiter,
 		minSchemaVersion: minSchema,
+		githubApp:        newGitHubAppClient(cfg.GitHubApp),
 	}, nil
 }
 

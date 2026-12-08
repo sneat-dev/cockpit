@@ -17,4 +17,8 @@ var (
 	ErrDetailExceedsMachine     = errors.New("cockpit: detail exceeds machine level")
 	ErrTaskKeyMismatch          = errors.New("cockpit: task_key_id mismatch")
 	ErrPayloadTooLarge          = errors.New("cockpit: payload too large")
+	ErrForbidden                = errors.New("cockpit: forbidden")
+	ErrGitHubAppNotConfigured   = errors.New("cockpit: github app not configured")
+	ErrInvalidWebhookSignature  = errors.New("cockpit: invalid webhook signature")
+	ErrGitHubUpstream           = errors.New("cockpit: github upstream error")
 )
