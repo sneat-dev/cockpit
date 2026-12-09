@@ -25,11 +25,33 @@ func (h *Handler) handleGitHubWebhook(w http.ResponseWriter, r *http.Request, me
 	deliveryID := r.Header.Get(const4cockpit.HeaderGitHubDelivery)
 	signature := r.Header.Get(const4cockpit.HeaderGitHubSignature256)
 
-	if err := h.service.HandleGitHubWebhook(r.Context(), eventType, deliveryID, signature, body); err != nil {
+	res, err := h.service.HandleGitHubWebhook(r.Context(), eventType, deliveryID, signature, body)
+	if err != nil {
 		h.writeServiceError(w, meta, err)
 		return
 	}
+	if !res.Handled {
+		h.logger.InfoContext(r.Context(), "cockpit github webhook discarded",
+			"event_type", sanitizeLogValue(res.EventType, 64),
+			"action", sanitizeLogValue(res.Action, 64),
+			"delivery_id", sanitizeLogValue(deliveryID, 64),
+		)
+	}
 	writeJSON(w, meta, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func sanitizeLogValue(v string, maxLen int) string {
+	v = strings.TrimSpace(v)
+	v = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, v)
+	if len(v) > maxLen {
+		return v[:maxLen]
+	}
+	return v
 }
 
 func (h *Handler) handleGitHubInstallations(w http.ResponseWriter, r *http.Request, meta *requestMeta) {

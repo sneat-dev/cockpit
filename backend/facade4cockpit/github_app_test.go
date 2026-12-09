@@ -158,14 +158,14 @@ func TestGitHubWebhookLifecycleAndPushIndexer(t *testing.T) {
 	ctx := t.Context()
 
 	// Invalid signature is rejected.
-	if err := svc.HandleGitHubWebhook(ctx, "ping", "d-0", "sha256=bad", []byte(`{}`)); !errors.Is(err, facade4cockpit.ErrInvalidWebhookSignature) {
+	if _, err := svc.HandleGitHubWebhook(ctx, "ping", "d-0", "sha256=bad", []byte(`{}`)); !errors.Is(err, facade4cockpit.ErrInvalidWebhookSignature) {
 		t.Fatalf("expected ErrInvalidWebhookSignature, got %v", err)
 	}
 
 	// installation created -> stored.
 	createdPayload := []byte(`{"action":"created","installation":{"id":9001,"account":{"id":42,"login":"sneat-dev","type":"Organization"},"repository_selection":"all"}}`)
-	if err := svc.HandleGitHubWebhook(ctx, "installation", "d-1", signWebhook(secret, createdPayload), createdPayload); err != nil {
-		t.Fatalf("installation created: %v", err)
+	if res, err := svc.HandleGitHubWebhook(ctx, "installation", "d-1", signWebhook(secret, createdPayload), createdPayload); err != nil || !res.Handled {
+		t.Fatalf("installation created: res=%+v err=%v", res, err)
 	}
 	inst, found, err := dal4cockpit.GetGitHubInstallation(ctx, db, 9001)
 	if err != nil || !found || inst.AccountLogin != "sneat-dev" || inst.Suspended {
@@ -174,8 +174,8 @@ func TestGitHubWebhookLifecycleAndPushIndexer(t *testing.T) {
 
 	// installation suspend -> marked suspended.
 	suspendPayload := []byte(`{"action":"suspend","installation":{"id":9001,"account":{"id":42,"login":"sneat-dev","type":"Organization"},"repository_selection":"all"}}`)
-	if err := svc.HandleGitHubWebhook(ctx, "installation", "d-2", signWebhook(secret, suspendPayload), suspendPayload); err != nil {
-		t.Fatalf("installation suspend: %v", err)
+	if res, err := svc.HandleGitHubWebhook(ctx, "installation", "d-2", signWebhook(secret, suspendPayload), suspendPayload); err != nil || !res.Handled {
+		t.Fatalf("installation suspend: res=%+v err=%v", res, err)
 	}
 	inst, _, _ = dal4cockpit.GetGitHubInstallation(ctx, db, 9001)
 	if !inst.Suspended {
@@ -184,8 +184,8 @@ func TestGitHubWebhookLifecycleAndPushIndexer(t *testing.T) {
 
 	// push -> updates repo event state and invokes PushIndexer.
 	pushPayload := []byte(`{"ref":"refs/heads/main","before":"aaa","after":"bbb123","installation":{"id":9001},"repository":{"name":"cockpit","full_name":"sneat-dev/cockpit","default_branch":"main","owner":{"login":"sneat-dev"}}}`)
-	if err := svc.HandleGitHubWebhook(ctx, "push", "d-3", signWebhook(secret, pushPayload), pushPayload); err != nil {
-		t.Fatalf("push webhook: %v", err)
+	if res, err := svc.HandleGitHubWebhook(ctx, "push", "d-3", signWebhook(secret, pushPayload), pushPayload); err != nil || !res.Handled {
+		t.Fatalf("push webhook: res=%+v err=%v", res, err)
 	}
 	state, found, err := dal4cockpit.GetGitHubRepoState(ctx, db, "sneat-dev", "cockpit")
 	if err != nil || !found || state.LastPushSHA != "bbb123" || state.LastWebhookEvent != "push" {
@@ -197,22 +197,32 @@ func TestGitHubWebhookLifecycleAndPushIndexer(t *testing.T) {
 
 	// pull_request opened & check_suite failure.
 	prPayload := []byte(`{"action":"opened","repository":{"name":"cockpit","owner":{"login":"sneat-dev"}}}`)
-	if err := svc.HandleGitHubWebhook(ctx, "pull_request", "d-4", signWebhook(secret, prPayload), prPayload); err != nil {
-		t.Fatalf("pull_request webhook: %v", err)
+	if res, err := svc.HandleGitHubWebhook(ctx, "pull_request", "d-4", signWebhook(secret, prPayload), prPayload); err != nil || !res.Handled {
+		t.Fatalf("pull_request webhook: res=%+v err=%v", res, err)
 	}
 	csPayload := []byte(`{"action":"completed","check_suite":{"conclusion":"failure"},"repository":{"name":"cockpit","owner":{"login":"sneat-dev"}}}`)
-	if err := svc.HandleGitHubWebhook(ctx, "check_suite", "d-5", signWebhook(secret, csPayload), csPayload); err != nil {
-		t.Fatalf("check_suite webhook: %v", err)
+	if res, err := svc.HandleGitHubWebhook(ctx, "check_suite", "d-5", signWebhook(secret, csPayload), csPayload); err != nil || !res.Handled {
+		t.Fatalf("check_suite webhook: res=%+v err=%v", res, err)
 	}
 	state, _, _ = dal4cockpit.GetGitHubRepoState(ctx, db, "sneat-dev", "cockpit")
 	if state.OpenPRCount != 1 || state.FailingCheckCount != 1 {
 		t.Fatalf("expected OpenPRCount=1 FailingCheckCount=1, got %+v", state)
 	}
 
+	// Unhandled event -> acknowledged (err=nil) and marked Handled=false with action extracted.
+	starPayload := []byte(`{"action":"created","starred_at":"2026-12-07T15:00:00Z"}`)
+	starRes, err := svc.HandleGitHubWebhook(ctx, "star", "d-star", signWebhook(secret, starPayload), starPayload)
+	if err != nil {
+		t.Fatalf("unhandled star webhook: %v", err)
+	}
+	if starRes.Handled || starRes.EventType != "star" || starRes.Action != "created" {
+		t.Fatalf("unhandled star result=%+v want Handled=false EventType=star Action=created", starRes)
+	}
+
 	// installation deleted -> removed.
 	delPayload := []byte(`{"action":"deleted","installation":{"id":9001,"account":{"id":42,"login":"sneat-dev","type":"Organization"}}}`)
-	if err := svc.HandleGitHubWebhook(ctx, "installation", "d-6", signWebhook(secret, delPayload), delPayload); err != nil {
-		t.Fatalf("installation deleted: %v", err)
+	if res, err := svc.HandleGitHubWebhook(ctx, "installation", "d-6", signWebhook(secret, delPayload), delPayload); err != nil || !res.Handled {
+		t.Fatalf("installation deleted: res=%+v err=%v", res, err)
 	}
 	if _, found, _ := dal4cockpit.GetGitHubInstallation(ctx, db, 9001); found {
 		t.Fatal("expected deleted installation to be removed")

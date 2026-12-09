@@ -253,38 +253,52 @@ type GitHubBranchesResponse struct {
 	Branches []GitHubBranchSummary `json:"branches"`
 }
 
+// GitHubWebhookResult summarizes how HandleGitHubWebhook disposed of a verified event.
+type GitHubWebhookResult struct {
+	EventType string
+	Action    string
+	Handled   bool
+}
+
 // HandleGitHubWebhook validates the HMAC signature and processes a Sneat.dev GitHub App webhook.
-func (s *Service) HandleGitHubWebhook(ctx context.Context, eventType, deliveryID, signature string, payload []byte) error {
+func (s *Service) HandleGitHubWebhook(ctx context.Context, eventType, deliveryID, signature string, payload []byte) (GitHubWebhookResult, error) {
 	if !s.githubApp.isWebhookConfigured() {
-		return ErrGitHubAppNotConfigured
+		return GitHubWebhookResult{}, ErrGitHubAppNotConfigured
 	}
 	if !VerifyGitHubWebhookSignature(s.githubApp.webhookSecret, payload, signature) {
-		return ErrInvalidWebhookSignature
+		return GitHubWebhookResult{}, ErrInvalidWebhookSignature
 	}
 	eventType = strings.ToLower(strings.TrimSpace(eventType))
 	now := s.clock.Now().UTC()
+	res := GitHubWebhookResult{EventType: eventType, Handled: true}
 
 	switch eventType {
 	case "ping":
-		return nil
+		return res, nil
 	case "installation":
-		return s.handleInstallationWebhook(ctx, payload, now)
+		return res, s.handleInstallationWebhook(ctx, payload, now)
 	case "installation_repositories":
-		return s.handleInstallationRepositoriesWebhook(ctx, payload, now)
+		return res, s.handleInstallationRepositoriesWebhook(ctx, payload, now)
 	case "push":
-		return s.handlePushWebhook(ctx, deliveryID, payload, now)
+		return res, s.handlePushWebhook(ctx, deliveryID, payload, now)
 	case "create", "delete":
-		return s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
+		return res, s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
 	case "pull_request":
-		return s.handlePullRequestWebhook(ctx, deliveryID, payload, now)
+		return res, s.handlePullRequestWebhook(ctx, deliveryID, payload, now)
 	case "pull_request_review":
-		return s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
+		return res, s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
 	case "check_suite":
-		return s.handleCheckSuiteWebhook(ctx, deliveryID, payload, now)
+		return res, s.handleCheckSuiteWebhook(ctx, deliveryID, payload, now)
 	case "repository":
-		return s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
+		return res, s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
 	default:
-		return nil
+		var env struct {
+			Action string `json:"action"`
+		}
+		_ = json.Unmarshal(payload, &env)
+		res.Action = strings.ToLower(strings.TrimSpace(env.Action))
+		res.Handled = false
+		return res, nil
 	}
 }
 

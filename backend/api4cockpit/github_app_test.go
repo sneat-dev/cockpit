@@ -1,6 +1,7 @@
 package api4cockpit_test
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -9,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -112,9 +114,11 @@ func TestGitHubAppRoutesEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
+	var logBuf bytes.Buffer
 	handler := api4cockpit.NewHandler(api4cockpit.HandlerOptions{
 		Service: svc,
 		Viewer:  headerViewer{},
+		Logger:  slog.New(slog.NewJSONHandler(&logBuf, nil)),
 	})
 
 	do := func(method, path, user, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -147,6 +151,33 @@ func TestGitHubAppRoutesEndToEnd(t *testing.T) {
 		const4cockpit.HeaderGitHubSignature256: sig,
 	}); rec.Code != http.StatusOK {
 		t.Fatalf("signed webhook status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(logBuf.String(), "cockpit github webhook discarded") {
+		t.Fatalf("handled ping event should not emit discarded log: %s", logBuf.String())
+	}
+
+	// Signed unhandled webhook returns 200 OK and emits dedicated searchable log line.
+	starPayload := `{"action":"created"}`
+	starMac := hmac.New(sha256.New, []byte(webhookSecret))
+	_, _ = starMac.Write([]byte(starPayload))
+	starSig := "sha256=" + hex.EncodeToString(starMac.Sum(nil))
+	if rec := do(http.MethodPost, const4cockpit.PathGitHubWebhook, "", starPayload, map[string]string{
+		const4cockpit.HeaderGitHubEvent:        "star",
+		const4cockpit.HeaderGitHubDelivery:     "deliv-star-1",
+		const4cockpit.HeaderGitHubSignature256: starSig,
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("signed unhandled webhook status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	logs := logBuf.String()
+	for _, want := range []string{
+		`"msg":"cockpit github webhook discarded"`,
+		`"event_type":"star"`,
+		`"action":"created"`,
+		`"delivery_id":"deliv-star-1"`,
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("expected discarded webhook log to contain %s, got: %s", want, logs)
+		}
 	}
 
 	// Unauthenticated viewer routes -> 401.
