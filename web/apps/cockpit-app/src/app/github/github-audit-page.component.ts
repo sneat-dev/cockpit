@@ -271,12 +271,19 @@ export class GitHubAuditPageComponent {
     this.githubId();
     return this.queryParams().get('org')?.trim() || 'all';
   });
+  private readonly checkingOwners = computed(
+    () =>
+      this.orgs.isLoading() ||
+      this.appInstallations.isLoading() ||
+      this.appRepos.isLoading(),
+  );
+
   protected readonly selectedOrg = computed(() => {
     const requested = this.requestedOrg().toLowerCase();
     if (requested === 'all') return 'all';
     return (
       this.allAccounts().find((acc) => acc.login.toLowerCase() === requested)
-        ?.login ?? 'all'
+        ?.login ?? (this.checkingOwners() ? this.requestedOrg() : 'all')
     );
   });
 
@@ -311,8 +318,20 @@ export class GitHubAuditPageComponent {
     return byOwner;
   });
 
+  private readonly retries = linkedSignal(() => {
+    this.refreshNonce();
+    return new Map<string, number>();
+  });
+
+  protected retryOwner(login: string) {
+    this.retries.update((counts) =>
+      new Map(counts).set(login, (counts.get(login) ?? 0) + 1),
+    );
+  }
+
   private readonly requests = computed(() => {
     const selected = this.selectedAccount();
+    if (!selected && this.selectedOrg() !== 'all') return [];
     const accounts = selected ? [selected] : this.allAccounts();
     const page = selected ? this.repoPage() : 1;
     const refresh = this.refreshNonce();
@@ -321,9 +340,14 @@ export class GitHubAuditPageComponent {
       page,
       refresh,
       installed: this.installedRows().get(account.login.toLowerCase()),
-      key: [this.githubId(), account.type, account.login, page, refresh].join(
-        ':',
-      ),
+      key: [
+        this.githubId(),
+        account.type,
+        account.login,
+        page,
+        refresh,
+        this.retries().get(account.login) ?? 0,
+      ].join(':'),
     }));
   });
 
@@ -397,7 +421,7 @@ export class GitHubAuditPageComponent {
   protected readonly refreshing = computed(
     () =>
       this.self.isLoading() ||
-      this.orgs.isLoading() ||
+      this.checkingOwners() ||
       this.groups().some((group) => group.loading),
   );
 
@@ -487,12 +511,14 @@ export class GitHubAuditPageComponent {
             repo,
             page: this.branchPage(),
             uid: this.userUid(),
-            useApp: this.linkedInstallations().some(
-              (inst) =>
-                !inst.suspended &&
-                inst.account_login.toLowerCase() ===
-                  repo.owner.login.toLowerCase(),
-            ),
+            useApp:
+              repo.private ||
+              this.linkedInstallations().some(
+                (inst) =>
+                  !inst.suspended &&
+                  inst.account_login.toLowerCase() ===
+                    repo.owner.login.toLowerCase(),
+              ),
           }
         : undefined;
     },
@@ -516,6 +542,10 @@ export class GitHubAuditPageComponent {
           };
         }
       }
+      if (repo.private)
+        throw new Error(
+          'Could not load private branches through the GitHub App.',
+        );
       return this.api.branches(repo.owner.login, repo.name, page, abortSignal);
     },
   });
@@ -575,6 +605,15 @@ export class GitHubAuditPageComponent {
 
   constructor() {
     this.watchPublicPages();
+    effect(() => {
+      const active = this.repo();
+      if (!active?.private || this.checkingOwners()) return;
+      const verified = this.installedRows().get(
+        active.owner.login.toLowerCase(),
+      );
+      if (!verified?.some((row) => row.name === active.name))
+        this.repo.set(undefined);
+    });
     effect(() => {
       const active = this.repo();
       if (!active || !this.branches.hasValue() || this.branchPage() !== 1)

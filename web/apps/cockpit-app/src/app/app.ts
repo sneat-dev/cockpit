@@ -1,8 +1,8 @@
-import { RepositoryPreviewService } from './github/repository-preview.service';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { IonApp } from '@ionic/angular/ion-app';
 import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { BaseAppComponent } from '@sneat/app';
+import { RepositoryPreviewService } from './github/repository-preview.service';
 import { CockpitHeaderComponent } from './shared/cockpit-header.component';
 
 @Component({

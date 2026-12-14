@@ -242,6 +242,8 @@ export class GitHubAppService {
       scope &&
       scope === this.previews.scope() &&
       !init.signal?.aborted &&
+      (endpoint === '/cockpit/github/installations' ||
+        endpoint === '/cockpit/github/repositories') &&
       [401, 403, 404].includes(response.status)
     ) {
       this.previews.clear();

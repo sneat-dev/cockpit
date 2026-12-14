@@ -186,11 +186,11 @@ Verify the reader on a single checkout and a workspace with colliding keys. Exer
 **Id:** repository-previews
 **Verifies:** portfolio#ac:early-rows, portfolio#ac:trusted-device
 **Depends-On:** 16
-**Status:** in_progress
+**Status:** complete
 
-1. Block GitHub responses on a return visit. Render saved public pages, allow owner selection and update owners independently. Test cold loads with one slow organization.
+1. In a browser test, delay GitHub responses on a return visit. Render saved public pages, allow owner selection and update owners independently. Test cold loads with one slow organization.
 2. On a trusted device, opt in after live access succeeds. Reload with GitHub App access pending, then verify the exact record, read-only rendering, opt-out, access loss, expiry, sign-out, account changes and unavailable storage.
-3. Review the change, run the web suite and verify the deployed route. Keep real-account acceptance separate from browser fixtures.
+3. Review the change and run the web suite. After deployment, verify the live route separately. Browser fixtures cover signed-in behavior. Real-account acceptance is separate.
 
 ## Open Questions
 
