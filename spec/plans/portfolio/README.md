@@ -110,7 +110,8 @@ Propose a sanitized improvement through the existing review. Test wrong-product,
 **Id:** personal-scope
 **Verifies:** portfolio#ac:inventory
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
+**Evidence:** https://github.com/sneat-dev/cockpit/pull/32
 
 Start with a local preview using synthetic and owner-selected sources. Test a single repository and an owner/repository workspace. Compare against source counts and investigate missing sources. Check cancellations, large files, malformed metadata, no private outbound traffic and per-row and bulk classification. Distinguish incomplete coverage from an empty portfolio. Keep this rehearsal independent of hosted writes.
 
@@ -119,7 +120,8 @@ Start with a local preview using synthetic and owner-selected sources. Test a si
 **Id:** lifecycle
 **Verifies:** portfolio#ac:lifecycle, portfolio#ac:retain
 **Depends-On:** 10
-**Status:** planning
+**Status:** in_progress
+**Evidence:** https://github.com/sneat-dev/cockpit/pull/32
 
 Open a retired direction with a useful website. Compare a parked Idea, a rejected Idea and an archive. Stage independent decisions, inspect reasons, undo and clear. Test narrow screens and account changes. For later durable changes show the exact diff, storage costs, readers and conflict tests for owner approval first. Use native SpecsCore commands for Idea transitions.
 
@@ -128,7 +130,8 @@ Open a retired direction with a useful website. Compare a parked Idea, a rejecte
 **Id:** renewon
 **Verifies:** portfolio#ac:renewal, portfolio#ac:limits
 **Depends-On:** 10
-**Status:** planning
+**Status:** in_progress
+**Evidence:** https://github.com/sneat-dev/cockpit/pull/32
 
 Exercise a dated inventory and a simulated personal RenewOn response. Check date validation, opt-in, a full page, missing or ambiguous Space, denied access, account changes, cancellation and timeout. Try both renewal choices for an SEO site and a shared service. Verify no provider action, background refresh or local metadata transfer. Confirm a live authorized read separately before claiming end-to-end account acceptance.
 

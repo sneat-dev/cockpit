@@ -1,4 +1,4 @@
-import { Inventory, actions, draftPhase, describeDecision } from './inventory';
+import { Inventory, actions, describeDecision } from './inventory';
 import { scan, Folder } from './local-scan';
 import { personalSpace, renewalItem } from './renewals';
 
@@ -49,9 +49,7 @@ describe('personal portfolio', () => {
         intent: 'Let expire',
       }),
     ).toContain('Let expire');
-    expect(draftPhase(sites[0], { action: 'Park', reason: 'Later' })).toBe(
-      'Dormant',
-    );
+
     expect(sites[0].phase).toBe('Other');
   });
   it('keeps archive, maturity and parking independent', () => {

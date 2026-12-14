@@ -16,7 +16,6 @@ import {
   actions,
   Decision,
   describeDecision,
-  draftPhase,
   Intent,
   Item,
   kinds,
@@ -33,7 +32,7 @@ const filters = [
   'Dormant',
   'Ended',
   'Archived',
-  'Keep for SEO',
+  'SEO drafts',
   'Reviewed',
 ] as const;
 type Filter = (typeof filters)[number];
@@ -79,13 +78,32 @@ export class PortfolioPage {
   private active?: AbortController;
   private renewalRead?: AbortController;
   private expiry?: ReturnType<typeof setTimeout>;
+  protected readonly signingIn = signal(false);
+  private readonly identity = computed(() =>
+    this.signedIn() ? this.auth.user()?.uid : undefined,
+  );
   constructor() {
+    let previous: string | undefined;
     effect(() => {
-      this.auth.user();
-      this.auth.status();
-      untracked(() => this.clear());
+      const current = this.identity();
+      if (previous && current !== previous) untracked(() => this.clear());
+      previous = current;
     });
     inject(DestroyRef).onDestroy(() => this.clear());
+  }
+  protected async signIn() {
+    if (this.signingIn()) return;
+    this.signingIn.set(true);
+    try {
+      await this.auth.signInWithGitHub();
+      this.renewalNotice.set('');
+    } catch {
+      this.renewalNotice.set(
+        'Sign-in did not finish. You can continue reviewing local items.',
+      );
+    } finally {
+      this.signingIn.set(false);
+    }
   }
   ionViewWillLeave() {
     this.clear();
@@ -159,10 +177,10 @@ export class PortfolioPage {
         return !!r;
       case 'Archived':
         return i.archived;
-      case 'Keep for SEO':
-        return r?.decision?.action === filter;
+      case 'SEO drafts':
+        return r?.decision?.action === 'Keep for SEO';
       default:
-        return draftPhase(i, r?.decision) === filter;
+        return i.phase === filter;
     }
   }
   protected readonly totals = computed(() =>
@@ -265,6 +283,9 @@ export class PortfolioPage {
       this.notice.set(
         [
           root.name + ' · ' + this.items().length + ' local candidates',
+          this.items().length
+            ? 'Local preview only. Checkouts up to two levels deep, root configs and standard Idea folders. Nested modules and remote-only items may be missing.'
+            : 'No recognized metadata here. Choose a checkout or its parent workspace.',
           inventory.partial ? 'Scan limit reached. Try a smaller folder.' : '',
           inventory.skipped
             ? inventory.skipped +
@@ -296,8 +317,8 @@ export class PortfolioPage {
     this.reviews.update(
       (m) => new Map([...m].filter(([id]) => !id.startsWith('Renewal|'))),
     );
-    this.resetSelection();
-    this.search.set('');
+    if (this.selected()?.kind === 'Renewal') this.resetSelection();
+    if (this.view() === 'Renewals') this.search.set('');
   }
   protected async load() {
     if (!this.signedIn() || this.loading()) return;
@@ -314,6 +335,9 @@ export class PortfolioPage {
           ' personal records. ' +
           (result.partial
             ? 'Partial results. Check RenewOn for the full list. '
+            : '') +
+          (result.skipped
+            ? result.skipped + ' invalid entries omitted. '
             : '') +
           'Clears in five minutes.',
       );

@@ -60,7 +60,10 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
   await expect(button(/Stage decision/)).toBeDisabled();
   await page.getByLabel('Reason for this decision').fill('No demand');
   await button(/Stage decision/).click();
-  await expect(button(/Ended · 1/)).toBeVisible();
+  await expect(button(/Ended · 0/)).toBeVisible();
+  await expect(button(/Idea .*PrivateFixtureZebra/)).toContainText(
+    'Proposed · End',
+  );
   await button(/Grow/).click();
   await button(/privatefixturezebra.test/).click();
   await page

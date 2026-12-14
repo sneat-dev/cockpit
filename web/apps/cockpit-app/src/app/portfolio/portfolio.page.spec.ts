@@ -5,7 +5,8 @@ import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { PortfolioPage } from './portfolio.page';
 import { Renewals, renewalItem } from './renewals';
 
-function setup() {
+function setup(guest = false) {
+  const status = signal(guest ? 'notAuthenticated' : 'authenticated');
   const user = signal({ uid: 'alice' });
   const read = vi.fn();
   TestBed.configureTestingModule({
@@ -14,7 +15,11 @@ function setup() {
       provideRouter([]),
       {
         provide: CockpitAuthService,
-        useValue: { user, status: signal('authenticated') },
+        useValue: {
+          user,
+          status,
+          signInWithGitHub: async () => status.set('authenticated'),
+        },
       },
     ],
   }).overrideComponent(PortfolioPage, {
@@ -42,6 +47,31 @@ describe('Personal RenewOn snapshot', () => {
     status: 'active',
   });
   const snapshot = { items: [item], partial: true };
+  it('preserves local review through in-page guest sign-in without loading personal data', async () => {
+    const { fixture, el, click, read } = setup(true);
+    click('Discover');
+    const page = fixture.componentInstance;
+    page['items'].set([
+      {
+        kind: 'Website',
+        id: 'site',
+        name: 'docs.test',
+        source: 'local',
+        phase: 'Other',
+        status: 'Unverified',
+      },
+    ]);
+    page['reviews'].set(
+      new Map([['site', { role: 'Owned', intent: 'Let expire' }]]),
+    );
+    fixture.detectChanges();
+    click('Renewals');
+    click('Sign in with GitHub');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Let expire');
+    expect(read).not.toHaveBeenCalled();
+  });
   it('only reads on demand and drops results when the active user changes', async () => {
     const { fixture, el, click, user, read } = setup();
     expect(read).not.toHaveBeenCalled();
@@ -53,6 +83,9 @@ describe('Personal RenewOn snapshot', () => {
     expect(el.textContent).toContain('Partial results');
     click('Shared hosting');
     expect(el.textContent).toContain('2027-01-03');
+    user.set({ uid: 'alice' });
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Shared hosting');
     user.set({ uid: 'bob' });
     fixture.detectChanges();
     expect(el.textContent).not.toContain('Shared hosting');

@@ -21,6 +21,7 @@ export interface Item {
   source: string;
   reason?: string;
   date?: string;
+  dateLabel?: string;
   archived?: boolean;
   context?: string;
   expiry?: string;
@@ -45,12 +46,12 @@ export function actions(item: Item): Decision['action'][] {
   if (item.kind === 'Repository') return ['Keep', 'Revisit'];
   return ['Park', 'End', 'Revisit', 'Keep'];
 }
-export function draftPhase(item: Item, decision?: Decision): Phase {
-  return decision?.action === 'Park'
-    ? 'Dormant'
-    : decision?.action === 'End'
-      ? 'Ended'
-      : item.phase;
+function phaseFor(state: string): Phase {
+  return /^(retired|ended|dead|discontinued)$/i.test(state)
+    ? 'Ended'
+    : /^(dormant|parked)$/i.test(state)
+      ? 'Dormant'
+      : 'Other';
 }
 
 export function describeDecision(item: Item, review: Review) {
@@ -144,11 +145,7 @@ export class Inventory {
     const status = conflict
       ? 'Conflicting states'
       : state || previous?.status || 'Unverified';
-    const phase = /^(retired|ended|dead)$/i.test(status)
-      ? 'Ended'
-      : /^(dormant|parked)$/i.test(status)
-        ? 'Dormant'
-        : 'Other';
+    const phase = phaseFor(status);
     this.add(
       {
         kind: 'Website',
@@ -228,6 +225,7 @@ export class Inventory {
         phase,
         archived,
         date: field('Parked Date') || field('Date'),
+        dateLabel: field('Parked Date') ? 'Parked' : 'Created',
         reason: [
           field('Parked Reason'),
           field('Archive Note'),
@@ -303,7 +301,7 @@ export class Inventory {
           name,
           source: path + ' · ' + id,
           status: label(product['maturity']) || 'Mapped',
-          phase: 'Other',
+          phase: phaseFor(label(product['maturity'])),
           context: [...list(product['repos']), ...domains].join(' · '),
         });
         for (const site of domains) this.site(site, path, '', name);
