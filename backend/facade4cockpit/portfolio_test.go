@@ -41,6 +41,7 @@ func TestPortfolioSpace(t *testing.T) {
 	var denied, oversize, replace, broken, symlink atomic.Bool
 	var failure atomic.Int32
 	var graph atomic.Bool
+	var installations, lookups atomic.Int32
 	rev := strings.Repeat("a", 40)
 	blob := strings.Repeat("b", 40)
 	text := "items: []"
@@ -60,6 +61,7 @@ func TestPortfolioSpace(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/repos/org/site/installation":
+			installations.Add(1)
 			if broken.Load() {
 				w.WriteHeader(503)
 				return
@@ -67,7 +69,8 @@ func TestPortfolioSpace(t *testing.T) {
 			respond(map[string]any{"id": 777})
 		case "/app/installations/777/access_tokens":
 			respond(map[string]any{"token": "fixture", "expires_at": time.Now().Add(time.Hour)})
-		case "/user/42":
+		case "/user/42", "/user/81":
+			lookups.Add(1)
 			respond(map[string]any{"id": 42, "login": "member"})
 		case "/repositories/81/collaborators/member/permission":
 			if denied.Load() {
@@ -149,34 +152,46 @@ func TestPortfolioSpace(t *testing.T) {
 		}
 		failure.Store(0)
 	}
-	info, err := spaces.SpaceMember(ctx, admin.UserID, set.SpaceID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	spaces.spaceMemberFn = func(context.Context, string, string) (f.SpaceMemberInfo, error) {
-		calls++
-		if calls == 1 {
-			return info, nil
+	checkRevoked := func(req f.PortfolioRequest) {
+		t.Helper()
+		info, err := spaces.SpaceMember(ctx, admin.UserID, set.SpaceID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return f.SpaceMemberInfo{}, nil
+		calls := 0
+		spaces.spaceMemberFn = func(context.Context, string, string) (f.SpaceMemberInfo, error) {
+			calls++
+			if calls == 1 {
+				return info, nil
+			}
+			return f.SpaceMemberInfo{}, nil
+		}
+		failure.Store(429)
+		check(admin, req, f.ErrForbidden)
+		if calls != 2 {
+			t.Fatalf("expected access recheck, got %d checks", calls)
+		}
+		failure.Store(0)
+		spaces.spaceMemberFn = nil
 	}
-	failure.Store(429)
-	check(admin, set, f.ErrForbidden)
-	if calls != 2 {
-		t.Fatalf("expected access recheck, got %d checks", calls)
-	}
-	failure.Store(0)
-	spaces.spaceMemberFn = nil
+	checkRevoked(set)
 	denied.Store(true)
+	beforeLookups := lookups.Load()
 	clock.now = clock.now.Add(61 * time.Second)
 	for range 6 {
 		if _, err := svc.Portfolio(ctx, admin, set); !errors.Is(err, f.ErrForbidden) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.Portfolio(ctx, admin, set); !errors.Is(err, f.ErrPortfolioRate) {
+	// A different viewer and Personal Space still share the installation's setup cap.
+	other := f.ViewerInfo{UserID: "other", Authenticated: true, GitHubID: "81"}
+	another := set
+	another.SpaceID = ""
+	if _, err := svc.Portfolio(ctx, other, another); !errors.Is(err, f.ErrPortfolioRate) {
 		t.Fatal(err)
+	}
+	if lookups.Load() != beforeLookups+6 {
+		t.Fatal("unexpected installation-scoped calls")
 	}
 	denied.Store(false)
 	spaces.demoted = true
@@ -184,6 +199,12 @@ func TestPortfolioSpace(t *testing.T) {
 	spaces.demoted = false
 	if got := check(admin, set, nil); got.Revision != rev || len(got.Files) != 1 {
 		t.Fatal(got)
+	}
+	checkRevoked(open)
+	beforeInstallations := installations.Load()
+	check(other, open, f.ErrForbidden)
+	if installations.Load() != beforeInstallations {
+		t.Fatal("nonmember reached GitHub")
 	}
 	check(admin, set, f.ErrPortfolioChanged)
 	if got := check(reader, open, nil); got.Files["portfolio/focus.yaml"] != text {

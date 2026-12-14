@@ -90,7 +90,7 @@ func NewService(cfg Config) (*Service, error) {
 		accountCache:     accountCache,
 		limiter:          limiter,
 		minSchemaVersion: minSchema,
-		githubApp:        newGitHubAppClient(cfg.GitHubApp),
+		githubApp:        newGitHubAppClient(cfg.GitHubApp, clock),
 	}, nil
 }
 

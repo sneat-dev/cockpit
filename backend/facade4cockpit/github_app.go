@@ -75,6 +75,7 @@ type cachedInstallationToken struct {
 }
 
 type githubAppClient struct {
+	clock Clock
 	appID         string
 	privateKey    *rsa.PrivateKey
 	webhookSecret []byte
@@ -86,7 +87,7 @@ type githubAppClient struct {
 	tokens map[int64]cachedInstallationToken
 }
 
-func newGitHubAppClient(cfg GitHubAppConfig) *githubAppClient {
+func newGitHubAppClient(cfg GitHubAppConfig, clock Clock) *githubAppClient {
 	appID := strings.TrimSpace(cfg.AppID)
 	if appID == "" {
 		appID = const4cockpit.DefaultGitHubAppID
@@ -106,6 +107,7 @@ func newGitHubAppClient(cfg GitHubAppConfig) *githubAppClient {
 		}
 	}
 	return &githubAppClient{
+		clock: clock,
 		appID:         appID,
 		privateKey:    parsedKey,
 		webhookSecret: []byte(strings.TrimSpace(cfg.WebhookSecret)),
@@ -920,7 +922,7 @@ func (c *githubAppClient) doJSON(ctx context.Context, method, targetURL, bearerT
 		return fmt.Errorf("%w: read body: %v", ErrGitHubUpstream, err)
 	}
 	if gitAppLimited(resp) {
-		return fmt.Errorf("%w: %w", ErrGitHubUpstream, providerBackoff(resp))
+		return fmt.Errorf("%w: %w", ErrGitHubUpstream, c.providerBackoff(resp))
 	}
 	if gitAppDenied(resp) {
 		return fmt.Errorf("%w: %w", ErrGitHubUpstream, errAppAccess)

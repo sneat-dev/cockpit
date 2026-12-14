@@ -94,7 +94,7 @@ func (s *Service) Portfolio(ctx context.Context, v ViewerInfo, in PortfolioReque
 		if !valid {
 			return empty, ErrInvalidInput
 		}
-		reader, err := s.portfolioReader(ctx, v.GitHubID, ref, sid, edit)
+		reader, err := s.portfolioReader(ctx, v.GitHubID, ref, edit)
 		if err == nil && !edit && reader.id != result.Source.RepositoryID {
 			err = ErrForbidden
 		}
