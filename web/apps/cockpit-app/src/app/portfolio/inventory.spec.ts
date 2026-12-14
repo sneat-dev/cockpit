@@ -1,8 +1,82 @@
+import { prepare } from './proposal';
 import { Inventory, actions, describeDecision } from './inventory';
 import { scan, Folder } from './local-scan';
 import { personalSpace, renewalItem } from './renewals';
 
 describe('personal portfolio', () => {
+  it('reads a merged decision, retains it across sources and blocks ambiguous overwrites', () => {
+    const db = new Inventory();
+    const path =
+      'workspace/org/portfolio/portfolio/websites/$records/alpha.yaml';
+    const saved =
+      'host: alpha.test\nstate: live\ndecision: {action: Keep for SEO, reason: Retain docs, renewalIntent: Let expire}';
+    db.read(path, saved, 'a'.repeat(64));
+    db.site('alpha.test', 'data/domains.json');
+    const [site] = db.items();
+    expect(site).toMatchObject({
+      reason: 'Retain docs',
+      status: 'live',
+      record: {
+        decision: { action: 'Keep for SEO', renewalIntent: 'Let expire' },
+      },
+    });
+    const update = { role: 'Owned', intent: 'Keep renewing' } as const;
+    expect(prepare(site, update, '42', 'org/portfolio')).toMatchObject({
+      key: 'alpha',
+      expected: 'a'.repeat(64),
+      renewalIntent: 'Keep renewing',
+    });
+    expect(() => prepare(site, update, '42', 'other/portfolio')).toThrow();
+    db.read('other/' + path, saved, 'a'.repeat(64));
+    expect(() =>
+      prepare(db.items()[0], update, '42', 'org/portfolio'),
+    ).toThrow();
+  });
+  it('reads native resolution evidence and preserves terminal status', () => {
+    const db = new Inventory();
+    db.read(
+      'demo/spec/ideas/test.md',
+      '# Idea: Test\n**Status:** Rejected\n\n## Resolution\n\nEnd — No demand\n\n---\n*Footer*',
+      'b'.repeat(64),
+    );
+    const [idea] = db.items();
+    expect(idea.reason).toBe('End — No demand');
+    expect(() =>
+      prepare(
+        idea,
+        {
+          role: 'Owned',
+          decision: { action: 'Revisit', reason: 'New signals' },
+        },
+        '42',
+        'org/demo',
+      ),
+    ).toThrow();
+  });
+
+  it('keeps malformed decisions visible but read-only and allows confirmed renamed checkouts', () => {
+    const db = new Inventory();
+    db.read(
+      'folder/portfolio/websites/$records/alpha.yaml',
+      'host: alpha.test\nstate: retired\ndecision: {}',
+      'a'.repeat(64),
+    );
+    const [item] = db.items();
+    expect(item.phase).toBe('Ended');
+    const review = { role: 'Managed', intent: 'Let expire' } as const;
+    expect(() => prepare(item, review, '42', 'acme/demo', true)).toThrow(
+      /invalid/,
+    );
+    const fresh = new Inventory();
+    fresh.read(
+      'folder/portfolio/websites/$records/alpha.yaml',
+      'host: alpha.test',
+      'b'.repeat(64),
+    );
+    expect(prepare(fresh.items()[0], review, '42', 'acme/demo', true).key).toBe(
+      'alpha',
+    );
+  });
   it('distinguishes an ended direction, its website and rejected or stale Ideas', () => {
     const db = new Inventory();
     db.read(

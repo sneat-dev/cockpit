@@ -1,3 +1,4 @@
+import { fingerprintText } from './decision';
 import { Inventory } from './inventory';
 
 interface LocalFile {
@@ -122,7 +123,19 @@ export async function scan(root: Folder, signal: AbortSignal) {
         signal.throwIfAborted();
         const text = await file.text();
         signal.throwIfAborted();
-        inventory.read(source, text);
+        const digest =
+          idea || record
+            ? Array.from(
+                new Uint8Array(
+                  await crypto.subtle.digest(
+                    'SHA-256',
+                    new TextEncoder().encode(fingerprintText(text)),
+                  ),
+                ),
+                (b) => b.toString(16).padStart(2, '0'),
+              ).join('')
+            : '';
+        inventory.read(source, text, digest);
       } catch {
         signal.throwIfAborted();
         inventory.skipped++;

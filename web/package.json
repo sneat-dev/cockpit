@@ -5,6 +5,8 @@
   "license": "Apache-2.0",
   "private": true,
   "scripts": {
+    "portfolio-review": "node tools/portfolio-review.mjs",
+    "test:portfolio": "node --test tools/portfolio-review.test.mjs",
     "build": "pnpm exec nx build cockpit-app --configuration=production",
     "serve": "pnpm exec nx serve cockpit-app",
     "lint": "pnpm exec nx run-many -t lint",

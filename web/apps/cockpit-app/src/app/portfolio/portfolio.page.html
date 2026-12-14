@@ -42,6 +42,115 @@
           aria-label="Private draft decisions"
           [value]="reviewText()"
         ></textarea>
+        @if (eligible().length) {
+          <h2>Save through GitHub</h2>
+          @if (!githubId()) {
+            <p>
+              Sign in with GitHub to choose where to save. You can keep
+              reviewing locally.
+            </p>
+            <button
+              type="button"
+              class="primary"
+              (click)="signIn()"
+              [disabled]="signingIn()"
+            >
+              Sign in with GitHub
+            </button>
+            <p role="status">{{ renewalNotice() }}</p>
+          } @else {
+            <p>
+              Choose one change at a time. Use the original repository for
+              existing records. New websites can go in a portfolio repository
+              you choose.
+            </p>
+            <label
+              >Decision to save
+              <select
+                [(ngModel)]="chosen"
+                (ngModelChange)="confirmedCheckout.set(false)"
+              >
+                <option value="">Choose a draft</option>
+                @for (i of eligible(); track i.id) {
+                  <option [value]="i.id">
+                    {{ i.kind }} · {{ i.name }} ·
+                    {{ i.record?.path || 'New website' }}
+                  </option>
+                }
+              </select>
+            </label>
+            <label
+              >GitHub repository
+              <input
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="owner/repository"
+                [(ngModel)]="destination"
+                (ngModelChange)="confirmedCheckout.set(false)"
+              />
+            </label>
+            @if (proposal().error) {
+              <p role="alert">{{ proposal().error }}</p>
+            }
+            @if (
+              confirmedCheckout() ||
+              proposal().error?.includes('custom checkout')
+            ) {
+              <label
+                ><input
+                  type="checkbox"
+                  style="width: auto"
+                  [(ngModel)]="confirmedCheckout"
+                />
+                I verified that this differently named folder is a checkout of
+                {{ destination() }}.</label
+              >
+            }
+            @if (proposal().change; as p) {
+              <strong>{{ p.repository }} / {{ target(p) }}</strong>
+              <p>{{ p.action }} {{ p.renewalIntent }} · {{ p.reason }}</p>
+              @if (p.kind === 'Website' && !p.expected) {
+                <p>
+                  Check that the website is absent under other keys or aliases
+                  before adding it. Scan your portfolio checkout to edit an
+                  existing record.
+                </p>
+              }
+              <p>
+                The download includes the selected decision and your GitHub ID.
+                It survives sign-out and clearing the session. Keep the file
+                private and delete it when finished. Nothing is sent to GitHub
+                yet.
+              </p>
+              <button type="button" class="primary" (click)="download()">
+                Download for Git review
+              </button>
+              <p>
+                From the Cockpit checkout, run
+                <code
+                  >pnpm --dir web portfolio-review
+                  ~/Downloads/portfolio-review.json</code
+                >
+                with the downloaded path. The local tool checks GitHub access
+                and shows the audience, branch and exact diff before you confirm
+                a draft pull request.
+              </p>
+              <p>
+                <a
+                  href="https://github.com/sneat-dev/cockpit/blob/main/web/tools/README.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerpolicy="no-referrer"
+                  >Local setup and review instructions ↗</a
+                >
+              </p>
+              <p>
+                After merge, update your checkout and scan it again. Other
+                drafts and RenewOn records stay here.
+              </p>
+            }
+          }
+        }
         <button type="button" (click)="resetSelection()">Back to list</button>
       </section>
     } @else if (selected(); as item) {
@@ -64,6 +173,21 @@
                 : item.dateLabel || 'Recorded'
             }}
             · {{ item.date }}
+          </p>
+        }
+        @if (item.record?.decision; as d) {
+          <p>Recorded decision · {{ d.action }} {{ d.renewalIntent }}</p>
+        }
+        @if (item.record?.invalid) {
+          <p>
+            Invalid decision in the source. Fix the record before saving
+            changes.
+          </p>
+        }
+        @if (item.ambiguous) {
+          <p>
+            Multiple website records found. Open one portfolio at a time to
+            review its decision.
           </p>
         }
         @if (item.reason) {
@@ -161,7 +285,12 @@
             }
           }
         }
-        <p>Draft only. Clearing or leaving this page discards your notes.</p>
+        <p>
+          Leaving clears this draft.
+          @if (item.kind === 'Idea' || item.kind === 'Website') {
+            Stage it, then open Review drafts for GitHub review.
+          }
+        </p>
         <div class="row">
           <button
             type="button"
@@ -349,6 +478,15 @@
                 }}</small
               >
               <strong>{{ item.name }}</strong>
+              @if (item.record?.invalid) {
+                <small>Invalid recorded decision</small>
+              }
+              @if (item.record?.decision; as saved) {
+                <small
+                  >Recorded · {{ saved.action }}
+                  {{ saved.renewalIntent }}</small
+                >
+              }
               @if (item.reason) {
                 <small>{{ item.reason }}</small>
               } @else {
