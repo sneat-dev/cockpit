@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { IonApp } from '@ionic/angular/ion-app';
 import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { BaseAppComponent } from '@sneat/app';
+import { RepositoryPreviewService } from './github/repository-preview.service';
 import { CockpitHeaderComponent } from './shared/cockpit-header.component';
 
 @Component({
@@ -30,4 +31,10 @@ import { CockpitHeaderComponent } from './shared/cockpit-header.component';
     }
   `,
 })
-export class App extends BaseAppComponent {}
+export class App extends BaseAppComponent {
+  constructor() {
+    super();
+    // Observe sign-out and expiry even outside the directory.
+    inject(RepositoryPreviewService);
+  }
+}

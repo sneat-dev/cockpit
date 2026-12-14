@@ -1,4 +1,5 @@
 import { Injectable, effect, inject } from '@angular/core';
+import { validOwner, validRepo } from '../explore/github-target';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 
 export interface GitHubAccount {
@@ -57,7 +58,8 @@ function readCache<T>(key: string): CachedEntry<T> | undefined {
     if (
       parsed &&
       typeof parsed === 'object' &&
-      typeof parsed.savedAt === 'number' &&
+      Number.isSafeInteger(parsed.savedAt) &&
+      parsed.savedAt <= Date.now() &&
       'data' in parsed
     ) {
       return parsed;
@@ -66,6 +68,28 @@ function readCache<T>(key: string): CachedEntry<T> | undefined {
     // Ignore unavailable or corrupt storage.
   }
   return undefined;
+}
+
+// Reuse existing public pages during revalidation. This does not renew
+// their 10-minute freshness window or their ETags.
+function preview<T>(key: string) {
+  const entry = readCache<T>(key);
+  if (
+    !entry ||
+    entry.savedAt > Date.now() ||
+    Date.now() - entry.savedAt >= 86_400_000
+  )
+    return undefined;
+  return entry.data;
+}
+
+function publicRepo(account: GitHubAccount) {
+  return (r: GitHubRepo) =>
+    r?.private === false &&
+    validRepo(r.name) &&
+    validOwner(r.owner?.login) &&
+    r.owner.login.toLowerCase() === account.login.toLowerCase() &&
+    (r.description == null || typeof r.description === 'string');
 }
 
 function writeCache<T>(key: string, data: T, etag?: string): void {
@@ -166,7 +190,7 @@ async function github(
   return response;
 }
 
-async function cachedJson<T>(
+async function cachedUser(
   cacheKey: string,
   path: string,
   options?: {
@@ -174,8 +198,9 @@ async function cachedJson<T>(
     token?: string;
     forceRefresh?: boolean;
   },
-): Promise<T> {
-  const cached = readCache<T>(cacheKey);
+): Promise<GitHubAccount> {
+  const entry = readCache<GitHubAccount>(cacheKey);
+  const cached = entry && validOwner(entry.data?.login) ? entry : undefined;
   if (
     cached &&
     !options?.forceRefresh &&
@@ -194,7 +219,8 @@ async function cachedJson<T>(
       writeCache(cacheKey, cached.data, cached.etag);
       return cached.data;
     }
-    const data = (await response.json()) as T;
+    const data = (await response.json()) as GitHubAccount;
+    if (!validOwner(data?.login)) throw new Error('Invalid GitHub account.');
     writeCache(cacheKey, data, response.headers.get('etag') ?? undefined);
     return data;
   } catch (err) {
@@ -212,10 +238,15 @@ async function pageOf<T>(
   token?: string,
   cacheKey?: string,
   forceRefresh?: boolean,
+  include?: (row: T) => boolean,
 ): Promise<Results<T>> {
   const fullPath =
-    path + (path.includes('?') ? '&' : '?') + `per_page=${PAGE_SIZE}&page=${page}`;
-  const cached = cacheKey ? readCache<Results<T>>(cacheKey) : undefined;
+    path +
+    (path.includes('?') ? '&' : '?') +
+    `per_page=${PAGE_SIZE}&page=${page}`;
+  const entry = cacheKey ? readCache<Results<T>>(cacheKey) : undefined;
+  const cached = Array.isArray(entry?.data?.rows) ? entry : undefined;
+  if (cached && include) cached.data.rows = cached.data.rows.filter(include);
   if (cached && !forceRefresh && Date.now() - cached.savedAt < CACHE_TTL_MS) {
     return cached.data;
   }
@@ -230,6 +261,7 @@ async function pageOf<T>(
       rows: (await response.json()) as T[],
       more: /rel="next"/.test(response.headers.get('link') ?? ''),
     };
+    if (include) result.rows = result.rows.filter(include);
     if (cacheKey) {
       writeCache(cacheKey, result, response.headers.get('etag') ?? undefined);
     }
@@ -407,6 +439,36 @@ export class GitHubAuditService extends PublicGitHubReader {
     });
   }
 
+  cachedAccount(id: string) {
+    const account = preview<GitHubAccount>(`user:${id}`);
+    return account && validOwner(account.login) ? account : undefined;
+  }
+
+  cachedOrganizations(login: string, page: number) {
+    const data = preview<Results<GitHubAccount>>(
+      `orgs:pub:${login.toLowerCase()}:${page}`,
+    );
+    return Array.isArray(data?.rows)
+      ? {
+          rows: data.rows.filter((org) => validOwner(org?.login)),
+          more: data.more === true,
+        }
+      : undefined;
+  }
+
+  cachedRepos(account: GitHubAccount, page: number) {
+    const root = account.type === 'Organization' ? 'orgs' : 'users';
+    const data = preview<Results<GitHubRepo>>(
+      `repos:${root}:${account.login.toLowerCase()}:${page}`,
+    );
+    return Array.isArray(data?.rows)
+      ? {
+          rows: data.rows.filter(publicRepo(account)),
+          more: data.more === true,
+        }
+      : undefined;
+  }
+
   async account(
     id: string,
     signal?: AbortSignal,
@@ -416,7 +478,7 @@ export class GitHubAuditService extends PublicGitHubReader {
       throw new Error(
         'Sign in to Cockpit with GitHub to explore your repositories.',
       );
-    return cachedJson<GitHubAccount>(`user:${id}`, '/user/' + id, {
+    return cachedUser(`user:${id}`, '/user/' + id, {
       signal,
       forceRefresh,
     });
@@ -446,6 +508,7 @@ export class GitHubAuditService extends PublicGitHubReader {
         grant.token,
         `orgs:auth:${grant.uid}:${page}`,
         forceRefresh,
+        (org: GitHubAccount) => validOwner(org?.login),
       );
     return pageOf(
       '/users/' + segment(login) + '/orgs',
@@ -454,6 +517,7 @@ export class GitHubAuditService extends PublicGitHubReader {
       undefined,
       `orgs:pub:${login.toLowerCase()}:${page}`,
       forceRefresh,
+      (org: GitHubAccount) => validOwner(org?.login),
     );
   }
 
@@ -465,21 +529,14 @@ export class GitHubAuditService extends PublicGitHubReader {
   ): Promise<Results<GitHubRepo>> {
     const root = account.type === 'Organization' ? 'orgs' : 'users';
     const type = root === 'orgs' ? 'public' : 'owner';
-    const result = await pageOf<GitHubRepo>(
+    return pageOf<GitHubRepo>(
       `/${root}/${segment(account.login)}/repos?sort=pushed&type=${type}`,
       page,
       signal,
       undefined,
       `repos:${root}:${account.login.toLowerCase()}:${page}`,
       forceRefresh,
+      publicRepo(account),
     );
-    return {
-      ...result,
-      rows: result.rows.filter(
-        (r) =>
-          r.private === false &&
-          r.owner.login.toLowerCase() === account.login.toLowerCase(),
-      ),
-    };
   }
 }

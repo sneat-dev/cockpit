@@ -2,6 +2,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   computed,
@@ -32,6 +33,7 @@ import {
   GitHubBranch,
   GitHubRepo,
 } from './github-audit.service';
+import { RepositoryPreviewService } from './repository-preview.service';
 import { GitHubConnectComponent } from './github-connect.component';
 import { RelevantSpecReviewComponent } from './relevant-spec-review.component';
 import { RepositoryArtifactsComponent } from './repository-artifacts.component';
@@ -41,6 +43,7 @@ export interface OrgRepoGroup {
   readonly rows: GitHubRepo[];
   readonly more: boolean;
   readonly error?: string;
+  readonly loading?: boolean;
 }
 
 @Component({
@@ -61,6 +64,7 @@ export interface OrgRepoGroup {
   styleUrl: './github-audit-page.component.scss',
 })
 export class GitHubAuditPageComponent {
+  protected readonly previews = inject(RepositoryPreviewService);
   private readonly api = inject(GitHubAuditService);
   private readonly githubApp = inject(GitHubAppService);
   private readonly auth = inject(CockpitAuthService);
@@ -85,7 +89,10 @@ export class GitHubAuditPageComponent {
   protected readonly appInstallations = resource({
     params: () => {
       const uid = this.userUid();
-      return uid ? { uid, refresh: this.refreshNonce() } : undefined;
+      const scope = this.previews.scope();
+      return uid && scope && this.directoryVisible()
+        ? { uid, scope, refresh: this.refreshNonce() }
+        : undefined;
     },
     loader: ({ params, abortSignal }) =>
       this.githubApp.listInstallations(params.uid, abortSignal),
@@ -106,12 +113,34 @@ export class GitHubAuditPageComponent {
   protected readonly appRepos = resource({
     params: () => {
       const uid = this.userUid();
-      if (!uid || !this.hasAppInstallations()) return undefined;
-      return { uid, refresh: this.refreshNonce() };
+      const scope = this.previews.scope();
+      if (
+        !uid ||
+        !scope ||
+        !this.directoryVisible() ||
+        !this.hasAppInstallations()
+      )
+        return undefined;
+      return { uid, scope, refresh: this.refreshNonce() };
     },
     loader: ({ params, abortSignal }) =>
       this.githubApp.listRepositories(params.uid, abortSignal),
   });
+  protected readonly privateAccess = computed(() => {
+    const data = this.appRepos.hasValue() ? this.appRepos.value() : null;
+    return data?.repositories.some((repo) => repo.private === true)
+      ? data
+      : null;
+  });
+
+  protected togglePreviews(event: Event) {
+    const box = event.target as HTMLInputElement;
+    const data = this.privateAccess();
+    if (box.checked && data) this.previews.save(data, true);
+    else this.previews.clear();
+    box.checked = !!this.previews.current();
+  }
+
   protected readonly identity = (repo: GitHubRepo) => ({
     host: 'github.com',
     org: repo.owner.login,
@@ -133,9 +162,12 @@ export class GitHubAuditPageComponent {
     loader: ({ params, abortSignal }) => this.api.account(params, abortSignal),
   });
 
-  protected readonly login = computed(() =>
-    this.self.hasValue() ? this.self.value().login : undefined,
-  );
+  protected readonly account = computed(() => {
+    const id = this.githubId();
+    if (this.self.hasValue()) return this.self.value();
+    return id && !this.self.error() ? this.api.cachedAccount(id) : undefined;
+  });
+  protected readonly login = computed(() => this.account()?.login);
 
   protected readonly orgPage = linkedSignal(() => {
     this.login();
@@ -172,6 +204,14 @@ export class GitHubAuditPageComponent {
       ),
   });
 
+  protected readonly organizationPage = computed(() => {
+    if (this.orgs.hasValue()) return this.orgs.value();
+    const login = this.login();
+    return login && !this.orgs.error()
+      ? this.api.cachedOrganizations(login, this.orgPage())
+      : undefined;
+  });
+
   protected readonly allAccounts = computed<GitHubAccount[]>(() => {
     const accounts: GitHubAccount[] = [];
     const seen = new Set<string>();
@@ -182,13 +222,10 @@ export class GitHubAuditPageComponent {
         accounts.push(acc);
       }
     };
-    if (this.self.hasValue()) {
-      add(this.self.value());
-    }
-    if (this.orgs.hasValue()) {
-      for (const org of this.orgs.value().rows) {
-        add({ login: org.login, type: 'Organization' });
-      }
+    const self = this.account();
+    if (self) add(self);
+    for (const org of this.organizationPage()?.rows ?? []) {
+      add({ login: org.login, type: 'Organization' });
     }
     const appRepos = this.appRepos.hasValue() ? this.appRepos.value() : null;
     if (appRepos) {
@@ -203,13 +240,10 @@ export class GitHubAuditPageComponent {
 
   protected readonly extraAppAccounts = computed<GitHubAccount[]>(() => {
     const publicLogins = new Set<string>();
-    if (this.self.hasValue()) {
-      publicLogins.add(this.self.value().login.toLowerCase());
-    }
-    if (this.orgs.hasValue()) {
-      for (const org of this.orgs.value().rows) {
-        publicLogins.add(org.login.toLowerCase());
-      }
+    const login = this.login();
+    if (login) publicLogins.add(login.toLowerCase());
+    for (const org of this.organizationPage()?.rows ?? []) {
+      publicLogins.add(org.login.toLowerCase());
     }
     return this.allAccounts().filter(
       (acc) => !publicLogins.has(acc.login.toLowerCase()),
@@ -232,22 +266,25 @@ export class GitHubAuditPageComponent {
     };
   }
 
-  protected readonly selectedOrg = linkedSignal<string>(() => {
-    const requested = this.queryParams().get('org')?.trim();
-    const accounts = this.allAccounts();
-    if (
-      requested &&
-      accounts.some(
-        (acc) => acc.login.toLowerCase() === requested.toLowerCase(),
-      )
-    ) {
-      return (
-        accounts.find(
-          (acc) => acc.login.toLowerCase() === requested.toLowerCase(),
-        )?.login ?? 'all'
-      );
-    }
-    return 'all';
+  private readonly requestedOrg = linkedSignal(() => {
+    this.userUid();
+    this.githubId();
+    return this.queryParams().get('org')?.trim() || 'all';
+  });
+  private readonly checkingOwners = computed(
+    () =>
+      this.orgs.isLoading() ||
+      this.appInstallations.isLoading() ||
+      this.appRepos.isLoading(),
+  );
+
+  protected readonly selectedOrg = computed(() => {
+    const requested = this.requestedOrg().toLowerCase();
+    if (requested === 'all') return 'all';
+    return (
+      this.allAccounts().find((acc) => acc.login.toLowerCase() === requested)
+        ?.login ?? (this.checkingOwners() ? this.requestedOrg() : 'all')
+    );
   });
 
   protected readonly selectedAccount = computed<GitHubAccount | undefined>(
@@ -262,108 +299,134 @@ export class GitHubAuditPageComponent {
   protected readonly hideForks = signal(false);
   protected readonly branchCounts = signal<Record<string, number>>({});
 
+  // A deep link can use different casing from the verified GitHub login.
+  private readonly ownerKey = computed(() => this.selectedOrg().toLowerCase());
+
   protected readonly repoPage = linkedSignal(() => {
-    this.selectedOrg();
+    this.ownerKey();
     return 1;
   });
 
-  protected readonly groupedRepos = resource({
-    params: () => {
-      if (this.selectedOrg() !== 'all') return undefined;
-      if (!this.self.hasValue() || this.orgs.isLoading()) return undefined;
-      return {
-        accounts: this.allAccounts(),
-        expanded: this.extraOrgs(),
-        orgPage: this.orgPage(),
-        refresh: this.refreshNonce(),
-        appData: this.appRepos.hasValue() ? this.appRepos.value() : null,
-      };
-    },
-    loader: async ({ params, abortSignal }): Promise<OrgRepoGroup[]> => {
-      const appByOwner = new Map<string, GitHubRepo[]>();
-      if (params.appData) {
-        for (const repo of params.appData.repositories) {
-          const key = repo.owner.toLowerCase();
-          const list = appByOwner.get(key) ?? [];
-          list.push(this.mapAppRepo(repo));
-          appByOwner.set(key, list);
-        }
-      }
-      const installedOwners = new Set(
-        (params.appData?.installations ?? [])
-          .filter((inst) => !inst.suspended)
-          .map((inst) => inst.account_login.toLowerCase()),
-      );
-
-      const settled = await Promise.allSettled(
-        params.accounts.map((account) => {
-          const ownerKey = account.login.toLowerCase();
-          if (installedOwners.has(ownerKey)) {
-            return Promise.resolve({
-              rows: appByOwner.get(ownerKey) ?? [],
-              more: false,
-            });
-          }
-          return this.api.repos(account, 1, abortSignal, params.refresh > 0);
-        }),
-      );
-      return params.accounts.map((account, index) => {
-        const result = settled[index];
-        if (result.status === 'fulfilled') {
-          return {
-            account,
-            rows: result.value.rows,
-            more: result.value.more,
-          };
-        }
-        const message =
-          result.reason instanceof Error
-            ? result.reason.message
-            : 'Could not load repositories for this organization.';
-        return {
-          account,
-          rows: [],
-          more: false,
-          error: message,
-        };
-      });
-    },
+  // Only public pages use the browser cache. An installation response
+  // takes precedence, including when it authorizes zero repositories.
+  private readonly installedRows = computed(() => {
+    const byOwner = new Map<string, GitHubRepo[]>();
+    const data = this.appRepos.hasValue() ? this.appRepos.value() : null;
+    for (const inst of data?.installations ?? []) {
+      if (!inst.suspended) byOwner.set(inst.account_login.toLowerCase(), []);
+    }
+    for (const repo of data?.repositories ?? []) {
+      byOwner.get(repo.owner.toLowerCase())?.push(this.mapAppRepo(repo));
+    }
+    return byOwner;
   });
 
-  protected readonly singleOrgRepos = resource({
-    params: () => {
-      const account = this.selectedAccount();
-      return account
-        ? {
-            account,
-            page: this.repoPage(),
-            refresh: this.refreshNonce(),
-            appData: this.appRepos.hasValue() ? this.appRepos.value() : null,
-          }
-        : undefined;
-    },
-    loader: ({ params, abortSignal }) => {
-      const ownerKey = params.account.login.toLowerCase();
-      const installed = (params.appData?.installations ?? []).some(
-        (inst) =>
-          !inst.suspended && inst.account_login.toLowerCase() === ownerKey,
-      );
-      if (installed && params.appData) {
-        return Promise.resolve({
-          rows: params.appData.repositories
-            .filter((r) => r.owner.toLowerCase() === ownerKey)
-            .map((r) => this.mapAppRepo(r)),
-          more: false,
+  private readonly retries = linkedSignal(() => {
+    this.refreshNonce();
+    return new Map<string, number>();
+  });
+
+  protected retryOwner(login: string) {
+    this.retries.update((counts) =>
+      new Map(counts).set(login, (counts.get(login) ?? 0) + 1),
+    );
+  }
+
+  private readonly requests = computed(() => {
+    const selected = this.selectedAccount();
+    if (!selected && this.selectedOrg() !== 'all') return [];
+    const accounts = selected ? [selected] : this.allAccounts();
+    const page = selected ? this.repoPage() : 1;
+    const refresh = this.refreshNonce();
+    return accounts.map((account) => ({
+      account,
+      page,
+      refresh,
+      installed: this.installedRows().get(account.login.toLowerCase()),
+      key: [
+        this.githubId(),
+        account.type,
+        account.login,
+        page,
+        refresh,
+        this.retries().get(account.login) ?? 0,
+      ].join(':'),
+    }));
+  });
+
+  private readonly publicPages = signal(new Map<string, OrgRepoGroup>());
+
+  // Reconcile by owner so discovering another organization never restarts
+  // a pending request or removes the results of a faster one.
+  private watchPublicPages() {
+    const jobs = new Map<string, AbortController>();
+    inject(DestroyRef).onDestroy(() => {
+      for (const job of jobs.values()) job.abort();
+    });
+    effect(() => {
+      const requests = this.requests().filter((r) => !r.installed);
+      const keys = new Set(requests.map((r) => r.key));
+      for (const [key, job] of jobs) {
+        if (keys.has(key)) continue;
+        job.abort();
+        jobs.delete(key);
+        this.publicPages.update((pages) => {
+          const next = new Map(pages);
+          next.delete(key);
+          return next;
         });
       }
-      return this.api.repos(
-        params.account,
-        params.page,
-        abortSignal,
-        params.refresh > 0,
-      );
-    },
-  });
+      for (const { key, account, page, refresh } of requests) {
+        if (jobs.has(key)) continue;
+        const job = new AbortController();
+        jobs.set(key, job);
+        const publish = (group: OrgRepoGroup) => {
+          if (!job.signal.aborted)
+            this.publicPages.update((pages) => new Map(pages).set(key, group));
+        };
+        const cached = this.api.cachedRepos(account, page) ?? {
+          rows: [],
+          more: false,
+        };
+        publish({ account, ...cached, loading: true });
+        this.api.repos(account, page, job.signal, refresh > 0).then(
+          (result) => publish({ account, ...result }),
+          (error) =>
+            publish({
+              account,
+              rows: [],
+              more: false,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : 'Could not load repositories.',
+            }),
+        );
+      }
+    });
+  }
+
+  protected readonly groups = computed<OrgRepoGroup[]>(() =>
+    this.requests().map(({ key, account, installed }) =>
+      installed
+        ? { account, rows: installed, more: false }
+        : (this.publicPages().get(key) ?? {
+            account,
+            rows: [],
+            more: false,
+            loading: true,
+          }),
+    ),
+  );
+  protected readonly single = computed(() =>
+    this.selectedAccount() ? this.groups()[0] : undefined,
+  );
+  protected readonly refreshing = computed(
+    () =>
+      this.self.isLoading() ||
+      this.checkingOwners() ||
+      this.groups().some((group) => group.loading),
+  );
 
   protected readonly hasActiveFilters = computed(
     () => this.searchQuery().trim().length > 0 || this.hideForks(),
@@ -376,31 +439,16 @@ export class GitHubAuditPageComponent {
       string,
       { repos: number; more: boolean; attention: number }
     > = {};
-    if (this.groupedRepos.hasValue()) {
-      for (const group of this.groupedRepos.value()) {
-        const attention =
-          (group.error ? 1 : 0) +
-          group.rows.reduce(
-            (sum, r) => sum + (r.open_issues_count ? r.open_issues_count : 0),
-            0,
-          );
-        stats[group.account.login] = {
-          repos: group.rows.length,
-          more: group.more,
-          attention,
-        };
-      }
-    }
-    const single = this.selectedAccount();
-    if (single && this.singleOrgRepos.hasValue()) {
-      const value = this.singleOrgRepos.value();
-      const attention = value.rows.reduce(
-        (sum, r) => sum + (r.open_issues_count ? r.open_issues_count : 0),
-        0,
-      );
-      stats[single.login] = {
-        repos: value.rows.length,
-        more: value.more,
+    for (const group of this.groups()) {
+      const attention =
+        (group.error ? 1 : 0) +
+        group.rows.reduce(
+          (sum, r) => sum + (r.open_issues_count ? r.open_issues_count : 0),
+          0,
+        );
+      stats[group.account.login] = {
+        repos: group.rows.length,
+        more: group.more,
         attention,
       };
     }
@@ -418,11 +466,9 @@ export class GitHubAuditPageComponent {
   });
 
   protected readonly filteredGroups = computed(() => {
-    if (!this.groupedRepos.hasValue()) return [];
     const query = this.searchQuery().trim().toLowerCase();
     const hideForks = this.hideForks();
-    return this.groupedRepos
-      .value()
+    return this.groups()
       .map((group) => {
         const filtered = this.applyFilters(group.rows, query, hideForks);
         return {
@@ -438,16 +484,19 @@ export class GitHubAuditPageComponent {
   });
 
   protected readonly filteredSingleOrgRepos = computed(() => {
-    if (!this.singleOrgRepos.hasValue()) return [];
+    const group = this.single();
+    if (!group) return [];
     return this.applyFilters(
-      this.singleOrgRepos.value().rows,
+      group.rows,
       this.searchQuery().trim().toLowerCase(),
       this.hideForks(),
     );
   });
 
   protected readonly repo = linkedSignal<GitHubRepo | undefined>(() => {
-    this.selectedOrg();
+    this.userUid();
+    this.githubId();
+    this.ownerKey();
     this.repoPage();
     return undefined;
   });
@@ -465,12 +514,14 @@ export class GitHubAuditPageComponent {
             repo,
             page: this.branchPage(),
             uid: this.userUid(),
-            useApp: this.linkedInstallations().some(
-              (inst) =>
-                !inst.suspended &&
-                inst.account_login.toLowerCase() ===
-                  repo.owner.login.toLowerCase(),
-            ),
+            useApp:
+              repo.private ||
+              this.linkedInstallations().some(
+                (inst) =>
+                  !inst.suspended &&
+                  inst.account_login.toLowerCase() ===
+                    repo.owner.login.toLowerCase(),
+              ),
           }
         : undefined;
     },
@@ -494,6 +545,10 @@ export class GitHubAuditPageComponent {
           };
         }
       }
+      if (repo.private)
+        throw new Error(
+          'Could not load private branches through the GitHub App.',
+        );
       return this.api.branches(repo.owner.login, repo.name, page, abortSignal);
     },
   });
@@ -552,6 +607,18 @@ export class GitHubAuditPageComponent {
     viewChild<ElementRef<HTMLElement>>('auditPanel');
 
   constructor() {
+    this.watchPublicPages();
+    effect(() => {
+      // GitHubAuditService only returns public rows. Every private row must
+      // still be present in the verified App response after a refresh.
+      const active = this.repo();
+      if (!active?.private || this.checkingOwners()) return;
+      const verified = this.installedRows().get(
+        active.owner.login.toLowerCase(),
+      );
+      if (!verified?.some((row) => row.name === active.name))
+        this.repo.set(undefined);
+    });
     effect(() => {
       const active = this.repo();
       if (!active || !this.branches.hasValue() || this.branchPage() !== 1)
@@ -611,7 +678,7 @@ export class GitHubAuditPageComponent {
   }
 
   protected selectOrg(org: string): void {
-    this.selectedOrg.set(org);
+    this.requestedOrg.set(org);
   }
 
   protected selectRepo(repo: GitHubRepo): void {
