@@ -181,8 +181,9 @@ export class GitHubAuditPageComponent {
         add({ login: org.login, type: 'Organization' });
       }
     }
-    if (this.appRepos.hasValue() && this.appRepos.value()) {
-      for (const inst of this.appRepos.value()!.installations) {
+    const appRepos = this.appRepos.hasValue() ? this.appRepos.value() : null;
+    if (appRepos) {
+      for (const inst of appRepos.installations) {
         if (!inst.suspended) {
           add({ login: inst.account_login, type: inst.account_type });
         }
