@@ -13,6 +13,7 @@ Canonical index of all plans in this repository. Each plan is a single Markdown 
 | [cockpit-fleet-read](cockpit-fleet-read/README.md) | Draft | cockpit-fleet-view | 2026-11-28 | ai |
 | [cockpit-server](cockpit-server/README.md) | Draft | cockpit-ingest | 2026-11-27 | alex |
 | [cockpit-web](cockpit-web/README.md) | Draft | cockpit-fleet-view | 2026-11-27 | alex |
+| [portfolio](portfolio/README.md) | Draft | portfolio | 2026-12-14 | alex |
 
 ## Recently Closed
 
