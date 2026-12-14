@@ -1,0 +1,335 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { IonContent } from '@ionic/angular/ion-content';
+import { RouterLink } from '@angular/router';
+import { CockpitAuthService } from '../auth/cockpit-auth.service';
+import {
+  actions,
+  Decision,
+  describeDecision,
+  draftPhase,
+  Intent,
+  Item,
+  kinds,
+  Review,
+  Role,
+} from './inventory';
+import { picker, scan } from './local-scan';
+import { Renewals } from './renewals';
+
+const views = ['Discover', 'Develop', 'Grow', 'Flow', 'Renewals'] as const;
+type View = (typeof views)[number];
+const filters = [
+  'All',
+  'Dormant',
+  'Ended',
+  'Archived',
+  'Keep for SEO',
+  'Reviewed',
+] as const;
+type Filter = (typeof filters)[number];
+
+@Component({
+  selector: 'cockpit-portfolio',
+  imports: [IonContent, FormsModule, RouterLink],
+  providers: [Renewals],
+  templateUrl: './portfolio.page.html',
+  styleUrl: './portfolio.page.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class PortfolioPage {
+  private readonly auth = inject(CockpitAuthService);
+  private readonly renewals = inject(Renewals);
+  protected readonly signedIn = computed(
+    () => this.auth.status() === 'authenticated',
+  );
+  protected readonly supportsPicker = !!picker();
+  protected readonly views = views;
+  protected readonly filters = filters;
+  protected readonly kinds = kinds;
+  protected readonly actions = actions;
+  protected readonly items = signal<Item[]>([]);
+  protected readonly services = signal<Item[]>([]);
+  protected readonly reviews = signal(new Map<string, Review>());
+  protected readonly view = signal<View>('Discover');
+  protected readonly phase = signal<Filter>('All');
+  protected readonly kind = signal('All');
+  protected readonly role = signal('All');
+  protected readonly search = signal('');
+  protected readonly selected = signal<Item | null>(null);
+  protected readonly notice = signal('');
+  protected readonly renewalNotice = signal('');
+  protected readonly busy = signal(false);
+  protected readonly loading = signal(false);
+  protected readonly count = signal(50);
+  protected readonly report = signal(false);
+  protected readonly action = signal<Decision['action'] | ''>('');
+  protected readonly reason = signal('');
+  protected readonly intent = signal<Intent | ''>('');
+  protected readonly responsibility = signal<Role>('Unconfirmed');
+  private active?: AbortController;
+  private renewalRead?: AbortController;
+  private expiry?: ReturnType<typeof setTimeout>;
+  constructor() {
+    effect(() => {
+      this.auth.user();
+      this.auth.status();
+      untracked(() => this.clear());
+    });
+    inject(DestroyRef).onDestroy(() => this.clear());
+  }
+  ionViewWillLeave() {
+    this.clear();
+  }
+  protected readonly all = computed(() => [
+    ...this.items(),
+    ...this.services(),
+  ]);
+  protected readonly reviewText = computed(() =>
+    this.all()
+      .flatMap((i) => {
+        const review = this.reviews().get(i.id);
+        return review ? [describeDecision(i, review)] : [];
+      })
+      .join('\n\n'),
+  );
+  protected readonly scoped = computed(() => {
+    const view = this.view();
+    const q = this.search().trim().toLowerCase();
+    const kind = this.kind(),
+      role = this.role(),
+      reviews = this.reviews();
+    const result = this.all().filter((i) => {
+      const r = reviews.get(i.id);
+      if (
+        role === 'All'
+          ? r?.role === 'Excluded'
+          : (r?.role ?? 'Unconfirmed') !== role
+      )
+        return false;
+      if (kind !== 'All' && i.kind !== kind) return false;
+      if (
+        view === 'Develop' &&
+        !['Project', 'Repository', 'Product'].includes(i.kind)
+      )
+        return false;
+      if (view === 'Grow' && !['Website', 'Product'].includes(i.kind))
+        return false;
+      if (view === 'Flow' && !r && i.phase === 'Other' && !i.archived)
+        return false;
+      if (view === 'Renewals' && i.kind !== 'Renewal' && i.kind !== 'Website')
+        return false;
+      return (
+        !q ||
+        [
+          i.name,
+          i.context,
+          i.source,
+          i.status,
+          i.reason,
+          r?.decision?.reason,
+          r?.intent,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      );
+    });
+    if (view === 'Renewals')
+      result.sort((a, b) =>
+        (a.date || a.expiry || 'z').localeCompare(b.date || b.expiry || 'z'),
+      );
+    return result;
+  });
+  protected matches(i: Item, filter: Filter) {
+    const r = this.reviews().get(i.id);
+    switch (filter) {
+      case 'All':
+        return true;
+      case 'Reviewed':
+        return !!r;
+      case 'Archived':
+        return i.archived;
+      case 'Keep for SEO':
+        return r?.decision?.action === filter;
+      default:
+        return draftPhase(i, r?.decision) === filter;
+    }
+  }
+  protected readonly totals = computed(() =>
+    this.filters.map((f) => ({
+      label: f,
+      count: this.scoped().filter((i) => this.matches(i, f)).length,
+    })),
+  );
+  protected readonly results = computed(() =>
+    this.scoped().filter((i) => this.matches(i, this.phase())),
+  );
+  protected readonly pending = computed(() =>
+    this.results()
+      .slice(0, this.count())
+      .filter((i) => !this.reviews().has(i.id)),
+  );
+  protected assign(role: 'Owned' | 'Managed') {
+    const rows = this.pending();
+    if (
+      !rows.length ||
+      !window.confirm(
+        'Mark ' +
+          rows.length +
+          ' displayed, unconfirmed candidates as ' +
+          role.toLowerCase() +
+          ' for this session?',
+      )
+    )
+      return;
+    const updated = new Map(this.reviews());
+    for (const row of rows) updated.set(row.id, { role });
+    this.reviews.set(updated);
+  }
+  protected switchView(view: View) {
+    this.view.set(view);
+    this.search.set('');
+    this.kind.set('All');
+    this.role.set('All');
+    this.phase.set('All');
+    this.resetSelection();
+  }
+  protected resetSelection() {
+    this.selected.set(null);
+    this.report.set(false);
+    this.count.set(50);
+    this.reason.set('');
+    this.action.set('');
+    this.intent.set('');
+    this.responsibility.set('Unconfirmed');
+  }
+  protected select(i: Item) {
+    const r = this.reviews().get(i.id);
+    this.report.set(false);
+    this.selected.set(i);
+    this.responsibility.set(r?.role ?? 'Unconfirmed');
+    this.action.set(r?.decision?.action ?? '');
+    this.reason.set(r?.decision?.reason ?? '');
+    this.intent.set(r?.intent ?? '');
+  }
+  protected save(i: Item) {
+    if (this.selected() !== i) return;
+    const role = this.responsibility(),
+      action = this.action(),
+      reason = this.reason().trim();
+    if (role !== 'Excluded' && action && !reason) return;
+    const next = new Map(this.reviews());
+    if (role === 'Unconfirmed') next.delete(i.id);
+    else if (role === 'Excluded') next.set(i.id, { role });
+    else
+      next.set(i.id, {
+        role,
+        decision: action ? { action, reason } : undefined,
+        intent: this.intent() || undefined,
+      });
+    this.reviews.set(next);
+    this.resetSelection();
+  }
+  protected clear() {
+    this.active?.abort();
+    this.active = undefined;
+    this.busy.set(false);
+    this.disconnect();
+    this.items.set([]);
+    this.reviews.set(new Map());
+    this.notice.set('');
+    this.switchView('Discover');
+  }
+  protected async choose() {
+    const open = picker();
+    if (!open || this.busy() || this.items().length) return;
+    const controller = new AbortController();
+    this.active = controller;
+    this.busy.set(true);
+    try {
+      const root = await open({ mode: 'read' });
+      controller.signal.throwIfAborted();
+      const inventory = await scan(root, controller.signal);
+      if (controller.signal.aborted) return;
+      this.items.set(inventory.items());
+      this.notice.set(
+        [
+          root.name + ' · ' + this.items().length + ' local candidates',
+          inventory.partial ? 'Scan limit reached. Try a smaller folder.' : '',
+          inventory.skipped
+            ? inventory.skipped +
+              ' sources skipped. Check access, file sizes and formats.'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      );
+      this.switchView('Discover');
+    } catch (error) {
+      if (
+        !controller.signal.aborted &&
+        !(error instanceof DOMException && error.name === 'AbortError')
+      )
+        this.notice.set(
+          'Cannot read this folder. Choose a local project or workspace.',
+        );
+    } finally {
+      if (!controller.signal.aborted) this.busy.set(false);
+    }
+  }
+  protected disconnect() {
+    this.renewalRead?.abort();
+    clearTimeout(this.expiry);
+    this.loading.set(false);
+    this.services.set([]);
+    this.renewalNotice.set('');
+    this.reviews.update(
+      (m) => new Map([...m].filter(([id]) => !id.startsWith('Renewal|'))),
+    );
+    this.resetSelection();
+    this.search.set('');
+  }
+  protected async load() {
+    if (!this.signedIn() || this.loading()) return;
+    this.disconnect();
+    const c = new AbortController();
+    this.renewalRead = c;
+    this.loading.set(true);
+    try {
+      const result = await this.renewals.read(c.signal);
+      if (c.signal.aborted) return;
+      this.services.set(result.items);
+      this.renewalNotice.set(
+        result.items.length +
+          ' personal records. ' +
+          (result.partial
+            ? 'Partial results. Check RenewOn for the full list. '
+            : '') +
+          'Clears in five minutes.',
+      );
+      this.expiry = setTimeout(() => {
+        this.disconnect();
+        this.renewalNotice.set(
+          'Personal snapshot cleared. Load again for current dates.',
+        );
+      }, 300000);
+    } catch {
+      if (!c.signal.aborted)
+        this.renewalNotice.set(
+          'Personal renewals unavailable. Check your account or open RenewOn.',
+        );
+    } finally {
+      if (!c.signal.aborted) this.loading.set(false);
+    }
+  }
+}

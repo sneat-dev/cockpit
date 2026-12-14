@@ -1,0 +1,327 @@
+import { parseDocument } from 'yaml';
+
+export const kinds = [
+  'Idea',
+  'Seed',
+  'Direction',
+  'Website',
+  'Product',
+  'Project',
+  'Repository',
+  'Renewal',
+] as const;
+export type Kind = (typeof kinds)[number];
+export type Phase = 'Dormant' | 'Ended' | 'Other';
+export interface Item {
+  id: string;
+  kind: Kind;
+  name: string;
+  phase: Phase;
+  status: string;
+  source: string;
+  reason?: string;
+  date?: string;
+  archived?: boolean;
+  context?: string;
+  expiry?: string;
+  autoRenew?: boolean;
+}
+
+export type Role = 'Unconfirmed' | 'Owned' | 'Managed' | 'Excluded';
+export interface Decision {
+  action: 'Park' | 'End' | 'Revisit' | 'Keep' | 'Keep for SEO';
+  reason: string;
+}
+export type Intent = 'Review later' | 'Let expire' | 'Keep renewing';
+export interface Review {
+  role: Role;
+  decision?: Decision;
+  intent?: Intent;
+}
+export function actions(item: Item): Decision['action'][] {
+  if (item.kind === 'Renewal') return [];
+  if (item.kind === 'Website')
+    return ['Keep for SEO', 'Park', 'End', 'Revisit', 'Keep'];
+  if (item.kind === 'Repository') return ['Keep', 'Revisit'];
+  return ['Park', 'End', 'Revisit', 'Keep'];
+}
+export function draftPhase(item: Item, decision?: Decision): Phase {
+  return decision?.action === 'Park'
+    ? 'Dormant'
+    : decision?.action === 'End'
+      ? 'Ended'
+      : item.phase;
+}
+
+export function describeDecision(item: Item, review: Review) {
+  return [
+    [item.kind, item.name, review.role].join(' · '),
+    item.source,
+    item.expiry && 'Reported expiry · ' + item.expiry,
+    [item.status, item.date, item.archived && 'Archived', item.reason]
+      .filter(Boolean)
+      .join(' · '),
+    review.decision &&
+      [review.decision.action, review.decision.reason].join(' — '),
+    review.intent && 'Renewal preference — ' + review.intent,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Expected a mapping');
+  return value as Record<string, unknown>;
+}
+
+function yaml(text: string) {
+  const doc = parseDocument(text, { schema: 'core' });
+  if (doc.errors.length) throw new Error('Malformed YAML');
+  return object(doc.toJS({ maxAliasCount: 0 }));
+}
+function label(value: unknown) {
+  return typeof value === 'string' ? value.trim().slice(0, 400) : '';
+}
+function list(value: unknown) {
+  return Array.isArray(value) ? value.map(label).filter(Boolean) : [];
+}
+function host(value: string) {
+  const name = value.toLowerCase().trim().replace(/\.$/, '');
+  return name.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]+$/.test(name)
+    ? name
+    : '';
+}
+
+export class Inventory {
+  private readonly rows = new Map<string, Item>();
+  private readonly sites = new Map<string, Set<string>>();
+  skipped = 0;
+  partial = false;
+
+  items() {
+    return [...this.rows.values()].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
+  }
+  private add(item: Omit<Item, 'id'>, key = item.source) {
+    const id = item.kind + '|' + key;
+    if (this.rows.size >= 20000 && !this.rows.has(id)) {
+      this.partial = true;
+      return;
+    }
+    this.rows.set(id, { ...item, id });
+  }
+  repository(path: string) {
+    this.add({
+      kind: 'Repository',
+      name: path,
+      source: path,
+      phase: 'Other',
+      status: 'Local checkout',
+    });
+  }
+  site(value: string, source: string, state = '', context = '', expiry = '') {
+    const name = host(value);
+    if (!name) return;
+    const sources = this.sites.get(name) ?? new Set<string>();
+    if (!sources.size && this.sites.size >= 20000) {
+      this.partial = true;
+      return;
+    }
+    sources.add([source, state, context].filter(Boolean).join(' · '));
+    this.sites.set(name, sources);
+    const previous = this.rows.get('Website|' + name);
+    const conflict =
+      previous?.status === 'Conflicting states' ||
+      !!(
+        state &&
+        previous &&
+        previous.status !== 'Unverified' &&
+        previous.status !== state
+      );
+    const status = conflict
+      ? 'Conflicting states'
+      : state || previous?.status || 'Unverified';
+    const phase = /^(retired|ended|dead)$/i.test(status)
+      ? 'Ended'
+      : /^(dormant|parked)$/i.test(status)
+        ? 'Dormant'
+        : 'Other';
+    this.add(
+      {
+        kind: 'Website',
+        name,
+        status,
+        phase,
+        source: [...sources].join('\n'),
+        expiry: expiry || previous?.expiry,
+      },
+      name,
+    );
+  }
+
+  read(path: string, text: string) {
+    try {
+      this.parse(path, text);
+    } catch {
+      this.skipped++;
+    }
+  }
+
+  private parse(path: string, text: string) {
+    if (path.endsWith('/specscore.yaml')) {
+      const project = object(yaml(text)['project']);
+      this.add({
+        kind: 'Project',
+        name: label(project['title']) || path.split('/').at(-2) || path,
+        source: path,
+        phase: 'Other',
+        status: 'SpecsCore',
+      });
+    } else if (/\/spec\/ideas\/((archived|seeds)\/)?[^/]+\.md$/.test(path)) {
+      const header = text.split(/^## /m, 1)[0];
+      const field = (key: string) =>
+        new RegExp('^[*][*]' + key + ':[*][*][ \\t]*(.+)$', 'm')
+          .exec(header)?.[1]
+          ?.trim() || '';
+      const name = /^# Idea:[ \t]*(.+)$/m.exec(text)?.[1]?.trim();
+      if (
+        path.includes('/spec/ideas/seeds/') ||
+        /^type: sidekick-seed\s*$/m.test(header)
+      ) {
+        const title = /^# (.+)$/m.exec(header)?.[1]?.trim();
+        if (!title) throw new Error('Missing seed title');
+        const status = /^status: (.+)$/m.exec(header)?.[1]?.trim() || 'Seed';
+        this.add({
+          kind: 'Seed',
+          name: title,
+          source: path,
+          status,
+          phase:
+            status === 'Rejected'
+              ? 'Ended'
+              : status === 'Stale'
+                ? 'Dormant'
+                : 'Other',
+          archived: path.includes('/spec/ideas/archived/'),
+        });
+        return;
+      }
+      const status = field('Status');
+      if (!name || !status) throw new Error('Missing Idea metadata');
+      const parked = field('Parked') === 'true';
+      const archived =
+        path.includes('/spec/ideas/archived/') || field('Archived') === 'true';
+      const phase =
+        status === 'Rejected'
+          ? 'Ended'
+          : parked || status === 'Stale'
+            ? 'Dormant'
+            : 'Other';
+      this.add({
+        kind: 'Idea',
+        name,
+        source: path,
+        status: parked ? 'Parked · ' + status : status,
+        phase,
+        archived,
+        date: field('Parked Date') || field('Date'),
+        reason: [
+          field('Parked Reason'),
+          field('Archive Note'),
+          field('Rejection Reason'),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    } else if (path.endsWith('/docs/graveyard/README.md')) {
+      for (const row of text.split('\n')) {
+        const match =
+          /^\|\s*\[([^\]]+)\]\(([^)]+)\)\s*\|([^|]+)\|([^|]+)\|(.+)\|\s*$/.exec(
+            row,
+          );
+        if (!match) continue;
+        const [, name, ref, state, date, reason] = match;
+        const phase = /\b(dead|ended|retired)\b/i.test(state)
+          ? 'Ended'
+          : /\b(parked|dormant)\b/i.test(state)
+            ? 'Dormant'
+            : 'Other';
+        this.add({
+          kind: 'Direction',
+          name,
+          status: state.trim(),
+          source: path + ' · ' + ref,
+          date: date.trim(),
+          reason: reason.trim(),
+          phase,
+        });
+      }
+    } else if (path.endsWith('/domains/README.md')) {
+      for (const row of text.split('\n')) {
+        const cell = /^\|\s*([^|]+)\|/.exec(row)?.[1];
+        if (cell)
+          this.site(
+            cell.replace(/^\[([^\]]+)\]\(.*$/, '$1').replace(/[*\x60]/g, ''),
+            path,
+          );
+      }
+    } else if (/\/data\/(sites|domains)\.json$/.test(path)) {
+      const input = object(JSON.parse(text));
+      const domains = path.endsWith('domains.json');
+      for (const [site, row] of Object.entries(
+        domains ? object(input['domains']) : input,
+      )) {
+        const expiry =
+          domains && row && typeof row === 'object'
+            ? label(object(row)['expiration_date']).slice(0, 10)
+            : '';
+        this.site(
+          site,
+          path,
+          '',
+          domains ? label(input['generated_at']).slice(0, 10) : '',
+          validDate(expiry) ? expiry : '',
+        );
+      }
+    } else if (path.endsWith('/data/ecosystem-map.yaml')) {
+      const data = yaml(text);
+      if (!Array.isArray(data['products'])) throw new Error('Missing products');
+      for (const row of data['products']) {
+        const product = object(row);
+        const id = label(product['id']);
+        if (!id) {
+          this.skipped++;
+          continue;
+        }
+        const name = label(product['brand']) || id;
+        const domains = list(product['domains']);
+        this.add({
+          kind: 'Product',
+          name,
+          source: path + ' · ' + id,
+          status: label(product['maturity']) || 'Mapped',
+          phase: 'Other',
+          context: [...list(product['repos']), ...domains].join(' · '),
+        });
+        for (const site of domains) this.site(site, path, '', name);
+      }
+    } else if (path.includes('/portfolio/websites/$records/')) {
+      const data = yaml(text);
+      const site = label(data['domain']) || label(data['host']);
+      if (!host(site)) throw new Error('Missing host');
+      this.site(site, path, label(data['state']));
+    }
+  }
+}
+
+export function validDate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}

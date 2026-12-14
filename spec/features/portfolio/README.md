@@ -18,6 +18,26 @@ A developer may have an idea before a repository. A mature product may span seve
 
 ## Behavior
 
+### Personal portfolio
+
+#### REQ: portfolio-scope
+
+Cover everything the user owns or manages, including pre-project Ideas, dormant work, discontinued products and websites without code. A reader MUST distinguish a discovered candidate from an explicit Owned or Managed decision. Support exclusion and correction. A clone, access grant, name match or past contribution alone proves neither. Offer bulk review of the displayed unconfirmed rows with an explicit count. Keep unrelated repositories separate and surface missing or partial coverage. A personal view may combine authorized sources without copying them into a common repository.
+
+Start with an explicit read-only folder choice. Read the local working copy, label results as candidates and preserve their sources. Never upload local inputs. Use only recognized metadata files and report skipped sources and truncation. For a reviewed Git relationship keep the existing repository, path, revision and audience rules. Discover covers the inventory, Develop focuses on projects and repositories, Grow on products and sites, Flow on decisions and dormant work. Renewals is a dedicated view of the same workspace.
+
+#### REQ: portfolio-life
+
+Users MUST be able to find dormant and ended work directly, see source, date and reason when recorded and propose keeping, parking, ending or revisiting an item. Show the previous reason and require evidence for reconsideration. Preserve SpecsCore maturity and archive independently. Parked and Stale appear under Dormant with distinct labels. Rejected means Ended. Archived alone implies neither. A stopped direction in a graveyard only describes that direction. Never classify work from inactivity, a failed request, redirects or DNS alone.
+
+An Idea, product, website and renewal each have independent decisions. A website may stay online for search traffic after an Idea ends. Support **Keep for SEO** with a reason and flag the need to check old claims and shared uses. A draft MUST show its source and proposed action separately. Stage changes in memory only, allow undo, and discard them on exit or account change. Any durable change requires the authoritative owner workflow and separate approval for new storage.
+
+#### REQ: renewon
+
+Keep website purpose separate from renewal preference. Offer **Review later**, **Let expire** and **Keep renewing** for a domain or service, including hosting or other shared tools. Show reported expiry, renewal date and auto-renewal separately when known. A stale date is a reason to check. Never claim a service has expired from a date alone. Warn when auto-renewal conflicts with intent or is unknown. A website can remain useful until the current term ends.
+
+Only on explicit request, read a bounded personal snapshot from RenewOn under the signed-in user's existing access. Resolve exactly one personal Space and require a server-confirmed result. Keep records separate from local websites, even for matching names. Offer a clean link to RenewOn without private parameters or referrer. Clear on disconnect, account change, exit or timeout. Do not copy service records to Git, initiate monitoring, change a subscription, renew or cancel anything. A failed request MUST leave ordinary discovery available.
+
 ### Navigation
 
 #### REQ: choose-context
@@ -142,6 +162,36 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** an agreed improvement and a release for a different product
 **When** I return from Work and decline further action
 **Then** I can inspect permitted progress without seeing meeting data, a customer reply is unavailable and no transfer occurs.
+
+### AC: inventory (verifies REQ:portfolio-scope)
+
+**Given** a managed website, an owned project, an archived Idea, and a contribution-only repository
+**When** I select local sources and review proposed matches
+**Then** all four are visible for review and I can confirm the first three, exclude the fourth and undo my choices without writing to Git.
+
+### AC: lifecycle (verifies REQ:portfolio-life)
+
+**Given** a parked approved Idea, a stale Idea, a rejected Idea, an implemented archive and an ended direction sharing a name with a site
+**When** I filter dormant, ended and archived work and draft a return
+**Then** the filters preserve these distinctions, show recorded reasons where available and require new evidence for a revisit without changing source history.
+
+### AC: retain (verifies REQ:portfolio-life)
+
+**Given** an Idea and a website that also serves another product
+**When** I stage ending the Idea and keeping the website for SEO
+**Then** both decisions appear independently in review, the other product remains intact and no publication or availability claim occurs.
+
+### AC: renewal (verifies REQ:renewon)
+
+**Given** a retained site with an old expiry date and a separate service with auto-renewal on
+**When** I choose to let the site expire and keep renewing the service, then change my mind
+**Then** each preference can be changed independently, provider settings remain untouched and the recorded date remains unverified.
+
+### AC: limits (verifies REQ:renewon)
+
+**Given** a late response, an unavailable provider or a change of account
+**When** I cancel, leave the page or lose my session
+**Then** private results and drafts are cleared on leaving or account change, stale responses cannot repopulate them and a provider failure preserves local work.
 
 ## Open Questions
 

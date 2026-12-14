@@ -25,6 +25,12 @@
         >Overview</a
       >
       <a
+        routerLink="/portfolio"
+        [class.current]="path() === '/portfolio'"
+        [attr.aria-current]="path() === '/portfolio' ? 'page' : null"
+        >Portfolio</a
+      >
+      <a
         routerLink="/repositories"
         [class.current]="repositoryLocation()"
         [attr.aria-current]="repositoryLocation()"

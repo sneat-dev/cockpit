@@ -17,6 +17,7 @@ describe('Cockpit application header', () => {
       imports: [CockpitHeaderComponent],
       providers: [
         provideRouter([
+          { path: 'portfolio', children: [] },
           { path: 'repositories', children: [] },
           { path: 'repo/:host/:org/:repo', children: [] },
           { path: 'machines', children: [] },
@@ -44,12 +45,13 @@ describe('Cockpit application header', () => {
 
   it.each([
     ['/', 'Overview', 'page', false],
+    ['/portfolio', 'Portfolio', 'page', false],
     ['/repositories', 'Repositories', 'page', false],
     ['/repo/github.com/org/project?branch=main', 'Repositories', 'location', true],
     ['/machines', 'Machines', 'page', false],
     ['/connect', 'Machines', 'location', true],
   ])(
-    'shows the three destinations, identifies the current section, and toggles Back at %s',
+    'shows the four destinations, identifies the current section, and toggles Back at %s',
     async (path, name, current, expectsBack) => {
       const { fixture, host, router } = setup();
       await router.navigateByUrl(path);
@@ -64,6 +66,7 @@ describe('Cockpit application header', () => {
         ]),
       ).toEqual([
         ['Overview', '/'],
+        ['Portfolio', '/portfolio'],
         ['Repositories', '/repositories'],
         ['Machines', '/machines'],
       ]);

@@ -1,0 +1,195 @@
+.bulk {
+  margin: 0 0 1rem;
+}
+ion-content {
+  --background: var(--paper);
+  --color: var(--ink);
+}
+main {
+  max-width: 68rem;
+  margin: auto;
+  padding: 2rem var(--cockpit-shell-gutter) 5rem;
+  overflow-wrap: anywhere;
+}
+header,
+nav,
+.row,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+}
+.eyebrow {
+  letter-spacing: 0.13em;
+  font-weight: 700;
+  font-size: 0.73rem;
+  color: var(--accent);
+}
+h1 {
+  font-size: 2rem;
+  font-weight: 730;
+  letter-spacing: -0.04em;
+  margin: 0.3rem 0;
+}
+h2 {
+  font-size: 1.28rem;
+  font-weight: 650;
+}
+p,
+small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+a {
+  color: var(--accent);
+}
+section {
+  padding: clamp(1rem, 3vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  margin-block: 1.3rem;
+}
+button,
+input,
+textarea,
+select {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 0.56rem 0.8rem;
+  border-radius: 0.55rem;
+  font: inherit;
+  min-height: 2.55rem;
+}
+button {
+  font-weight: 620;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.primary,
+.chips [aria-pressed='true'] {
+  color: var(--surface);
+  background: var(--ink);
+}
+nav {
+  border-bottom: 1px solid var(--line);
+  margin: 1rem 0;
+  gap: 0.1rem;
+}
+nav button {
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+}
+nav [aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  min-width: 0;
+  margin-block: 0.9rem;
+}
+input,
+textarea,
+select {
+  width: 100%;
+  font-weight: 400;
+  border-color: var(--field-line);
+}
+.tools label {
+  flex: 1 1 8rem;
+}
+.tools label:first-child {
+  flex-grow: 4;
+  flex-basis: 15rem;
+}
+.entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 1rem;
+  text-align: left;
+  border-radius: 0;
+  margin-top: -1px;
+  padding: 1rem;
+  font-weight: 400;
+}
+.entry:hover {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.entry span {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.entry small {
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.entry strong {
+  font-size: 1rem;
+}
+.state {
+  text-align: right;
+  flex-shrink: 0;
+  max-width: 42%;
+  color: var(--accent);
+}
+.state small {
+  white-space: normal;
+}
+.source {
+  white-space: pre-line;
+}
+blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+  margin: 1.5rem 0;
+}
+:focus-visible {
+  outline: 2px solid var(--cockpit-focus);
+  outline-offset: 2px;
+}
+@media (max-width: 34rem) {
+  .entry {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .state {
+    max-width: 100%;
+    text-align: left;
+  }
+  .tools {
+    gap: 0.15rem;
+  }
+  .tools label {
+    margin: 0.25rem 0;
+  }
+  .chips {
+    margin-top: 1rem;
+  }
+  nav button {
+    padding-inline: 0.5rem;
+  }
+}
