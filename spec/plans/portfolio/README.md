@@ -89,10 +89,10 @@ Confirm source access and test audience first. Use a public fixture, an unselect
 
 **Id:** flow
 **Verifies:** portfolio#ac:flow
-**Depends-On:** 2
+**Depends-On:** 3
 **Status:** planning
 
-Use two Spaces and a shared fixture for list, board and initiative progress. Compare visible identities and counts under matching permissions. Exercise presets, dependencies, added scope, pending moves and late responses. After Task 3, exercise accepted requests and duplicate linking through review. Gate durable triage, saved views and edits on separate approval. Disable each unsupported action independently.
+Verify the [public progress contract](../../features/portfolio/README.md#shared-progress-example) first. Use two Spaces and its shared fixture for list, board and initiative progress. Compare visible identities and counts under matching permissions. Exercise presets, dependencies, added scope, pending moves and late responses. After Task 3, exercise accepted requests and duplicate linking through review. Gate durable triage, saved views and edits on separate approval. Disable each unsupported action independently.
 
 ### Task 9: Return from a team decision
 

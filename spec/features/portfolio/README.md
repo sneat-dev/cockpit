@@ -38,7 +38,7 @@ The client MUST show the destination and exact outbound context before an explic
 
 #### REQ: team-draft
 
-A developer MAY choose **Prepare standup** from their own authorized activity. Show the selected window, evidence and intended Sneat Work team. Draft Yesterday, Today and Blockers from explicit selections. Label merges separately from releases. Leave unknowns blank. Allow editing and cancellation. Optional AI requires an approved processor, permission and confirmation of the exact inputs. Always offer manual entry.
+A developer MAY choose **Prepare standup** from their own authorized activity. Show the selected window, evidence and intended Sneat Work team. Use the existing Sneat Work standup contract with Done, Today and Blockers. Yesterday is a time filter. Reuse the standup AI skill for assisted drafts from explicit selections only when draft-only mode is verified. Label merges separately from releases. Leave unknowns blank. Allow editing and cancellation. Optional AI requires an approved processor, permission and confirmation of the exact inputs. Always offer manual entry.
 
 For the initial trial, verify the audience and recheck source and destination permissions before copying approved text on request. Limit export to permitted public facts and reviewed user wording. Keep evidence links private. Explain clipboard permanence and require the user to paste and submit in Work. If the audience cannot be verified offer only a blank editor. No automatic transfer or posting.
 
@@ -47,6 +47,21 @@ For the initial trial, verify the audience and recheck source and destination pe
 Offer shared Flow views inside the existing portfolio journey. In Discover, compare selected requests, issues and research by provenance. Let a reviewer accept for review, decline, snooze or link a visible duplicate. A portfolio Idea can precede a project. Require explicit selection and the existing Git review for any save. In Develop show a filtered list or board, blocked tasks, project modules, cycles, dependencies and a roadmap of initiatives spanning projects. Count distinct visible task identities once per scope. Show planned and added scope separately. Display owner, freshness, unknown states and pending changes. A move requires confirmation through the authoritative workflow.
 
 Use built-in filters first. Enable lasting decisions, saved private or team views and planning edits only with an approved owner and persistence contract. Label temporary selections. Reauthorize source, Space, repository where applicable and destination on every read and action. Never disclose hidden filter values, rows or counts. Clear drafts, results and pending actions on account, Space or grant changes. Reject late responses. Team features MUST remain optional. Allow declining a connection without leaving the current view.
+
+### Shared progress example
+
+This public contract applies to Work and Cockpit before implementation. At the same observation time, include the following synthetic items in one initiative.
+
+| Item | How it appears | Contribution |
+|---|---|---|
+| Git task A | Two projects and a Work shortcut, completion recorded in the merged plan | One completed |
+| Work task B | Open, linked to A for context, independently actionable | One open |
+| Work task C | Visible, state mapping unavailable | One unknown |
+| Task D | Viewer lacks permission | Omitted entirely |
+
+Both clients show **1 of 3 completed, 1 unknown**. Identify a task by owner, source scope, kind and stable key. Follow shortcuts to the authorized target. Independent related tasks count separately. Use the authoritative Work completion state or the merged Git task state. A merged code change alone has no effect. If C joined after cycle start, show 1 of 2 planned tasks complete and C separately as added scope. The same rules apply to saved views under current grants.
+
+### Team decisions
 
 #### REQ: team-return
 
