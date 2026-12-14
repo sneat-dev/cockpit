@@ -15,6 +15,7 @@ import {
   target,
   fingerprintText,
   focusItems,
+  projectRepositories,
 } from '../apps/cockpit-app/src/app/portfolio/decision.ts';
 
 export const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -132,6 +133,32 @@ function idea(path, before, p, run) {
   );
   writeFileSync(path, lines.join(current.includes('\r\n') ? '\r\n' : '\n'));
 }
+// A plain Git portfolio does not require inGitDB. Never silently change a
+// database schema while reviewing a one-record membership proposal.
+function checkProjectSchema(root) {
+  const file = checked(root, 'portfolio/projects/.collection/definition.yaml');
+  if (!existsSync(file)) {
+    if (existsSync(checked(root, 'portfolio/.ingitdb')))
+      throw Error(
+        'Set up the inGitDB projects definition before assigning repositories.',
+      );
+    return;
+  }
+  const doc = parseDocument(readFileSync(file, 'utf8'), { schema: 'core' });
+  if (doc.errors.length || doc.warnings.length || !isMap(doc.get('columns')))
+    throw Error('Check the projects collection definition.');
+  const { columns } = doc.toJS({ maxAliasCount: 0 });
+  if (
+    columns.repository?.type !== 'string' ||
+    columns.path?.type !== 'string' ||
+    columns.repositories?.type !== '[]string' ||
+    (columns.repositories.required ?? false) !== false
+  )
+    throw Error(
+      'Declare repository and path as strings and repositories as an optional []string in the projects definition before assigning.',
+    );
+}
+
 export function stageDecision(root, p, run) {
   checkProposal(p);
   const file = target(p),
@@ -142,7 +169,30 @@ export function stageDecision(root, p, run) {
       'Source changed or already exists. Keep the request, compare with the current checkout and scan again.',
     );
   const allowed = [file];
-  if (p.kind === 'Focus') {
+  if (p.kind === 'Project') {
+    checkProjectSchema(root);
+    const doc = parseDocument(
+      before ??
+        'repository: ' + p.linkedRepository + '\npath: specscore.yaml\n',
+      { schema: 'core' },
+    );
+    if (doc.errors.length || doc.warnings.length || !isMap(doc.contents))
+      throw Error('Invalid project file.');
+    const repos = projectRepositories(doc.toJS({ maxAliasCount: 0 }));
+    if (before !== null) {
+      if (repos.includes(p.linkedRepository))
+        throw Error('Already assigned to this project.');
+      if (repos.length > 100)
+        throw Error('Project already has 100 additional repositories.');
+      if (doc.has('repositories'))
+        doc.addIn(['repositories'], p.linkedRepository);
+      else doc.set('repositories', [p.linkedRepository]);
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, doc.toString({ lineWidth: 0 }), {
+      flag: before === null ? 'wx' : 'w',
+    });
+  } else if (p.kind === 'Focus') {
     const doc = parseDocument(before ?? 'items: []\n', { schema: 'core' });
     if (doc.errors.length || doc.warnings.length || !isMap(doc.contents))
       throw Error('Invalid focus file.');

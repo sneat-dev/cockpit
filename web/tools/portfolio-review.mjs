@@ -55,6 +55,29 @@ function access(p, api) {
       !branch.includes('..'),
     'Verify the repository name, default branch and GitHub write access.',
   );
+  let linked;
+  if (p.kind === 'Project') {
+    requireMatch(
+      String(repo.id) === p.repositoryId,
+      'The portfolio repository changed. Refresh the Space.',
+    );
+    const source = api('repos/' + p.linkedRepository);
+    requireMatch(
+      source.full_name?.toLowerCase() === p.linkedRepository &&
+        Number.isSafeInteger(source.id) &&
+        (source.visibility === 'public' ||
+          (['internal', 'private'].includes(source.visibility) &&
+            repo.visibility === 'private')),
+      'Verify the linked repository. Restricted repository names require a private portfolio.',
+    );
+    if (!p.expected)
+      requireMatch(
+        api('repos/' + p.linkedRepository + '/contents/specscore.yaml').type ===
+          'file',
+        'A new project needs a root specscore.yaml.',
+      );
+    linked = { id: source.id, visibility: source.visibility };
+  }
   const head = api(
     'repos/' + p.repository + '/branches/' + encodeURIComponent(branch),
   ).commit.sha;
@@ -64,6 +87,7 @@ function access(p, api) {
   );
   return {
     id: repo.id,
+    linked,
     login: user.login,
     visibility: repo.visibility,
     branch,
@@ -110,9 +134,11 @@ export async function review(p, confirm, execute = shell, log = console.log) {
   const branch = 'integration/' + task;
   const destination = p.repository + ' ' + base.visibility;
   const title =
-    p.kind === 'Focus'
-      ? 'Review portfolio priority order'
-      : 'Review ' + p.kind.toLowerCase() + ' lifecycle decision';
+    p.kind === 'Project'
+      ? 'Review portfolio project assignment'
+      : p.kind === 'Focus'
+        ? 'Review portfolio priority order'
+        : 'Review ' + p.kind.toLowerCase() + ' lifecycle decision';
   const owner = p.repository.split('/')[0];
   const previous = (expectedHead) => {
     const rows = api(
@@ -158,6 +184,7 @@ export async function review(p, confirm, execute = shell, log = console.log) {
         branch + ' → ' + base.branch + ' @ ' + base.head,
         audience,
         target(p),
+        p.linkedRepository,
         p.items?.join(' → '),
         p.action,
         p.reason,
@@ -289,9 +316,11 @@ export async function review(p, confirm, execute = shell, log = console.log) {
       '--title',
       title,
       '--body',
-      p.kind === 'Focus'
-        ? 'Review this shared priority order.'
-        : 'Review this lifecycle decision. No provider settings are changed.',
+      p.kind === 'Project'
+        ? 'Review this repository link before sharing it with all portfolio readers.'
+        : p.kind === 'Focus'
+          ? 'Review this shared priority order.'
+          : 'Review this lifecycle decision. No provider settings are changed.',
     );
   } catch {
     if (previous(head)) return;

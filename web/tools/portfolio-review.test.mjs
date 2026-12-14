@@ -212,6 +212,10 @@ function mock(t) {
     log: [],
   };
   const api = (path) => {
+    if (path === 'repos/acme/core')
+      return { id: 34, full_name: 'acme/core', visibility: 'private' };
+    if (path === 'repos/acme/core/contents/specscore.yaml')
+      return { type: 'file' };
     if (path === 'user') return { id: s.id, login: 'alice' };
     if (path.includes('/pulls?')) return s.prs;
     if (path.includes('/git/matching-refs/')) return s.branchExists ? [{}] : [];
@@ -265,7 +269,8 @@ function mock(t) {
       throw Error('lost response');
     };
   return Object.assign(s, {
-    go: (confirm) => review(site, confirm, execute, (line) => s.log.push(line)),
+    go: (confirm, proposal = site) =>
+      review(proposal, confirm, execute, (line) => s.log.push(line)),
     root,
   });
 }
@@ -370,4 +375,128 @@ test('recovers the exact pending request without resubmitting after a lost respo
   await s.go(async () => assert.fail('duplicate confirmation'));
   assert.equal(s.pushes, 1);
   assert.match(s.log.at(-1), /open.*acme\/demo\/pull\/8/);
+});
+
+const project = {
+  kind: 'Project',
+  repository: 'acme/demo',
+  repositoryId: '9',
+  linkedRepository: 'acme/core',
+  key: 'acme--core',
+  expected: null,
+  githubId: '42',
+};
+test('links one project while preserving its root, other links and unrelated fields', (t) => {
+  const { root, run, read, git } = fixture(t);
+  stageDecision(root, project, run);
+  assert.deepEqual(parse(read(project)), {
+    repository: 'acme/core',
+    path: 'specscore.yaml',
+  });
+  git('commit', '-qm', 'Project');
+  const link = {
+    ...project,
+    linkedRepository: 'acme/cli',
+    expected: sha(read(project)),
+  };
+  stageDecision(root, link, run);
+  assert.equal(git('diff', '--cached', '--name-only'), target(link));
+  git('commit', '-qm', 'Link');
+  assert.throws(() => stageDecision(root, link, run), /Source changed/);
+  const next = { ...link, expected: sha(read(link)) };
+  assert.throws(() => stageDecision(root, next, run), /Already assigned/);
+  assert.throws(
+    () => stageDecision(root, { ...next, linkedRepository: 'acme/core' }, run),
+    /Already assigned/,
+  );
+  for (const linkedRepository of [
+    '../foo',
+    'acme/a/b',
+    'acme/.',
+    'acme/name.git',
+    'acme/..',
+    'ACME/CLI',
+    null,
+  ])
+    assert.throws(() => checkProposal({ ...next, linkedRepository }));
+  writeFileSync(join(root, target(link)), read(link) + 'note: keep\n');
+  git('commit', '-qam', 'Additional metadata');
+  stageDecision(
+    root,
+    { ...link, linkedRepository: 'acme/api', expected: sha(read(link)) },
+    run,
+  );
+  assert.deepEqual(parse(read(link)), {
+    repository: 'acme/core',
+    path: 'specscore.yaml',
+    repositories: ['acme/cli', 'acme/api'],
+    note: 'keep',
+  });
+});
+test('checks portfolio identity and prevents a private name in a public portfolio', async (t) => {
+  const s = mock(t);
+  await assert.rejects(
+    s.go(async () => true, { ...project, repositoryId: '10' }),
+    /repository changed/,
+  );
+  s.visibility = 'public';
+  await assert.rejects(
+    s.go(async () => true, project),
+    /private portfolio/,
+  );
+  assert.equal(s.pushes, 0);
+  s.visibility = 'private';
+  await s.go(async () => true, project);
+  assert.equal(s.pushes, 1);
+});
+
+test('caps extra links at 100 and rejects duplicate or malformed memberships', (t) => {
+  const { root, run, git, read } = fixture(t);
+  stageDecision(root, project, run);
+  git('commit', '-qm', 'Project');
+  const data = parse(read(project));
+  const links = Array.from({ length: 100 }, (_, i) => 'acme/project-' + i);
+  for (const repositories of [
+    links,
+    ['Acme/Core'],
+    ['acme/api', 'ACME/API'],
+    null,
+    'acme/repo',
+  ]) {
+    writeFileSync(
+      join(root, target(project)),
+      stringify({ ...data, repositories }),
+    );
+    const before = read(project);
+    assert.throws(
+      () =>
+        stageDecision(
+          root,
+          { ...project, linkedRepository: 'acme/new', expected: sha(before) },
+          run,
+        ),
+      /100|Duplicate|Invalid project/,
+    );
+    assert.equal(read(project), before);
+  }
+});
+
+test('requires a compatible project schema in inGitDB and keeps it unchanged', (t) => {
+  const { root, run, git } = fixture(t);
+  mkdirSync(join(root, 'portfolio/.ingitdb'), { recursive: true });
+  assert.throws(() => stageDecision(root, project, run), /Set up the inGitDB/);
+  const dir = join(root, 'portfolio/projects/.collection');
+  mkdirSync(dir, { recursive: true });
+  const def = join(dir, 'definition.yaml');
+  const old =
+    'columns:\n  repository: {type: string}\n  path: {type: string}\n';
+  writeFileSync(def, old);
+  assert.throws(() => stageDecision(root, project, run), /Declare repository/);
+  const current = old + "  repositories: {type: '[]string', required: false}\n";
+  writeFileSync(def, current);
+  git('add', 'portfolio');
+  git('commit', '-qm', 'Project schema');
+  stageDecision(root, project, run);
+  assert.equal(readFileSync(def, 'utf8'), current);
+  assert.equal(git('diff', '--cached', '--name-only'), target(project));
 });

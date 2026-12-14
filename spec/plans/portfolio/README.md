@@ -170,6 +170,17 @@ Verify the reader on a single checkout and a workspace with colliding keys. Exer
 2. Open Discover with no local files. Verify a second browser receives the same default-branch revision, a different Space has an independent choice and a late response cannot restore old data. Confirm local scanning and review downloads still work.
 3. Deploy the Cockpit extension through the host and verify the web app. Exercise the private selection on two authorized devices before closing live acceptance. Keep repository contents and user tokens out of persistent storage.
 
+### Task 16: Set up a portfolio and link repositories to projects
+
+**Id:** project-links
+**Verifies:** portfolio#ac:setup-everywhere, portfolio#ac:repository-projects
+**Depends-On:** 15
+**Status:** in_progress
+
+1. An owner chooses an existing repository or creates one on GitHub and commits the starter file. Exercise setup from each tab and check the read-only member view.
+2. A contributor chooses a Space in Repositories, checks current memberships and proposes one assignment. Test both directory layouts and keyboard access. Validate existing project records and exercise the 100-link boundary.
+3. The reviewer checks identity, access, visibility and the exact Git diff. Test stale files, private links and duplicates. After an authorized merge, refresh and confirm membership on another device. Keep live account acceptance separate from fixture tests.
+
 ## Open Questions
 
 None at this time.

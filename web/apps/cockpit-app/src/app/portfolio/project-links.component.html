@@ -1,0 +1,168 @@
+<div class="space-bar">
+  <label
+    >Portfolio
+    <select
+      aria-label="Portfolio Space"
+      [ngModel]="spaceId()"
+      (ngModelChange)="context.choose($event)"
+    >
+      @for (s of choices(); track s.id) {
+        <option [value]="s.id">
+          {{ s.personal ? 'Personal' : s.title || s.id }}
+        </option>
+      }
+    </select></label
+  >
+  @if (loading()) {
+    <span role="status">Loading projects…</span>
+  } @else if (data(); as d) {
+    <a routerLink="/portfolio">{{ d.source.org }}/{{ d.source.repo }}</a>
+    @if (d.skipped) {
+      <small
+        >Some records could not be read. Project links may be incomplete.</small
+      >
+    }
+  } @else if (failed()) {
+    <a routerLink="/portfolio">Check portfolio access</a>
+  } @else {
+    <a routerLink="/portfolio">Connect a portfolio repository</a>
+  }
+  <button type="button" (click)="refresh()" [disabled]="loading()">
+    Refresh projects
+  </button>
+</div>
+<dialog #actions aria-labelledby="project-title" (cancel)="reset()">
+  <div class="top">
+    <strong id="project-title">{{ repo() }}</strong>
+    <button
+      type="button"
+      (click)="close()"
+      aria-label="Close repository actions"
+    >
+      ×
+    </button>
+  </div>
+  @if (!assigning()) {
+    <button type="button" class="assign" (click)="assigning.set(true)">
+      Assign to a project
+    </button>
+  } @else {
+    <h2>Assign to a project</h2>
+    @if (loading()) {
+      <p role="status">Loading projects…</p>
+    } @else if (data(); as d) {
+      <p>
+        {{ space()?.personal ? 'Personal' : space()?.title || spaceId() }} ·
+        {{ d.source.org }}/{{ d.source.repo }}
+      </p>
+      @if (assigned().length) {
+        <p>Already assigned</p>
+        @for (project of assigned(); track project.key) {
+          <div>✓ {{ project.name }} · {{ project.key }}</div>
+        }
+      }
+      @if (d.projects.length) {
+        <label
+          >Find a project<input
+            type="search"
+            autocomplete="off"
+            [(ngModel)]="query"
+            (ngModelChange)="selected.set(''); downloaded.set(false)"
+            placeholder="Repository or project key"
+        /></label>
+        <div class="list">
+          @for (p of projects(); track p.key) {
+            <label class="choice"
+              ><input
+                type="radio"
+                name="project"
+                [value]="p.key"
+                [(ngModel)]="selected"
+                (ngModelChange)="downloaded.set(false)"
+                [disabled]="
+                  assigned().includes(p) || p.repositories.length > 100
+                "
+              />
+              <span
+                >{{ p.name }}
+                <small
+                  >{{ p.key }}
+                  {{
+                    assigned().includes(p)
+                      ? '· Assigned'
+                      : p.repositories.length > 100
+                        ? '· Full'
+                        : ''
+                  }}</small
+                ></span
+              ></label
+            >
+          } @empty {
+            <p>No matching projects.</p>
+          }
+        </div>
+      } @else {
+        <p>This portfolio has no readable projects.</p>
+      }
+      <label class="choice"
+        ><input
+          type="radio"
+          name="project"
+          value="@new"
+          [(ngModel)]="selected"
+          (ngModelChange)="downloaded.set(false)"
+        />Start a project from this repository</label
+      >
+      @if (selected() === '@new') {
+        <small
+          >Requires a root specscore.yaml. This repository becomes the project’s
+          main repository.</small
+        >
+      }
+      @if (proposal(); as p) {
+        <p>
+          Propose adding <strong>{{ repo() }}</strong> to
+          <code>{{ target(p) }}</code> in <strong>{{ p.repository }}</strong>.
+          All portfolio readers will see the repository name after merge.
+        </p>
+        <small
+          >The private download includes your GitHub ID and both repository
+          names. Delete it after review.</small
+        >
+        <button type="button" class="primary" (click)="download()">
+          Download assignment for Git review
+        </button>
+        @if (downloaded()) {
+          <p role="status">
+            Request downloaded. The assignment takes effect after merge. Run
+            this in the Cockpit checkout using your download path, then refresh
+            projects after merge.
+          </p>
+          <code
+            >pnpm --dir web portfolio-review
+            ~/Downloads/portfolio-review.json</code
+          >
+          <p>
+            <a
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://github.com/sneat-dev/cockpit/tree/main/web/tools"
+              >Local setup ↗</a
+            >
+          </p>
+        }
+      } @else if (selected() === '@new') {
+        <p>This project already exists. Select another project above.</p>
+      }
+    } @else {
+      <p>
+        {{
+          failed()
+            ? 'Check portfolio access for this Space.'
+            : 'Connect a portfolio repository for this Space first.'
+        }}
+      </p>
+      <a routerLink="/portfolio" (click)="close()">Open Portfolio</a>
+    }
+  }
+</dialog>

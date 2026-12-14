@@ -15,6 +15,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { IonContent } from '@ionic/angular/ion-content';
+import { ProjectLinksComponent } from '../portfolio/project-links.component';
 import { GitHubSignInComponent } from '../auth/github-sign-in.component';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { repositoryCommands } from '../explore/repository-navigation.service';
@@ -47,6 +48,7 @@ export interface OrgRepoGroup {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     GitHubAppInstallCardComponent,
+    ProjectLinksComponent,
     GitHubConnectComponent,
     GitHubSignInComponent,
     RouterLink,
@@ -67,6 +69,13 @@ export class GitHubAuditPageComponent {
     initialValue: this.route.snapshot.queryParamMap,
   });
 
+  protected readonly directoryVisible = signal(true);
+  ionViewWillEnter() {
+    this.directoryVisible.set(true);
+  }
+  ionViewWillLeave() {
+    this.directoryVisible.set(false);
+  }
   protected readonly status = this.auth.status;
   protected readonly userUid = computed(() => this.auth.user()?.uid);
   protected readonly repositoryCommands = repositoryCommands;
@@ -90,8 +99,8 @@ export class GitHubAuditPageComponent {
       : [],
   );
 
-  protected readonly hasAppInstallations = computed(
-    () => this.linkedInstallations().some((inst) => !inst.suspended),
+  protected readonly hasAppInstallations = computed(() =>
+    this.linkedInstallations().some((inst) => !inst.suspended),
   );
 
   protected readonly appRepos = resource({
@@ -336,7 +345,8 @@ export class GitHubAuditPageComponent {
     loader: ({ params, abortSignal }) => {
       const ownerKey = params.account.login.toLowerCase();
       const installed = (params.appData?.installations ?? []).some(
-        (inst) => !inst.suspended && inst.account_login.toLowerCase() === ownerKey,
+        (inst) =>
+          !inst.suspended && inst.account_login.toLowerCase() === ownerKey,
       );
       if (installed && params.appData) {
         return Promise.resolve({
@@ -544,7 +554,8 @@ export class GitHubAuditPageComponent {
   constructor() {
     effect(() => {
       const active = this.repo();
-      if (!active || !this.branches.hasValue() || this.branchPage() !== 1) return;
+      if (!active || !this.branches.hasValue() || this.branchPage() !== 1)
+        return;
       const value = this.branches.value();
       if (!value.more) {
         const key = this.repoKey(active);

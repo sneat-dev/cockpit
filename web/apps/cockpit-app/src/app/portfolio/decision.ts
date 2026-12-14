@@ -16,7 +16,9 @@ export interface SiteDecision {
 export interface Proposal extends SiteDecision {
   repository: string;
   githubId: string;
-  kind: 'Idea' | 'Website' | 'Focus';
+  kind: 'Idea' | 'Website' | 'Focus' | 'Project';
+  linkedRepository?: string;
+  repositoryId?: string;
   items?: string[];
   key: string;
   host?: string;
@@ -44,7 +46,34 @@ export function focusItems(data: unknown): string[] {
     throw Error('Use up to 100 unique product or project keys.');
   return [...data.items];
 }
+export function projectRepository(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(
+      value,
+    ) ||
+    /\/\.{1,2}$|\.git$/i.test(value)
+  )
+    throw Error('Invalid project repository.');
+  return value.toLowerCase();
+}
+export function projectRepositories(data: Record<string, unknown>) {
+  const primary = projectRepository(data['repository']);
+  const extra = data['repositories'] === undefined ? [] : data['repositories'];
+  if (
+    data['path'] !== 'specscore.yaml' ||
+    !Array.isArray(extra) ||
+    extra.length > 100
+  )
+    throw Error('Invalid project record.');
+  const all = [primary, ...extra.map(projectRepository)];
+  if (new Set(all).size !== all.length)
+    throw Error('Duplicate project repository.');
+  return all;
+}
 export function target(p: Proposal) {
+  if (p.kind === 'Project')
+    return 'portfolio/projects/$records/' + p.key + '.yaml';
   if (p.kind === 'Focus') return 'portfolio/focus.yaml';
   return p.kind === 'Idea'
     ? 'spec/ideas/' + p.key + '.md'
@@ -91,6 +120,8 @@ export function checkProposal(p: Proposal) {
       (k) =>
         ![
           'repository',
+          'repositoryId',
+          'linkedRepository',
           'githubId',
           'kind',
           'key',
@@ -113,6 +144,32 @@ export function checkProposal(p: Proposal) {
       (typeof p.expected !== 'string' || !/^[a-f0-9]{64}$/.test(p.expected)))
   )
     throw Error('Check the GitHub account, owner/repository and source file.');
+  if (p.kind === 'Project') {
+    if (
+      projectRepository(p.linkedRepository) !== p.linkedRepository ||
+      typeof p.repositoryId !== 'string' ||
+      !/^[1-9]\d{0,19}$/.test(p.repositoryId) ||
+      p.key.length > 250 ||
+      (p.expected === null &&
+        p.key !== p.linkedRepository.replace('/', '--')) ||
+      Object.keys(p).some(
+        (k) =>
+          ![
+            'repository',
+            'repositoryId',
+            'linkedRepository',
+            'githubId',
+            'key',
+            'expected',
+            'kind',
+          ].includes(k),
+      )
+    )
+      throw Error('Invalid project assignment.');
+    return;
+  }
+  if ('linkedRepository' in p || 'repositoryId' in p)
+    throw Error('Unexpected project fields.');
   if (p.kind === 'Focus') {
     if (
       p.key !== 'focus' ||
