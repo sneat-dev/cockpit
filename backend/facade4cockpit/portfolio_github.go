@@ -16,6 +16,7 @@ import (
 )
 
 var (
+	errAppAccess   = errors.New("github app access denied")
 	githubLogin    = regexp.MustCompile("^[a-zA-Z0-9-]{1,39}$")
 	gitOID         = regexp.MustCompile("^[a-f0-9]{40}$")
 	githubID       = regexp.MustCompile("^[1-9][0-9]{0,18}$")
@@ -28,7 +29,7 @@ type portfolioReader struct {
 }
 
 func portfolioGitError(err error) error {
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, errAppAccess) {
 		return ErrForbidden
 	}
 	return ErrGitHubUpstream
@@ -56,6 +57,9 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	}
 	if install.ID <= 0 || install.SuspendedAt != nil {
 		return nil, ErrForbidden
+	}
+	if ok, _, err := s.limiter.Allow(ctx, LimitInstallation, strconv.FormatInt(install.ID, 10)); err != nil || !ok {
+		return nil, ErrGitHubUpstream
 	}
 	token, err := s.getInstallationToken(ctx, install.ID)
 	if err != nil {
@@ -120,6 +124,9 @@ func (r *portfolioReader) query(ctx context.Context, fields string) (map[string]
 		return nil, ErrGitHubUpstream
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == 401 || (res.StatusCode == 403 && res.Header.Get("X-RateLimit-Remaining") != "0" && res.Header.Get("Retry-After") == "") {
+		return nil, ErrForbidden
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, ErrGitHubUpstream
 	}

@@ -102,6 +102,10 @@ const (
 	ConnectStartRateLimitPerHour = 10
 	ApprovalUserRateLimitPerHour = 30
 	ApprovalIPRateLimitPerHour   = 60
+	PortfolioRequestsPerMinute = 12
+	PortfolioRequestBurst = 6
+	PortfolioInstallationPerMinute = 36
+	PortfolioInstallationBurst = 18
 	FleetReadRateLimitPerMinute  = 120
 	FleetReadRateLimitBurst      = 20
 	MaxLimiterEntries            = 100_000

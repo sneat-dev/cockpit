@@ -46,6 +46,14 @@ The owner replied
 
 > Approve one repository per Space
 
+First-use question on 2026-12-14
+
+> Opus flagged a first-use case under your storage rule. If a Space has never used Cockpit, the `spaces/{spaceID}/ext/cockpit` document doesn’t exist yet. May the first successful repository selection create it using Cockpit’s existing standard defaults plus the approved `portfolio` field? For a team, `require_share_confirmation: false` (true for company), `requested_level: repositories`, `snapshot_history_days: 30`, `updated_at: <time>`. This uses the same one settings read and one write at any portfolio size. Opening a page creates nothing. No machine is connected or shared, and existing settings are preserved.
+
+The owner replied
+
+> Create standard settings on first selection
+
 Store only that optional field on the existing Space settings document. The first selection enables Cockpit if necessary under the [existing Space module contract](https://github.com/sneat-dev/cockpit/blob/main/spec/features/cockpit-spaces/README.md#req-cockpit-module-record), using its standard defaults. Opening a Space alone creates nothing. Repository transfers and renames require an admin to confirm the new name. Reject links and submodules at record paths instead of treating inaccessible records as absent. A missing field means no default. Preserve other settings. No new indexes or browser persistence. At 100,000 assets, bound Git work separately from the fixed settings cost. Stop at 2,000 files, 1 MiB per file or 8 MiB total and explain the local alternative. Never silently save a partial order.
 
 #### REQ: portfolio-focus

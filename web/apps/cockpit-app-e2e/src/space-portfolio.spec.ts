@@ -8,7 +8,7 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
   baseURL,
 }) => {
   let saved = false;
-  let blocked = false;
+  let blocked = '';
   const actions: string[] = [];
   async function mock(p: Page) {
     await p.route('**/v0/cockpit/spaces', (route) =>
@@ -17,11 +17,18 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
           spaces: [
             {
               id: 'dev',
+              type: 'team',
               title: 'Product team',
               personal: false,
               role: 'spectator',
             },
-            { id: 'mine', title: 'Me', personal: true, role: 'owner' },
+            {
+              id: 'mine',
+              type: 'personal',
+              title: 'Me',
+              personal: true,
+              role: 'owner',
+            },
           ],
         },
       }),
@@ -53,12 +60,14 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
         !team && !saved
           ? {}
           : blocked
-            ? { source, problem: 'unavailable' }
+            ? { source, problem: blocked }
             : {
                 source,
                 revision: 'a'.repeat(40),
                 files: {
                   'portfolio/focus.yaml': 'items: [product/test]',
+                  'spec/ideas/market.md':
+                    '# Idea: Test market\n**Status:** Approved',
                   'portfolio/products/$records/test.yaml':
                     'name: ' + (team ? 'Shared project' : 'Personal product'),
                 },
@@ -74,12 +83,53 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
   await page.getByRole('button', { name: 'Use for this Space' }).click();
   await expect(page.locator('.focus-name')).toContainText('Personal product');
   await expect(page.getByText(/acme\/pilot · aaaaaaaaaaaa/)).toBeVisible();
-  await page.getByRole('button',{name:'Remove Personal product from focus'}).click();
-  await page.getByRole('button',{name:'Review order'}).click();
-  await expect(page.getByLabel('Portfolio repository')).toHaveValue('acme/pilot');
-  const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download order for Git review'}).click()]);
-  expect(JSON.parse(await readFile(await file.path(),'utf8'))).toEqual({kind:'Focus',key:'focus',repository:'acme/pilot',githubId:'583231',items:[],expected:createHash('sha256').update('items: [product/test]').digest('hex')});
-  await page.getByRole('button',{name:'Undo changes'}).click();
+  await page
+    .getByRole('button', { name: 'Remove Personal product from focus' })
+    .click();
+  await page.getByRole('button', { name: 'Review order' }).click();
+  await expect(page.getByLabel('Portfolio repository')).toHaveValue(
+    'acme/pilot',
+  );
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download order for Git review' }).click(),
+  ]);
+  expect(JSON.parse(await readFile(await file.path(), 'utf8'))).toEqual({
+    kind: 'Focus',
+    key: 'focus',
+    repository: 'acme/pilot',
+    githubId: '583231',
+    items: [],
+    expected: createHash('sha256')
+      .update('items: [product/test]')
+      .digest('hex'),
+  });
+  await page.getByRole('button', { name: 'Undo changes' }).click();
+  await page.getByRole('button', { name: /Idea .*Test market/ }).click();
+  await page
+    .locator('section')
+    .getByLabel('My role')
+    .selectOption({ label: 'Owned' });
+  await page.getByLabel('Proposed action').selectOption({ label: 'End' });
+  await page.getByLabel('Reason for this decision').fill('Revisit later');
+  await page.getByRole('button', { name: 'Stage decision' }).click();
+  await page.getByRole('button', { name: /Review drafts/ }).click();
+  await page.getByLabel('Decision to save').selectOption({ index: 1 });
+  await page.getByLabel('GitHub repository').fill('acme/pilot');
+  const [draft] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download for Git review' }).click(),
+  ]);
+  expect(JSON.parse(await readFile(await draft.path(), 'utf8'))).toMatchObject({
+    kind: 'Idea',
+    repository: 'acme/pilot',
+    key: 'market',
+    expected: createHash('sha256')
+      .update('# Idea: Test market\n**Status:** Approved')
+      .digest('hex'),
+  });
+  await page.reload();
+  await expect(page.locator('.focus-name')).toContainText('Personal product');
   const mobile = await browser.newPage({
     baseURL,
     viewport: { width: 390, height: 810 },
@@ -95,7 +145,12 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
     await expect(mobile.locator('.focus-name')).toContainText(
       'Personal product',
     );
-    expect(actions).toEqual(['open mine', 'select mine', 'open mine']);
+    expect(actions).toEqual([
+      'open mine',
+      'select mine',
+      'open mine',
+      'open mine',
+    ]);
     await mobile
       .getByRole('combobox', { name: 'Space', exact: true })
       .selectOption('dev');
@@ -109,12 +164,20 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
     await mobile.getByRole('button', { name: 'Renewals', exact: true }).click();
     await expect(mobile.getByText('Load personal renewals')).toHaveCount(0);
     await mobile.getByRole('button', { name: 'Discover', exact: true }).click();
-    blocked = true;
+    blocked = 'unavailable';
     await mobile.getByRole('button', { name: 'Refresh' }).click();
     await expect(
       mobile.getByText(/Check your GitHub read access/),
     ).toBeVisible();
     await expect(mobile.locator('.focus-name')).toHaveCount(0);
+    for (const [code, message] of [
+      ['upstream', 'GitHub is temporarily unavailable'],
+      ['invalid', 'Check the portfolio paths'],
+    ]) {
+      blocked = code;
+      await mobile.getByRole('button', { name: 'Retry' }).click();
+      await expect(mobile.getByRole('alert')).toContainText(message);
+    }
     expect(
       await mobile
         .locator('main')

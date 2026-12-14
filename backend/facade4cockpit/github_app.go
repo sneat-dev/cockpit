@@ -919,6 +919,9 @@ func (c *githubAppClient) doJSON(ctx context.Context, method, targetURL, bearerT
 	if err != nil {
 		return fmt.Errorf("%w: read body: %v", ErrGitHubUpstream, err)
 	}
+	if resp.StatusCode == http.StatusUnauthorized || (resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") != "0" && resp.Header.Get("Retry-After") == "") {
+		return fmt.Errorf("%w: %w", ErrGitHubUpstream, errAppAccess)
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		return ErrNotFound
 	}

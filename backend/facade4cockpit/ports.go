@@ -95,6 +95,7 @@ const (
 	LimitConnectStart LimitBucket = "connect_start"
 	LimitApprovalUser LimitBucket = "approval_user"
 	LimitApprovalIP   LimitBucket = "approval_ip"
+	LimitInstallation LimitBucket = "portfolio_installation"
 	LimitPortfolio    LimitBucket = "portfolio"
 	LimitFleetRead    LimitBucket = "fleet_read"
 )

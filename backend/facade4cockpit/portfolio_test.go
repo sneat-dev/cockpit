@@ -38,7 +38,7 @@ func TestPortfolioSpace(t *testing.T) {
 		"admin":  {{SpaceID: "group", Role: "admin", SpaceType: "team"}},
 		"reader": {{SpaceID: "group", Role: "spectator", SpaceType: "team"}},
 	}}}
-	var denied, oversize, replace atomic.Bool
+	var denied, oversize, replace, broken, symlink atomic.Bool
 	rev := strings.Repeat("a", 40)
 	blob := strings.Repeat("b", 40)
 	text := "items: []"
@@ -46,6 +46,10 @@ func TestPortfolioSpace(t *testing.T) {
 		respond := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 		switch r.URL.Path {
 		case "/repos/org/site/installation":
+			if broken.Load() {
+				w.WriteHeader(503)
+				return
+			}
 			respond(map[string]any{"id": 777})
 		case "/app/installations/777/access_tokens":
 			respond(map[string]any{"token": "fixture", "expires_at": time.Now().Add(time.Hour)})
@@ -78,7 +82,7 @@ func TestPortfolioSpace(t *testing.T) {
 				if oversize.Load() {
 					n = 1 << 21
 				}
-				m["d0"] = map[string]any{"entries": []any{map[string]any{"name": "focus.yaml", "type": "blob", "oid": blob, "mode": 33188, "size": n}, map[string]any{"name": "notes.txt"}}}
+				m["d0"] = map[string]any{"entries": []any{map[string]any{"name": "focus.yaml", "type": "blob", "oid": blob, "mode": map[bool]int{true: 0120000, false: 33188}[symlink.Load()], "size": n}, map[string]any{"name": "notes.txt"}}}
 				for _, k := range []string{"d1", "d2", "d3", "d4", "d5", "d6"} {
 					m[k] = nil
 				}
@@ -137,6 +141,16 @@ func TestPortfolioSpace(t *testing.T) {
 		t.Fatal(got)
 	}
 	denied.Store(false)
+	broken.Store(true)
+	if got := check(admin, open, nil); got.Problem != "upstream" || got.Files != nil {
+		t.Fatal(got)
+	}
+	broken.Store(false)
+	symlink.Store(true)
+	if got := check(admin, open, nil); got.Problem != "invalid" || got.Files != nil {
+		t.Fatal(got)
+	}
+	symlink.Store(false)
 	oversize.Store(true)
 	if got := check(admin, open, nil); got.Problem != "limit" || len(got.Files) > 0 {
 		t.Fatal(got)

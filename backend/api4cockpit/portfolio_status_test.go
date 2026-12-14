@@ -1,13 +1,14 @@
 package api4cockpit
 
 import (
-	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 )
 
 func TestPortfolioErrors(t *testing.T) {
-	for e, code := range map[error]int{facade4cockpit.ErrPortfolioChanged: 409, facade4cockpit.ErrPayloadTooLarge: 413, facade4cockpit.ErrGitHubUpstream: 503, facade4cockpit.ErrGitHubAppNotConfigured: 503} {
+	for e, code := range map[error]int{facade4cockpit.ErrForbidden: 403, facade4cockpit.ErrPortfolioChanged: 409, facade4cockpit.ErrPayloadTooLarge: 413, facade4cockpit.ErrGitHubUpstream: 503, facade4cockpit.ErrGitHubAppNotConfigured: 503} {
 		w := httptest.NewRecorder()
 		new(Handler).writePortfolio(w, &requestMeta{}, facade4cockpit.PortfolioSnapshot{}, e)
 		if w.Code != code {
