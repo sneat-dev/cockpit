@@ -13,6 +13,27 @@ ion-content {
   flex: 1;
 }
 
+.preview-choice {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.preview-choice small {
+  color: var(--muted);
+}
+
+.preview-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  max-height: 10rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+  padding: 0;
+}
+
 .project-label {
   color: var(--accent);
   font-size: 0.84rem;

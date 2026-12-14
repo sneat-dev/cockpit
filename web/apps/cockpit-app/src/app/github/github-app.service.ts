@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { DefaultSneatAppApiBaseUrl, SneatApiBaseUrl } from '@sneat/api-public';
+import { RepositoryPreviewService } from './repository-preview.service';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 
 export interface GitHubAppInstallation {
@@ -74,6 +75,7 @@ export interface GitHubAppBranchesResponse {
 
 @Injectable({ providedIn: 'root' })
 export class GitHubAppService {
+  private readonly previews = inject(RepositoryPreviewService);
   private readonly auth = inject(CockpitAuthService);
   private readonly apiBaseUrl =
     inject(SneatApiBaseUrl, { optional: true }) ?? DefaultSneatAppApiBaseUrl;
@@ -85,6 +87,7 @@ export class GitHubAppService {
     uid: string,
     signal?: AbortSignal,
   ): Promise<GitHubAppInstallationsResult> {
+    const scope = this.previews.scope();
     try {
       const response = await this.authedFetch(
         uid,
@@ -98,12 +101,16 @@ export class GitHubAppService {
         configured?: boolean;
         installations?: GitHubAppInstallation[];
       };
+      const installations = Array.isArray(data.installations)
+        ? data.installations
+        : [];
+      if (scope && this.previews.scope() === scope && !signal?.aborted) {
+        this.previews.checkOwners(installations);
+      }
       return {
         configured: data.configured === true,
         available: true,
-        installations: Array.isArray(data.installations)
-          ? data.installations
-          : [],
+        installations,
       };
     } catch {
       return { configured: false, available: false, installations: [] };
@@ -152,6 +159,7 @@ export class GitHubAppService {
     uid: string,
     signal?: AbortSignal,
   ): Promise<GitHubAppRepositoriesResponse | null> {
+    const scope = this.previews.scope();
     try {
       const response = await this.authedFetch(
         uid,
@@ -162,12 +170,16 @@ export class GitHubAppService {
         return null;
       }
       const data = (await response.json()) as GitHubAppRepositoriesResponse;
-      return {
+      const result = {
         installations: Array.isArray(data.installations)
           ? data.installations
           : [],
         repositories: Array.isArray(data.repositories) ? data.repositories : [],
       };
+      if (scope && this.previews.scope() === scope && !signal?.aborted) {
+        this.previews.save(result);
+      }
+      return result;
     } catch {
       return null;
     }
@@ -207,13 +219,14 @@ export class GitHubAppService {
     endpoint: string,
     init: { method: 'GET' | 'POST'; body?: string; signal?: AbortSignal },
   ): Promise<Response> {
+    const scope = this.previews.scope();
     const token = await this.auth.getAccountToken(uid);
     if (this.auth.user()?.uid !== uid || init.signal?.aborted) {
       throw new Error('Your Cockpit account changed.');
     }
     const base = this.apiBaseUrl.replace(/\/+$/, '');
     const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-    return fetch(`${base}${path}`, {
+    const response = await fetch(`${base}${path}`, {
       method: init.method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -225,5 +238,14 @@ export class GitHubAppService {
       redirect: 'error',
       cache: 'no-store',
     });
+    if (
+      scope &&
+      scope === this.previews.scope() &&
+      !init.signal?.aborted &&
+      [401, 403, 404].includes(response.status)
+    ) {
+      this.previews.clear();
+    }
+    return response;
   }
 }

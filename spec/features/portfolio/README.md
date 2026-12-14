@@ -32,6 +32,18 @@ Users MUST be able to find dormant and ended work directly, see source, date and
 
 An Idea, product, website and renewal each have independent decisions. A website may stay online for search traffic after an Idea ends. Support **Keep for SEO** with a reason and flag the need to check old claims and shared uses. A draft MUST show its source and proposed action separately. Stage changes in memory only, allow undo, and discard them on exit, sign-out or switching authenticated users. Keep local drafts on initial in-page sign-in. Label proposed actions separately from recorded lifecycle counts. Any durable change requires the authoritative owner workflow and separate approval for new storage.
 
+#### REQ: repository-previews
+
+After sign-in, Repositories MUST show available public rows from the existing browser cache while GitHub checks for updates. Show each owner as it becomes available, retain the active selection and filters during refresh, and give installed repositories precedence once verified. Keep the existing ten-minute freshness window and conditional requests. Only use matching public rows for public previews and skip previews older than 24 hours.
+
+The owner approved this change on 2026-12-14.
+
+> Also allow opt-in private name previews on trusted devices
+
+Private GitHub App names MUST stay in memory by default. After explicit opt-in, store a single localStorage entry `sneat.cockpit.repoPreview.v1:<uid>:<githubId>` containing only `{savedAt, rows:[{owner:"acme",name:"api"}]}`. Read once after resolving both identities. Each successful repository refresh can write up to 100 private names, even with 100,000 repositories. Store no tokens, code, project links or portfolio contents. Add no Firestore writes. Explain that names can be read on this device and may be stale. Show saved names as read-only while checking access. Never infer permissions or issue requests from them.
+
+The record itself represents consent. Clear it on opt-out, sign-out, identity change, access denial or 24 hours after the last successful save. Check expiry on restore and while open. A closed browser cannot run cleanup until Cockpit opens again. Continue live browsing if storage fails.
+
 #### REQ: project-links
 
 A Space owner or admin can choose an existing GitHub repository or start a new one from Discover, Develop, Grow, Flow or Renewals. Keep the current view through setup, refresh and Space changes. Offer repositories available through the GitHub App on demand and allow manual entry. For a new repository, open GitHub for explicit creation and visibility choice. Guide the user through initializing the default branch and committing `portfolio/focus.yaml` with `items: []`. Confirm the Space connection separately. Retain the local folder option.
@@ -302,6 +314,18 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** two projects referencing one repository and a third eligible project
 **When** the user opens the repository actions, selects Assign to a project and prepares a link to the third project
 **Then** both earlier links remain visible, the third appears after merge and refresh, and switching to another Space hides all three unless independently linked there.
+
+### AC: early-rows (verifies REQ:repository-previews)
+
+**Given** saved public pages or a slow organization
+**When** I open Repositories and select an owner while GitHub requests are pending
+**Then** available rows appear before the slow response and refresh without resetting my selection.
+
+### AC: trusted-device (verifies REQ:repository-previews)
+
+**Given** private GitHub App repositories and a linked account
+**When** I enable previews, reopen Cockpit and subsequently lose access
+**Then** only bounded read-only names appear while access is pending, the saved record is removed on denial, and a late response cannot enable previews.
 
 ## Open Questions
 

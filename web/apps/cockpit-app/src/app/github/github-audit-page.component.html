@@ -22,6 +22,34 @@
       }
     </header>
 
+    @if (directoryVisible() && previews.scope()) {
+      @if (previews.current() || privateAccess()) {
+        <div class="preview-choice">
+          <label>
+            <input type="checkbox" [checked]="!!previews.current()"
+              (change)="togglePreviews($event)" aria-describedby="preview-help" />
+            Remember private repository names on this device
+          </label>
+          <small id="preview-help">Trusted devices only. Anyone using this browser profile could read up to 100 names for 24 hours after refresh.</small>
+        </div>
+      }
+      @if (previews.failed()) {
+        <p role="alert">Couldn’t update saved names. Check this browser’s site storage settings.</p>
+      }
+      @if (previews.current(); as saved) {
+        @if (appInstallations.isLoading() || appRepos.isLoading()) {
+          <section aria-label="Recent private repositories">
+            <p class="status-note" role="status">Saved private names · Checking access…</p>
+            <ul class="preview-names">
+              @for (row of saved.rows; track $index) {
+                <li>{{ row.owner }}/{{ row.name }}</li>
+              }
+            </ul>
+          </section>
+        }
+      }
+    }
+
     @if (status() === 'authenticating') {
       <p class="status-note" role="status">Checking your sign-in…</p>
     } @else if (status() === 'notAuthenticated') {
@@ -36,7 +64,7 @@
           (connected)="connectedUid.set($event); dismissedConnectedNotice.set(false)"
         />
       </section>
-    } @else if (self.isLoading()) {
+    } @else if (self.isLoading() && !account()) {
       <p class="status-note" role="status">Loading your GitHub account…</p>
     } @else if (self.error(); as err) {
       <section class="panel" role="alert">
@@ -45,7 +73,7 @@
           Retry account
         </button>
       </section>
-    } @else if (self.hasValue()) {
+    } @else if (account()) {
       <cockpit-github-app-install-card
         [installations]="linkedInstallations()"
       />
@@ -96,8 +124,8 @@
               }
             }
           </button>
-          @if (orgs.hasValue()) {
-            @for (org of orgs.value().rows; track org.login) {
+          @if (organizationPage(); as memberships) {
+            @for (org of memberships.rows; track org.login) {
               <button
                 type="button"
                 class="org-pill"
@@ -153,7 +181,7 @@
               Previous organizations
             </button>
           }
-          @if (orgs.hasValue() && orgs.value().more) {
+          @if (organizationPage()?.more) {
             <button
               type="button"
               class="org-pill org-pager"
@@ -229,10 +257,10 @@
         }
       </section>
 
+      @if (refreshing()) {
+        <p class="status-note" role="status">Checking for updates…</p>
+      }
       @if (selectedOrg() === 'all') {
-        @if (groupedRepos.isLoading() || orgs.isLoading()) {
-          <p class="status-note" role="status">Loading repositories…</p>
-        } @else if (groupedRepos.hasValue()) {
           <div class="org-groups">
             @for (group of filteredGroups(); track group.account.login) {
               <section
@@ -261,11 +289,13 @@
                     <button
                       type="button"
                       class="secondary-btn"
-                      (click)="groupedRepos.reload()"
+                      (click)="refreshRepos()"
                     >
                       Retry repositories
                     </button>
                   </div>
+                } @else if (group.loading && !group.rows.length) {
+                  <p class="group-empty">Loading repositories…</p>
                 } @else if (group.filteredRows.length) {
                   <ul class="repo-list">
                     @for (r of group.filteredRows; track r.name) {
@@ -364,8 +394,8 @@
               </section>
             }
           </div>
-        }
-      } @else if (selectedAccount(); as owner) {
+      } @else if (single(); as current) {
+        @let owner = current.account;
         <section
           class="org-group"
           [attr.aria-label]="owner.login + ' repositories'"
@@ -377,30 +407,30 @@
                 <span class="org-kind-badge">Personal</span>
               }
             </div>
-            @if (singleOrgRepos.hasValue()) {
+            @if (!current.loading || current.rows.length) {
               <span class="repo-count">
                 @if (hasActiveFilters()) {
                   {{ filteredSingleOrgRepos().length }} /
-                  {{ singleOrgRepos.value().rows.length }}
+                  {{ current.rows.length }}
                 } @else {
-                  {{ singleOrgRepos.value().rows.length }}
+                  {{ current.rows.length }}
                 }
               </span>
             }
           </header>
 
-          @if (singleOrgRepos.error(); as err) {
+          @if (current.error) {
             <div class="group-error" role="alert">
-              <p>{{ err.message }}</p>
+              <p>{{ current.error }}</p>
               <button
                 type="button"
                 class="secondary-btn"
-                (click)="singleOrgRepos.reload()"
+                (click)="refreshRepos()"
               >
                 Retry repositories
               </button>
             </div>
-          } @else if (singleOrgRepos.hasValue()) {
+          } @else if (!current.loading || current.rows.length) {
             @if (filteredSingleOrgRepos().length) {
               <ul class="repo-list">
                 @for (r of filteredSingleOrgRepos(); track r.name) {
@@ -485,7 +515,7 @@
               </p>
             }
 
-            @if (repoPage() > 1 || singleOrgRepos.value().more) {
+            @if (repoPage() > 1 || current.more) {
               <div class="pagination-row">
                 @if (repoPage() > 1) {
                   <button
@@ -496,7 +526,7 @@
                     Previous repositories
                   </button>
                 }
-                @if (singleOrgRepos.value().more) {
+                @if (current.more) {
                   <button
                     type="button"
                     class="secondary-btn"

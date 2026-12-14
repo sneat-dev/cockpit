@@ -116,6 +116,9 @@ describe('GitHub audit access', () => {
     const page = await api.repos({ login: 'one', type: 'User' }, 1);
     expect(page.rows.map((r) => r.name)).toEqual(['visible']);
     expect(page.more).toBe(true);
+    const saved = localStorage.getItem('sneat.cockpit.gh.v1:repos:users:one:1');
+    expect(JSON.parse(saved ?? '{}').data.rows).toEqual(page.rows);
+    expect(api.cachedRepos({ login: 'one', type: 'User' }, 1)).toEqual(page);
     expect(transport.mock.calls[0][0]).toContain(
       '/users/one/repos?sort=pushed&type=owner&per_page=30&page=1',
     );

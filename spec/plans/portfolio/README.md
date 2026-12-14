@@ -181,6 +181,17 @@ Verify the reader on a single checkout and a workspace with colliding keys. Exer
 2. A contributor chooses a Space in Repositories, checks current memberships and proposes one assignment. Test both directory layouts and keyboard access. Validate existing project records and exercise the 100-link boundary.
 3. The reviewer checks identity, access, visibility and the exact Git diff. Test stale files, private links and duplicates. After an authorized merge, refresh and confirm membership on another device. Keep live account acceptance separate from fixture tests.
 
+### Task 17: Show saved repository names while checking GitHub
+
+**Id:** repository-previews
+**Verifies:** portfolio#ac:early-rows, portfolio#ac:trusted-device
+**Depends-On:** 16
+**Status:** in_progress
+
+1. Block GitHub responses on a return visit. Render saved public pages, allow owner selection and update owners independently. Test cold loads with one slow organization.
+2. On a trusted device, opt in after live access succeeds. Reload with GitHub App access pending, then verify the exact record, read-only rendering, opt-out, access loss, expiry, sign-out, account changes and unavailable storage.
+3. Review the change, run the web suite and verify the deployed route. Keep real-account acceptance separate from browser fixtures.
+
 ## Open Questions
 
 None at this time.
