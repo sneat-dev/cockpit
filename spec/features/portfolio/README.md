@@ -46,7 +46,7 @@ The owner replied
 
 > Approve one repository per Space
 
-Store only that optional field on the existing Space settings document. A missing field means no default. Preserve other settings. No new indexes or browser persistence. At 100,000 assets, bound Git work separately from the fixed settings cost. Stop at 2,000 files, 1 MiB per file or 8 MiB total and explain the local alternative. Never silently save a partial order.
+Store only that optional field on the existing Space settings document. The first selection enables Cockpit if necessary under the [existing Space module contract](https://github.com/sneat-dev/cockpit/blob/main/spec/features/cockpit-spaces/README.md#req-cockpit-module-record), using its standard defaults. Opening a Space alone creates nothing. Repository transfers and renames require an admin to confirm the new name. Reject links and submodules at record paths instead of treating inaccessible records as absent. A missing field means no default. Preserve other settings. No new indexes or browser persistence. At 100,000 assets, bound Git work separately from the fixed settings cost. Stop at 2,000 files, 1 MiB per file or 8 MiB total and explain the local alternative. Never silently save a partial order.
 
 #### REQ: portfolio-focus
 

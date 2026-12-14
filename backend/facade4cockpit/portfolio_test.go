@@ -117,6 +117,9 @@ func TestPortfolioSpace(t *testing.T) {
 		}
 		return got
 	}
+	unlinked := admin
+	unlinked.GitHubID = ""
+	check(unlinked, set, f.ErrForbidden)
 	check(reader, set, f.ErrForbidden)
 	spaces.demoted = true
 	check(admin, set, f.ErrForbidden)

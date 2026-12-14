@@ -258,7 +258,11 @@ export class PortfolioPage {
         this.problem.set(
           result.problem === 'limit'
             ? 'Portfolio exceeds the online limit. Open a local checkout.'
-            : 'Check your GitHub read access and the app installation, then retry.',
+            : result.problem === 'upstream'
+              ? 'GitHub is temporarily unavailable. Try again later.'
+              : result.problem === 'invalid'
+                ? 'Check the portfolio paths. Links and submodules cannot be read as records.'
+                : 'Check your GitHub read access and the app installation. After a rename or transfer, ask an admin to reconnect the repository.',
         );
         return;
       }

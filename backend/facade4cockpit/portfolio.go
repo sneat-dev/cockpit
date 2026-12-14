@@ -108,6 +108,12 @@ func (s *Service) Portfolio(ctx context.Context, v ViewerInfo, in PortfolioReque
 			if err != nil {
 				result.Revision, result.Files = "", nil
 				result.Problem = "unavailable"
+				if errors.Is(err, ErrGitHubUpstream) || errors.Is(err, ErrGitHubAppNotConfigured) {
+					result.Problem = "upstream"
+				}
+				if errors.Is(err, ErrInvalidInput) {
+					result.Problem = "invalid"
+				}
 				if errors.Is(err, ErrPayloadTooLarge) {
 					result.Problem = "limit"
 				}

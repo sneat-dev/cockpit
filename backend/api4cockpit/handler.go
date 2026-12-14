@@ -174,7 +174,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.handleHeartbeatPost(w, r, meta)
 
-	case "/v0/cockpit/portfolio":
+	case const4cockpit.PathPortfolio:
+		route = const4cockpit.PathPortfolio
 		h.handlePortfolio(w, r, meta)
 
 	case const4cockpit.PathSavedRepositories:

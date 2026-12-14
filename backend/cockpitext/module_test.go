@@ -18,11 +18,11 @@ import (
 	"firebase.google.com/go/v4/auth"
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
-	"github.com/sneat-co/sneat-go-core/extension"
-	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/cockpit/backend/api4cockpit"
 	"github.com/sneat-dev/cockpit/backend/const4cockpit"
 	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
+	"github.com/sneat-co/sneat-go-core/extension"
+	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/wb/api/cockpit"
 	"google.golang.org/api/option"
 )
@@ -234,6 +234,13 @@ func TestFirebaseViewerResolver(t *testing.T) {
 				t.Fatalf("expected ErrViewerAuthentication, got %v", err)
 			}
 		})
+	}
+
+	ambiguous := FirebaseViewerResolver{verify: func(context.Context, firebasehost.TokenStrProvider, bool) (*auth.Token, error) {
+		return &auth.Token{UID: "user-42", Firebase: auth.FirebaseInfo{Identities: map[string]any{"github.com": []any{"42", "73"}}}}, nil
+	}}
+	if v, err := ambiguous.Viewer(req); err != nil || v.GitHubID != "" {
+		t.Fatalf("ambiguous GitHub identity: %v %v", v, err)
 	}
 
 	emptyUIDResolver := FirebaseViewerResolver{

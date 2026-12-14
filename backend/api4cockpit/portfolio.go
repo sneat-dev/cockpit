@@ -20,7 +20,7 @@ func (h *Handler) handlePortfolio(w http.ResponseWriter, r *http.Request, meta *
 		return
 	}
 	v, ok := h.requireViewer(w, r, meta)
-	if !ok || !h.checkRateLimit(w, r, meta, facade4cockpit.LimitFleetRead, v.UserID) {
+	if !ok || !h.checkRateLimit(w, r, meta, facade4cockpit.LimitPortfolio, v.UserID) {
 		return
 	}
 	body, ok := readBoundedBody(w, r, meta, 1024)
@@ -37,6 +37,10 @@ func (h *Handler) handlePortfolio(w http.ResponseWriter, r *http.Request, meta *
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	result, err := h.service.Portfolio(ctx, v, in)
+	h.writePortfolio(w, meta, result, err)
+}
+
+func (h *Handler) writePortfolio(w http.ResponseWriter, meta *requestMeta, result facade4cockpit.PortfolioSnapshot, err error) {
 	switch {
 	case err == nil:
 		writeJSON(w, meta, 200, result)

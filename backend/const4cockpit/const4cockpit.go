@@ -19,6 +19,7 @@ const (
 	RoutePrefix           = "/v0/cockpit"
 	PathConnectGrant      = "/v0/cockpit/connect/grant"
 	PathConnectDecide     = "/v0/cockpit/connect/decide"
+	PathPortfolio               = "/v0/cockpit/portfolio"
 	PathSavedRepositories       = "/v0/cockpit/preferences/repositories"
 	PathThemePreference         = "/v0/cockpit/preferences/theme"
 	PathSpaces                  = "/v0/cockpit/spaces"

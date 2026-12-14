@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +27,13 @@ type portfolioReader struct {
 	token, fullName, id, viewerID, login string
 }
 
+func portfolioGitError(err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return ErrForbidden
+	}
+	return ErrGitHubUpstream
+}
+
 // Installation grants and the viewer's repository permission are independent.
 // Resolve the viewer by the provider ID in the verified identity, never an input login.
 func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4cockpit.SavedRepository) (*portfolioReader, error) {
@@ -43,7 +51,10 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	}
 	name := ref.Org + "/" + ref.Repo
 	var install githubInstallationPayload
-	if err = app.doJSON(ctx, http.MethodGet, app.apiBaseURL+"/repos/"+name+"/installation", jwt, &install); err != nil || install.ID <= 0 || install.SuspendedAt != nil {
+	if err = app.doJSON(ctx, http.MethodGet, app.apiBaseURL+"/repos/"+name+"/installation", jwt, &install); err != nil {
+		return nil, portfolioGitError(err)
+	}
+	if install.ID <= 0 || install.SuspendedAt != nil {
 		return nil, ErrForbidden
 	}
 	token, err := s.getInstallationToken(ctx, install.ID)
@@ -54,7 +65,10 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 		ID    int64
 		Login string
 	}
-	if err = app.doJSON(ctx, http.MethodGet, app.apiBaseURL+"/user/"+viewerID, token, &user); err != nil || strconv.FormatInt(user.ID, 10) != viewerID || !githubLogin.MatchString(user.Login) {
+	if err = app.doJSON(ctx, http.MethodGet, app.apiBaseURL+"/user/"+viewerID, token, &user); err != nil {
+		return nil, portfolioGitError(err)
+	}
+	if strconv.FormatInt(user.ID, 10) != viewerID || !githubLogin.MatchString(user.Login) {
 		return nil, ErrForbidden
 	}
 	reader := &portfolioReader{app: app, token: token, fullName: name, viewerID: viewerID, login: user.Login}
@@ -73,7 +87,10 @@ func (r *portfolioReader) authorize(ctx context.Context, viewerID, login string)
 		User       struct{ ID int64 }
 	}
 	url := r.app.apiBaseURL + "/repositories/" + r.id + "/collaborators/" + login + "/permission"
-	if err := r.app.doJSON(ctx, http.MethodGet, url, r.token, &grant); err != nil || strconv.FormatInt(grant.User.ID, 10) != viewerID {
+	if err := r.app.doJSON(ctx, http.MethodGet, url, r.token, &grant); err != nil {
+		return portfolioGitError(err)
+	}
+	if strconv.FormatInt(grant.User.ID, 10) != viewerID {
 		return ErrForbidden
 	}
 	switch grant.Permission {

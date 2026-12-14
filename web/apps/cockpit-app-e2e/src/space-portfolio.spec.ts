@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 
 test('a Space opens on a fresh mobile browser, with independent team access and a local alternative', async ({
@@ -72,6 +74,12 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
   await page.getByRole('button', { name: 'Use for this Space' }).click();
   await expect(page.locator('.focus-name')).toContainText('Personal product');
   await expect(page.getByText(/acme\/pilot · aaaaaaaaaaaa/)).toBeVisible();
+  await page.getByRole('button',{name:'Remove Personal product from focus'}).click();
+  await page.getByRole('button',{name:'Review order'}).click();
+  await expect(page.getByLabel('Portfolio repository')).toHaveValue('acme/pilot');
+  const [file]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download order for Git review'}).click()]);
+  expect(JSON.parse(await readFile(await file.path(),'utf8'))).toEqual({kind:'Focus',key:'focus',repository:'acme/pilot',githubId:'583231',items:[],expected:createHash('sha256').update('items: [product/test]').digest('hex')});
+  await page.getByRole('button',{name:'Undo changes'}).click();
   const mobile = await browser.newPage({
     baseURL,
     viewport: { width: 390, height: 810 },

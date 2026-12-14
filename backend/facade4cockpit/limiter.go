@@ -107,6 +107,8 @@ func policyForBucket(bucket LimitBucket) (bucketPolicy, bool) {
 			burst:  const4cockpit.ApprovalIPRateLimitPerHour,
 			window: time.Hour,
 		}, true
+	case LimitPortfolio:
+		return bucketPolicy{limit: 12, burst: 6, window: time.Minute}, true
 	case LimitFleetRead:
 		return bucketPolicy{
 			limit:  const4cockpit.FleetReadRateLimitPerMinute,
