@@ -300,6 +300,37 @@ export async function review(p, confirm, execute = shell, log = console.log) {
     'Unable to confirm the PR. Check ' + branch + ' before retrying.',
   );
 }
+// Desktop environments can supply Git authentication and HTTP policy
+// through numbered settings. Keep those intact and reject repository overrides.
+export function checkEnvironment(env) {
+  for (const key of Object.keys(env)) {
+    if (['GH_HOST', 'GH_REPO'].includes(key))
+      throw Error('Remove the GitHub destination override ' + key + '.');
+    if (
+      !key.startsWith('GIT_') ||
+      [
+        'GIT_PAGER',
+        'GIT_EDITOR',
+        'GIT_TERMINAL_PROMPT',
+        'GIT_CONFIG_COUNT',
+      ].includes(key)
+    )
+      continue;
+    const entry = /^GIT_CONFIG_(?:KEY|VALUE)_(\d+)$/.exec(key);
+    if (
+      entry &&
+      /^(?:credential\.(?:.*\.)?(?:helper|useHttpPath)|http\.(?:.*\.)?(?:proactiveAuth|followRedirects))$/i.test(
+        env['GIT_CONFIG_KEY_' + entry[1]] ?? '',
+      )
+    )
+      continue;
+    throw Error(
+      'Unexpected Git environment override ' +
+        key +
+        '. Check the Git configuration before review.',
+    );
+  }
+}
 if (import.meta.main) {
   const terminal = createInterface({
     input: process.stdin,
@@ -314,15 +345,7 @@ if (import.meta.main) {
         statSync(file).size <= 32768,
       'Run portfolio-review interactively with one small Cockpit JSON request.',
     );
-    requireMatch(
-      !Object.keys(process.env).some(
-        (k) =>
-          (k.startsWith('GIT_') &&
-            !['GIT_PAGER', 'GIT_EDITOR', 'GIT_TERMINAL_PROMPT'].includes(k)) ||
-          ['GH_REPO', 'GH_HOST'].includes(k),
-      ),
-      'Remove Git and GitHub repository overrides before running.',
-    );
+    checkEnvironment(process.env);
     await review(
       JSON.parse(readFileSync(file, 'utf8')),
       async (message, word) =>

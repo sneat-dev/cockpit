@@ -11,13 +11,30 @@ import {
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parse, stringify } from 'yaml';
-import { shell, review } from './portfolio-review.mjs';
+import { shell, review, checkEnvironment } from './portfolio-review.mjs';
 import { sha, stageDecision } from './lifecycle.mjs';
 import {
   target,
   checkProposal,
 } from '../apps/cockpit-app/src/app/portfolio/decision.ts';
 
+test('accepts inherited authentication policy and refuses destination overrides', () => {
+  const env = {
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: 'credential.https://github.com.helper',
+    GIT_CONFIG_KEY_1: 'http.followRedirects',
+    GIT_CONFIG_VALUE_0: '',
+    GIT_CONFIG_VALUE_1: 'false',
+  };
+  checkEnvironment(env);
+  for (const blocked of [
+    { GIT_CONFIG_KEY_0: 'remote.origin.pushurl' },
+    { GIT_WORK_TREE: 'elsewhere' },
+    { GH_REPO: 'other/repo' },
+    { GIT_DIR: 'elsewhere' },
+  ])
+    assert.throws(() => checkEnvironment({ ...env, ...blocked }), /override/);
+});
 const site = {
   githubId: '42',
   repository: 'acme/demo',
