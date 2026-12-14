@@ -38,9 +38,7 @@ function fixture(t) {
   git('remote', 'add', 'origin', 'https://github.com/acme/demo.git');
   git('config', 'user.name', 'Local test');
   git('config', 'user.email', 'fixture@example.test');
-  writeFileSync(join(root, '.gitignore'), '.worktree.md\n');
-  git('add', '.gitignore');
-  git('commit', '-qm', 'Initial');
+  git('commit', '--allow-empty', '-qm', 'Initial');
   return {
     root,
     run,
@@ -198,7 +196,7 @@ function mock(t) {
   const api = (path) => {
     if (path === 'user') return { id: s.id, login: 'alice' };
     if (path.includes('/pulls?')) return s.prs;
-    if (path.includes('/git/matching-refs/')) return [];
+    if (path.includes('/git/matching-refs/')) return s.branchExists ? [{}] : [];
     if (path.includes('/branches/')) return { commit: { sha: s.head } };
     return {
       full_name: site.repository,
@@ -218,6 +216,10 @@ function mock(t) {
       if (args[0] === 'worktree') {
         s.branch = args[args.indexOf('--branch') + 1];
         git('switch', '-qc', s.branch);
+        // Match WB's anchored exclusion in the common Git directory.
+        writeFileSync(join(root, '.git/info/exclude'), '/.worktree.md\n', {
+          flag: 'a',
+        });
         writeFileSync(
           join(root, '.worktree.md'),
           '---\n' +
@@ -269,6 +271,28 @@ test('requires a matching GitHub login and permission, stops on drift and cancel
   await s.go(async (_, word) => word === 'prepare');
   assert.equal(s.pushes, 0);
   assert.match(s.log.join('\n'), /\+.*Let expire/);
+});
+test('blocks a branch without a PR before local preparation', async (t) => {
+  const s = mock(t);
+  s.branchExists = true;
+  await assert.rejects(
+    s.go(async () => assert.fail('unexpected prepare')),
+    /branch already exists/,
+  );
+  assert.equal(s.pushes, 0);
+});
+test('refuses empty decisions and unexpected untracked files before review', (t) => {
+  const { root, run, git, read } = fixture(t);
+  stageDecision(root, site, run);
+  git('commit', '-qm', 'Reviewed site');
+  const existing = { ...site, expected: sha(read(site)) };
+  assert.throws(() => stageDecision(root, existing, run), /No matching change/);
+  writeFileSync(join(root, 'unexpected'), 'unrelated');
+  assert.throws(
+    () =>
+      stageDecision(root, { ...existing, renewalIntent: 'Keep renewing' }, run),
+    /Untracked/,
+  );
 });
 test('fails closed if the reviewed tree changes', async (t) => {
   const s = mock(t);

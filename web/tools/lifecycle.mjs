@@ -170,6 +170,10 @@ export function stageDecision(root, p, run) {
     '--',
     ...allowed.filter((name) => existsSync(join(root, name))),
   );
+  if (run('git', 'ls-files', '--others', '--exclude-standard', '-z'))
+    throw Error(
+      'Untracked files in review checkout. Inspect before continuing.',
+    );
   const staged = run('git', 'diff', '--cached', '--name-only').split('\n');
   if (!staged.includes(file) || staged.some((name) => !allowed.includes(name)))
     throw Error('No matching change to review.');

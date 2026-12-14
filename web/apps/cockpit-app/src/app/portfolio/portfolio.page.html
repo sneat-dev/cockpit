@@ -109,6 +109,13 @@
             @if (proposal().change; as p) {
               <strong>{{ p.repository }} / {{ target(p) }}</strong>
               <p>{{ p.action }} {{ p.renewalIntent }} · {{ p.reason }}</p>
+              @if (p.kind === 'Website' && !p.expected) {
+                <p>
+                  Check that the website is absent under other keys or aliases
+                  before adding it. Scan your portfolio checkout to edit an
+                  existing record.
+                </p>
+              }
               <p>
                 The download includes the selected decision and your GitHub ID.
                 It survives sign-out and clearing the session. Keep the file

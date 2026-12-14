@@ -220,8 +220,16 @@ export async function review(p, confirm, execute = shell, log = console.log) {
     '--full-index',
     '--binary',
   );
-  requireMatch(tree === git('write-tree') && diff, 'Review tree changed.');
+  requireMatch(diff, 'No matching change to review.');
+  requireMatch(tree === git('write-tree'), 'Review tree changed.');
   log(safe(diff));
+  if (p.kind === 'Website' && !p.expected)
+    log('Confirm there is no existing website under an alias or another key.');
+  log(
+    'GitHub CLI account verified. Check that the Git push account is also ' +
+      base.login +
+      ' before confirming.',
+  );
   if (
     !(await confirm(
       'Allow this exact diff and all references for ' +
@@ -243,7 +251,9 @@ export async function review(p, confirm, execute = shell, log = console.log) {
   current();
   verifyTree(root, p, branch, base, run);
   requireMatch(
-    git('write-tree') === tree && !git('diff', '--name-only'),
+    git('write-tree') === tree &&
+      !git('diff', '--name-only') &&
+      !git('ls-files', '--others', '--exclude-standard', '-z'),
     'The reviewed files changed.',
   );
   run('wb', 'git', 'commit', '-m', title, '--quiet');
