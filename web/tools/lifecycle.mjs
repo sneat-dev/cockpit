@@ -133,6 +133,32 @@ function idea(path, before, p, run) {
   );
   writeFileSync(path, lines.join(current.includes('\r\n') ? '\r\n' : '\n'));
 }
+// A plain Git portfolio does not require inGitDB. Never silently change a
+// database schema while reviewing a one-record membership proposal.
+function checkProjectSchema(root) {
+  const file = checked(root, 'portfolio/projects/.collection/definition.yaml');
+  if (!existsSync(file)) {
+    if (existsSync(checked(root, 'portfolio/.ingitdb')))
+      throw Error(
+        'Set up the inGitDB projects definition before assigning repositories.',
+      );
+    return;
+  }
+  const doc = parseDocument(readFileSync(file, 'utf8'), { schema: 'core' });
+  if (doc.errors.length || doc.warnings.length || !isMap(doc.get('columns')))
+    throw Error('Check the projects collection definition.');
+  const { columns } = doc.toJS({ maxAliasCount: 0 });
+  if (
+    columns.repository?.type !== 'string' ||
+    columns.path?.type !== 'string' ||
+    columns.repositories?.type !== '[]string' ||
+    (columns.repositories.required ?? false) !== false
+  )
+    throw Error(
+      'Declare repository and path as strings and repositories as an optional []string in the projects definition before assigning.',
+    );
+}
+
 export function stageDecision(root, p, run) {
   checkProposal(p);
   const file = target(p),
@@ -144,6 +170,7 @@ export function stageDecision(root, p, run) {
     );
   const allowed = [file];
   if (p.kind === 'Project') {
+    checkProjectSchema(root);
     const doc = parseDocument(
       before ??
         'repository: ' + p.linkedRepository + '\npath: specscore.yaml\n',

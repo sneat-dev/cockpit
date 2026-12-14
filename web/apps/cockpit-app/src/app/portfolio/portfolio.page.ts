@@ -172,14 +172,19 @@ export class PortfolioPage {
   protected readonly starter = computed(() => {
     const r = repoInput(this.repo());
     return r &&
-      /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/.test(this.branch()) &&
+      /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,199}$/.test(this.branch()) &&
+      this.branch()
+        .split('/')
+        .every(
+          (part) => part && !part.startsWith('.') && !part.endsWith('.lock'),
+        ) &&
       !this.branch().includes('..')
       ? 'https://github.com/' +
           r.org +
           '/' +
           r.repo +
           '/new/' +
-          this.branch() +
+          encodeURIComponent(this.branch()) +
           '?filename=portfolio%2Ffocus.yaml&value=items%3A%20%5B%5D%0A'
       : '';
   });
@@ -224,6 +229,8 @@ export class PortfolioPage {
             ),
           ].sort(),
         );
+    } catch {
+      if (!c.signal.aborted) this.options.set([]);
     } finally {
       if (!c.signal.aborted) this.listing.set(false);
     }

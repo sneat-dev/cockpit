@@ -480,3 +480,23 @@ test('caps extra links at 100 and rejects duplicate or malformed memberships', (
     assert.equal(read(project), before);
   }
 });
+
+test('requires a compatible project schema in inGitDB and keeps it unchanged', (t) => {
+  const { root, run, git } = fixture(t);
+  mkdirSync(join(root, 'portfolio/.ingitdb'), { recursive: true });
+  assert.throws(() => stageDecision(root, project, run), /Set up the inGitDB/);
+  const dir = join(root, 'portfolio/projects/.collection');
+  mkdirSync(dir, { recursive: true });
+  const def = join(dir, 'definition.yaml');
+  const old =
+    'columns:\n  repository: {type: string}\n  path: {type: string}\n';
+  writeFileSync(def, old);
+  assert.throws(() => stageDecision(root, project, run), /Declare repository/);
+  const current = old + "  repositories: {type: '[]string', required: false}\n";
+  writeFileSync(def, current);
+  git('add', 'portfolio');
+  git('commit', '-qm', 'Project schema');
+  stageDecision(root, project, run);
+  assert.equal(readFileSync(def, 'utf8'), current);
+  assert.equal(git('diff', '--cached', '--name-only'), target(project));
+});

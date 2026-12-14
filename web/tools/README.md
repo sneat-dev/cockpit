@@ -31,3 +31,5 @@ Open your Space or the checkout containing the portfolio, then use **In focus** 
 In **Repositories**, select the portfolio Space. Open a row’s **•••** menu or right-click and choose **Assign to a project**. Select a project or start one from a repository with a root `specscore.yaml`. The main repository remains linked. A project can list up to 100 additional repositories.
 
 Download the assignment and use the same local `pnpm --dir web portfolio-review ~/Downloads/portfolio-review.json` command with your actual path. Review the destination, audience and single project diff. Private or internal names require a private portfolio. After the draft PR merges, choose **Refresh projects**. A download alone changes no links.
+
+A plain Git portfolio needs no inGitDB setup. For an inGitDB portfolio, review `portfolio/projects/.collection/definition.yaml` separately. The project columns are `repository` and `path` (strings) and `repositories` (optional `[]string`). The assignment tool stops if the definition needs updating.

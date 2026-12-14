@@ -42,7 +42,7 @@ The owner approved this change on 2026-12-14.
 
 > Approve optional repositories on each project
 
-The project record at `portfolio/projects/$records/<key>.yaml` retains `repository` and `path`. In `portfolio/projects/.collection/definition.yaml`, declare the optional `repositories` column. A project may have up to 100 additional distinct GitHub repositories, compared without regard to case. A repository can belong to multiple projects. Existing two-field records remain valid.
+The project record at `portfolio/projects/$records/<key>.yaml` retains `repository` and `path`. Plain Git portfolios can start with project records alone. For inGitDB, declare the optional `repositories` column as `[]string` in `portfolio/projects/.collection/definition.yaml` before assigning. Stop if the configured schema is missing or incompatible. Schema changes require separate review. A project may have up to 100 additional distinct GitHub repositories, compared without regard to case. A repository can belong to multiple projects. Existing two-field records pointing at a root `specscore.yaml` remain valid. Nested configs remain outside this reader.
 
 ```yaml
 repository: example/app
