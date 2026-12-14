@@ -35,6 +35,7 @@ describe('personal portfolio', () => {
     ).toEqual(['Dormant', 'Ended']);
     expect(items.find((i) => i.kind === 'Direction')).toMatchObject({
       reason: 'No demand',
+      dateLabel: 'Parked',
       phase: 'Ended',
     });
     const sites = items.filter((i) => i.kind === 'Website');

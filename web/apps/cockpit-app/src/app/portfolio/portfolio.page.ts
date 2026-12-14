@@ -78,7 +78,7 @@ export class PortfolioPage {
   private active?: AbortController;
   private renewalRead?: AbortController;
   private expiry?: ReturnType<typeof setTimeout>;
-  protected readonly today = new Date().toISOString().slice(0, 10);
+  protected readonly snapshotDate = signal('');
   protected readonly fromDate = signal('');
   protected readonly signingIn = signal(false);
   private readonly identity = computed(() =>
@@ -268,7 +268,6 @@ export class PortfolioPage {
     this.active = undefined;
     this.busy.set(false);
     this.disconnect();
-    this.fromDate.set('');
     this.items.set([]);
     this.reviews.set(new Map());
     this.notice.set('');
@@ -285,6 +284,7 @@ export class PortfolioPage {
       controller.signal.throwIfAborted();
       const inventory = await scan(root, controller.signal);
       if (controller.signal.aborted) return;
+      this.snapshotDate.set(new Date().toISOString().slice(0, 10));
       this.items.set(inventory.items());
       this.notice.set(
         [
@@ -315,6 +315,7 @@ export class PortfolioPage {
     }
   }
   protected disconnect() {
+    this.fromDate.set('');
     this.renewalRead?.abort();
     clearTimeout(this.expiry);
     this.loading.set(false);
@@ -328,17 +329,21 @@ export class PortfolioPage {
   }
   protected async load() {
     if (!this.signedIn() || this.loading()) return;
+    const fromDate = this.fromDate();
     this.disconnect();
     const c = new AbortController();
     this.renewalRead = c;
     this.loading.set(true);
     try {
-      const result = await this.renewals.read(c.signal, this.fromDate());
+      const result = await this.renewals.read(c.signal, fromDate);
       if (c.signal.aborted) return;
+      this.snapshotDate.set(new Date().toISOString().slice(0, 10));
       this.services.set(result.items);
       this.renewalNotice.set(
         result.items.length +
-          ' personal records. ' +
+          ' personal records' +
+          (fromDate ? ' from ' + fromDate : '') +
+          '. ' +
           (result.partial
             ? 'Partial results. Check RenewOn for the full list. '
             : '') +

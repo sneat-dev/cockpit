@@ -325,7 +325,8 @@
           }
         </div>
         <p aria-live="polite">
-          {{ results().length }} results · Drafts last until you leave the page
+          {{ results().length }} results · Dates compared as of
+          {{ snapshotDate() }} UTC · Drafts last until you leave the page
         </p>
         @if (pending().length > 1) {
           <div class="row bulk">
@@ -361,8 +362,10 @@
               }
               @if (item.expiry) {
                 <small
-                  >{{ item.expiry <= today ? 'Check expiry' : 'Expiry' }} ·
-                  {{ item.expiry }}</small
+                  >{{
+                    item.expiry <= snapshotDate() ? 'Check expiry' : 'Expiry'
+                  }}
+                  · {{ item.expiry }}</small
                 >
               }
               @if (reviews().get(item.id); as r) {
