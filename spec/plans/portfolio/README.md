@@ -83,7 +83,7 @@ Check the repository overview and the product Grow action separately. Use public
 **Depends-On:** —
 **Status:** planning
 
-Confirm source access and test audience first. Use a public fixture, an unselected task and a private blocker. Verify the exact reviewed clipboard text, correct team, manual fallback, cancellation, malicious input and changed permissions. Verify zero automatic requests to Work or an AI processor. Disable export if audience checks fail.
+Confirm source access and test audience first. Use manual preparation until the skill owner approves a draft-only host and contract and a no-write test passes. Use a public fixture, an unselected task and a private blocker. Verify the exact reviewed clipboard text, correct team, manual fallback, cancellation, malicious input and changed permissions. Verify zero automatic requests to Work or an AI processor. Disable export if audience checks fail.
 
 ### Task 8: Compare Flow views with Sneat Work
 
@@ -92,7 +92,7 @@ Confirm source access and test audience first. Use a public fixture, an unselect
 **Depends-On:** 3
 **Status:** planning
 
-Verify the [public progress contract](../../features/portfolio/README.md#shared-progress-example) first. Use two Spaces and its shared fixture for list, board and initiative progress. Compare visible identities and counts under matching permissions. Exercise presets, dependencies, added scope, pending moves and late responses. After Task 3, exercise accepted requests and duplicate linking through review. Gate durable triage, saved views and edits on separate approval. Disable each unsupported action independently.
+Verify the [public progress contract](../../features/portfolio/README.md#shared-progress-example) first. Simulate two Spaces, lists, boards, initiatives, dependencies and cycles in memory using that fixture. Require approval before persisting any of these planning relationships. Confirm both clients target the same Work-owned public contract revision before production use. Compare visible identities and counts under matching permissions. Exercise presets, dependencies, added scope, pending moves and late responses. After Task 3, exercise accepted requests and duplicate linking through review. Gate durable triage, saved views and edits on separate approval. Disable each unsupported action independently.
 
 ### Task 9: Return from a team decision
 

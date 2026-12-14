@@ -50,7 +50,7 @@ Use built-in filters first. Enable lasting decisions, saved private or team view
 
 ### Shared progress example
 
-This public contract applies to Work and Cockpit before implementation. At the same observation time, include the following synthetic items in one initiative.
+Sneat Work owns these rules. Cockpit temporarily hosts this public test example until the Work team publishes the shared contract in the public Sneat Work repository. Require that publication and a common revision before production use. Simulate the initiative and cycle below in memory only. Any lasting initiative, module, dependency or cycle state requires separate approval. At the same observation time include these synthetic items in one simulated initiative.
 
 | Item | How it appears | Contribution |
 |---|---|---|
@@ -133,7 +133,7 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 
 ### AC: flow (verifies REQ:flow)
 
-**Given** two projects sharing one task and a restricted source
+**Given** an in-memory fixture with two projects sharing one task and a restricted source
 **When** I inspect an initiative, filter the board and switch Space during refresh
 **Then** visible counts agree with the authorized Work view, the shared task counts once and no old results appear.
 
@@ -144,6 +144,8 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Then** I can inspect permitted progress without seeing meeting data, a customer reply is unavailable and no transfer occurs.
 
 ## Open Questions
+
+- Which host can enforce draft-only execution? Keep AI off until the standup skill contract explicitly supports drafting without submission and a no-write test passes.
 
 - Which public providers can support a reviewed handoff at launch? What refresh latency can the Git reader guarantee?
 
