@@ -38,13 +38,13 @@ The client MUST show the destination and exact outbound context before an explic
 
 #### REQ: save
 
-Offer Save as Idea, attach to existing Idea and dismiss. Preserve local input through sign-in at submission in the same context. Reconfirm target and access after authentication. Use [SpecsCore Ideas](https://github.com/specscore/specscore/blob/main/spec/features/idea/README.md), including a proposal for a change to an existing Feature. Respect module configuration, archive identity and project repositories. Allow a portfolio Idea when there is no product. Show source permissions, audience, destination branch, content diff and pending change link.
+Offer Save as Idea, attach to existing Idea and dismiss. Preserve local input through sign-in at submission in the same context. Reconfirm target and access after authentication. Use [SpecsCore Ideas](https://github.com/specscore/specscore/blob/main/spec/features/idea/README.md), including a proposal for a change to an existing Feature. Respect module configuration, archive identity and project repositories. Allow a portfolio Idea when there is no product. Require original conclusions and permitted references. Surface rejection of copied third-party reports before creating a change. Show source permissions, audience, destination branch, content diff and pending change link.
 
 Use the owning backend's authorized Git change workflow. A pending proposal MUST remain distinguishable from a merged Idea. Never write directly into an index. Show the last confirmed revision and refresh the view after successful synchronization without requiring a manual reload. A conflict offers comparison and resubmission. If a separate product association fails after the Idea merges, retry only the link. Denied access stops the operation and clears affected private views. No change to a checkout is required to browse.
 
 #### REQ: follow-up
 
-With a confirmed product and verified public release context, offer a return to the original evidence or a review of a possible response. A website improvement can be proposed for a chosen eligible destination. Show a missing proof or missing permission before any claim or edit. A user MUST be able to skip all actions. Generating a suggestion never publishes content. No cloud dependency may block existing repository, machine or worktree operations.
+With a confirmed product and a reviewed Git link between the Idea, release and current public proof, offer a return to the original evidence or a review of a possible response. A website improvement can be proposed for a chosen eligible destination. Show a missing proof or missing permission before any claim or edit. A user MUST be able to skip all actions. Generating a suggestion never publishes content. No cloud dependency may block existing repository, machine or worktree operations.
 
 ## Acceptance Criteria
 
@@ -52,7 +52,7 @@ With a confirmed product and verified public release context, offer a return to 
 
 **Given** a visitor without a repository and two products sharing a site
 **When** the visitor explores a topic and an authorized owner later removes one primary
-**Then** exploration works independently, the other product keeps its primary and a destination choice is required for the first.
+**Then** exploration works independently, the other product keeps its primary and a campaign on the first requires a destination choice.
 
 ### AC: preview (verifies REQ:discover)
 
