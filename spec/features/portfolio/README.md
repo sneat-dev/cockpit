@@ -1,0 +1,86 @@
+---
+format: https://specscore.md/feature-specification
+status: Draft
+---
+# Feature: Portfolio and discovery handoffs
+
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-dev/cockpit/spec/features/portfolio?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-dev/cockpit/spec/features/portfolio?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-dev/cockpit/spec/features/portfolio?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-dev/cockpit/spec/features/portfolio?op=request-change) |
+**Status:** Draft
+**Source Ideas:** —
+
+## Summary
+
+A maintainer can explore a public question, bring a useful result into a Git-backed portfolio and revisit the question after a release. This draft describes optional client behavior. The user can work without a hosted discovery provider.
+
+## Problem
+
+A developer may have an idea before a repository. A mature product may span several repositories and share a website. Losing that context between evidence, implementation and release makes it hard to decide whether to build or promote anything.
+
+## Behavior
+
+### Navigation
+
+#### REQ: choose-context
+
+Offer Discover, Develop and Grow actions for the current context. The picker MUST distinguish Ideas, Projects, Products and Websites within the selected portfolio. A website includes its domain. Show only authorized items, with an explicit Space and repository context where relevant. A topic can start a discovery session without a repository. A repository can still be explored without a portfolio. Never infer ownership from a GitHub organization, hostname or suggested project.
+
+Users can associate an existing project with several products and vice versa. A product can have zero or more websites. A site may serve multiple products. Show roles and destination path on each link. A primary website is optional per product. Reject a second primary or duplicate link, allow changing the primary in one edit, and require a destination choice when none is usable. Show the proposed Git diff before changing any association.
+
+#### REQ: discover
+
+A visitor MUST be able to inspect a small attributed example when available, without signing in. Offer relevant next actions on a public repository or topic. For example, find a public discussion in Riposter, compare evidence in PainSpotter or explore a related insight in WorthyThoughts. Keep research tools in their own applications. The Cockpit view shows a concise result, origin, date and action. Label examples and partial coverage. Distinguish no matches, unavailable service and stale results. Allow broadening or dismissing. Do not start a subscription, schedule a search or post a reply.
+
+#### REQ: handoff
+
+The client MUST show the destination and exact outbound context before an explicit handoff. Offer a public repository hint only after confirming public visibility. Allow only known destinations and validated public identifiers. Omit private context from URLs, referrers and analytics. Do not forward credentials. Keep the original view accessible. Allow a manual return with the user's own summary and permitted links. Switching context invalidates pending responses. External pages cannot select the user's write target.
+
+### Develop and grow
+
+#### REQ: save
+
+Offer Save as Idea, attach to existing Idea and dismiss. Preserve local input through sign-in at submission in the same context. Reconfirm target and access after authentication. Use [SpecsCore Ideas](https://github.com/specscore/specscore/blob/main/spec/features/idea/README.md), including a proposal for a change to an existing Feature. Respect module configuration, archive identity and project repositories. Allow a portfolio Idea when there is no product. Show source permissions, audience, destination branch, content diff and pending change link.
+
+Use the owning backend's authorized Git change workflow. A pending proposal MUST remain distinguishable from a merged Idea. Never write directly into an index. Show the last confirmed revision and refresh the view after successful synchronization without requiring a manual reload. A conflict offers comparison and resubmission. If a separate product association fails after the Idea merges, retry only the link. Denied access stops the operation and clears affected private views. No change to a checkout is required to browse.
+
+#### REQ: follow-up
+
+With a confirmed product and verified public release context, offer a return to the original evidence or a review of a possible response. A website improvement can be proposed for a chosen eligible destination. Show a missing proof or missing permission before any claim or edit. A user MUST be able to skip all actions. Generating a suggestion never publishes content. No cloud dependency may block existing repository, machine or worktree operations.
+
+## Acceptance Criteria
+
+### AC: picker (verifies REQ:choose-context)
+
+**Given** a visitor without a repository and two products sharing a site
+**When** the visitor explores a topic and an authorized owner later removes one primary
+**Then** exploration works independently, the other product keeps its primary and a destination choice is required for the first.
+
+### AC: preview (verifies REQ:discover)
+
+**Given** examples, an empty result and an unavailable provider
+**When** a guest navigates the actions using only the keyboard
+**Then** each state has a distinct accessible label and usable next step. No sign-in or background search is triggered by rendering.
+
+### AC: return (verifies REQ:handoff)
+
+**Given** a public result and a separate private project
+**When** a visitor opens a provider, returns and switches context during loading
+**Then** only confirmed public inputs leave Cockpit and the late result cannot populate the new context.
+
+### AC: git-review (verifies REQ:save)
+
+**Given** an unsigned visitor with a draft
+**When** they sign in, confirm a change, merge it and encounter a conflict on the separate product link
+**Then** the draft survives authentication, the merged revision appears automatically and retrying the link creates no duplicate Idea.
+
+### AC: release (verifies REQ:follow-up)
+
+**Given** an unverified release followed by a verified one
+**When** the owner inspects both and skips follow-up
+**Then** only the verified one offers a release-specific response, no communication occurs and normal development actions remain available.
+
+## Open Questions
+
+- Which public providers can support a reviewed handoff at launch? What refresh latency can the Git reader guarantee?
+
+---
+*This document follows the https://specscore.md/feature-specification*
