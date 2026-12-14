@@ -387,6 +387,11 @@ func (a *Adapter) SpaceMember(ctx context.Context, userID, spaceID string) (faca
 	return info, nil
 }
 
+// PortfolioMemberTx includes the sole-owner check for personal Spaces without a contact.
+func (a *Adapter) PortfolioMemberTx(ctx context.Context, tx dal.ReadwriteTransaction, uid, sid string) (facade4cockpit.SpaceMemberInfo, error) {
+	return resolveAuthoritativeMembership(ctx, tx, uid, sid)
+}
+
 // MemberRoleTx re-reads the user's authoritative membership role and space type
 // from spaces/{space}, spaces/{space}/ext/contactus, and the user's contact
 // document inside an open approval transaction.

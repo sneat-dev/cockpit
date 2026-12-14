@@ -26,6 +26,7 @@ func (RealClock) Now() time.Time { return time.Now().UTC() }
 
 // ViewerInfo identifies the signed-in Sneat user for approval routes.
 type ViewerInfo struct {
+	GitHubID      string `json:"-"` // Verified provider identity. Never supplied by a client field.
 	Authenticated bool
 	UserID        string
 }
@@ -94,6 +95,9 @@ const (
 	LimitConnectStart LimitBucket = "connect_start"
 	LimitApprovalUser LimitBucket = "approval_user"
 	LimitApprovalIP   LimitBucket = "approval_ip"
+	LimitSetup        LimitBucket = "portfolio_setup"
+	LimitInstallation LimitBucket = "portfolio_installation"
+	LimitPortfolio    LimitBucket = "portfolio"
 	LimitFleetRead    LimitBucket = "fleet_read"
 )
 

@@ -24,7 +24,7 @@ A developer may have an idea before a repository. A mature product may span seve
 
 Cover everything the user owns or manages, including pre-project Ideas, dormant work, discontinued products and websites without code. A reader MUST distinguish a discovered candidate from an explicit Owned or Managed decision. Support exclusion and correction. A clone, access grant, name match or past contribution alone proves neither. Offer bulk review of the displayed unconfirmed rows with an explicit count. Keep unrelated repositories separate and surface missing or partial coverage. A personal view may combine authorized sources without copying them into a common repository.
 
-Start with an explicit read-only folder choice. Read the local working copy, label results as candidates and preserve their sources. Never upload local inputs. Use only recognized metadata files and report skipped sources and truncation. For a reviewed Git relationship keep the existing repository, path, revision and audience rules. Discover covers the inventory, Develop focuses on projects and repositories, Grow on products and sites, Flow on decisions and dormant work. Renewals is a dedicated view of the same workspace.
+Keep an explicit read-only folder choice as an alternative to GitHub. Read the local working copy, label results as candidates and preserve their sources. Never upload local inputs. Use only recognized metadata files and report skipped sources and truncation. For a reviewed Git relationship keep the existing repository, path, revision and audience rules. Discover covers the inventory, Develop focuses on projects and repositories, Grow on products and sites, Flow on decisions and dormant work. Renewals is a dedicated view of the same workspace.
 
 #### REQ: portfolio-life
 
@@ -32,13 +32,37 @@ Users MUST be able to find dormant and ended work directly, see source, date and
 
 An Idea, product, website and renewal each have independent decisions. A website may stay online for search traffic after an Idea ends. Support **Keep for SEO** with a reason and flag the need to check old claims and shared uses. A draft MUST show its source and proposed action separately. Stage changes in memory only, allow undo, and discard them on exit, sign-out or switching authenticated users. Keep local drafts on initial in-page sign-in. Label proposed actions separately from recorded lifecycle counts. Any durable change requires the authoritative owner workflow and separate approval for new storage.
 
+#### REQ: space-portfolio
+
+GitHub is the default source. Open the signed-in viewer's Personal Space automatically. Switching to a team or company Space loads that Space's repository. A Space owner or admin can enter a GitHub URL or owner/repository, change it or forget it for everyone in that Space. Explain the audience before saving. Without a personal Space, offer explicit creation with the first selection. Never create one on page load. Never install an app or change GitHub permissions automatically.
+
+The server checks current Space membership and the verified viewer's GitHub read access separately. App installation alone is insufficient. Resolve the default branch once and fetch only curated records, focus and native Ideas at that commit. Show the source and revision. Reject replaced repositories, unavailable grants, stale changes, malformed responses and over-limit snapshots. Offer retry and local access. On source, Space or account change, clear previews and ignore late responses. Never combine personal RenewOn entries with a team portfolio. Keep reviewed Git changes in the existing local workflow.
+
+Storage approval on 2026-12-14 supersedes the earlier account proposal.
+
+> May I supersede the account preference with one optional field on the existing `spaces/{spaceID}/ext/cockpit` document? Example for a team — `portfolio: {repositoryId:"98765", org:"example", repo:"portfolio"}`. Personal, team and company Spaces each get their own choice. The repo name and ID are visible to Space settings readers. Owners/admins set or clear it. Each reader needs both Space membership and GitHub access for contents. One settings read per open, one transaction reading and writing that document per change, plus existing Space list and membership checks. Same cost at 100,000 portfolio items, zero idle polling. No user preference, new collection, tokens or cached portfolio data. Open Personal by default and load a shared portfolio automatically when its Space is selected.
+
+The owner replied
+
+> Approve one repository per Space
+
+First-use question on 2026-12-14
+
+> Opus flagged a first-use case under your storage rule. If a Space has never used Cockpit, the `spaces/{spaceID}/ext/cockpit` document doesn’t exist yet. May the first successful repository selection create it using Cockpit’s existing standard defaults plus the approved `portfolio` field? For a team, `require_share_confirmation: false` (true for company), `requested_level: repositories`, `snapshot_history_days: 30`, `updated_at: <time>`. This uses the same one settings read and one write at any portfolio size. Opening a page creates nothing. No machine is connected or shared, and existing settings are preserved.
+
+The owner replied
+
+> Create standard settings on first selection
+
+Store only that optional field on the existing Space settings document. The first selection enables Cockpit if necessary under the [existing Space module contract](https://github.com/sneat-dev/cockpit/blob/main/spec/features/cockpit-spaces/README.md#req-cockpit-module-record), using its standard defaults. Opening a Space alone creates nothing. Repository transfers and renames require an admin to confirm the new name. Reject links and submodules at record paths instead of treating inaccessible records as absent. A missing field means no default. Preserve other settings. No new indexes or browser persistence. At 100,000 assets, bound Git work separately from the fixed settings cost. Stop at 2,000 files, 1 MiB per file or 8 MiB total and explain the local alternative. Never silently save a partial order.
+
 #### REQ: portfolio-focus
 
-Offer **In focus** at the top of Discover for a local Git portfolio. Use one shared `portfolio/focus.yaml` containing only an ordered `items` list of unique `product/<id>` or `project/<id>` references to the same portfolio. An empty list is valid. Resolve file keys in `portfolio/products/$records/` and `portfolio/projects/$records/`. A project record names the repository and path to its config. This reader supports root `specscore.yaml` projects. A product record names the product and links optional projects and websites.
+Offer **In focus** at the top of Discover for a GitHub or local portfolio. Use one shared `portfolio/focus.yaml` containing only an ordered `items` list of unique `product/<id>` or `project/<id>` references to the same portfolio. An empty list is valid. Resolve file keys in `portfolio/products/$records/` and `portfolio/projects/$records/`. A project record names the repository and path to its config. This reader supports root `specscore.yaml` projects. A product record names the product and links optional projects and websites.
 
 When a scan finds several portfolios, require an explicit choice. Keep edits separate by source. Drag by handle or use keyboard-operable move buttons. Support adding, removing and undoing. A shared focus change never removes the underlying asset. Rank matching records first, then directly linked projects and websites in the same portfolio. An explicit rank wins. Use the earliest matching rank for a shared asset. Preserve date order in Renewals. Use Unlinked to find curated projects and websites without a product link in the current scan. An incomplete scan cannot establish absence from Git. Missing entries remain visible for repair. Invalid lists are read-only.
 
-Keep previews in memory until the user leaves, signs out or changes account. No private data is persisted to browser storage or Firestore. Show old and proposed orders. Require GitHub sign-in for a review download. Follow local review with the expected file digest or verified absence, valid references and exact diff. A merge changes one file. Updating the checkout and scanning again restores the order. The order costs one file read and at most one write regardless of portfolio size. At 100,000 assets, check only the up to 100 target paths during submission. The bounded discovery scan can be incomplete. Never truncate the saved list to scanned results.
+Keep previews in memory until the user leaves, signs out or changes account. Focus contents stay out of browser storage and Firestore. Show old and proposed orders. Require GitHub sign-in for a review download. Follow local review with the expected file digest or verified absence, valid references and exact diff. A merge changes one file. Updating the checkout and scanning again restores the order. The order costs one file read and at most one write regardless of portfolio size. At 100,000 assets, check only the up to 100 target paths during submission. The bounded discovery scan can be incomplete. Never truncate the saved list to scanned results.
 
 #### REQ: local-review
 
@@ -234,6 +258,18 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** two portfolios with identical keys and a missing reference
 **When** I switch portfolios, change account or try to save a stale or invalid order
 **Then** drafts remain isolated by source, account changes clear drafts and the saving tool refuses missing, duplicate or stale inputs.
+
+### AC: space-default (verifies REQ:space-portfolio)
+
+**Given** an owner who selected a repository and a second signed-in device with no folder API
+**When** the owner opens Portfolio or an authorized teammate selects the configured Space
+**Then** the current committed order and revision appear without another repository selection. Choosing a local folder keeps the default unchanged.
+
+### AC: space-access (verifies REQ:space-portfolio)
+
+**Given** a shared Space, a reader, an admin and two overlapping requests
+**When** a reader attempts a change, GitHub access is lost or the viewer switches Spaces during loading
+**Then** unauthorized writes fail and unavailable or stale contents stay hidden. An admin can clear the setting without GitHub content access. A subsequent visit offers setup.
 
 ## Open Questions
 

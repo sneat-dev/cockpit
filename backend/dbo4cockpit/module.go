@@ -20,10 +20,11 @@ func invalid(format string, args ...any) error {
 
 // SpaceModuleDbo is stored at spaces/{space}/ext/cockpit (cockpit-spaces#req:cockpit-module-record).
 type SpaceModuleDbo struct {
-	RequireShareConfirmation bool            `json:"require_share_confirmation" firestore:"require_share_confirmation"`
-	RequestedLevel           cockpit.ShareLevel `json:"requested_level" firestore:"requested_level"`
-	SnapshotHistoryDays      int             `json:"snapshot_history_days" firestore:"snapshot_history_days"`
-	UpdatedAt                time.Time       `json:"updated_at" firestore:"updated_at"`
+	Portfolio                *PortfolioRepository `json:"portfolio,omitempty" firestore:"portfolio,omitempty"`
+	RequireShareConfirmation bool                 `json:"require_share_confirmation" firestore:"require_share_confirmation"`
+	RequestedLevel           cockpit.ShareLevel   `json:"requested_level" firestore:"requested_level"`
+	SnapshotHistoryDays      int                  `json:"snapshot_history_days" firestore:"snapshot_history_days"`
+	UpdatedAt                time.Time            `json:"updated_at" firestore:"updated_at"`
 }
 
 // DefaultSpaceModule returns the default Cockpit module settings for spaceType.

@@ -1,9 +1,11 @@
 # Save a Portfolio decision through GitHub
 
-The browser reads your local checkout. You choose which decision leaves the tab. The local review command uses your own GitHub account and creates a draft pull request only after you confirm the exact diff. A draft branch is visible to repository readers and connected applications as soon as it is pushed.
+GitHub is the default source. Sign in, choose a Space and enter a repository URL or owner/repository. The owner or admin sets one source for that Space. The repository name is visible to Space settings readers. Each viewer needs GitHub read access and the GitHub App needs access to the repository. Open the same Space on another device to read the current default branch. **Choose folder** reads a local checkout without changing the saved setting. **Disconnect** removes the Space setting and leaves Git unchanged.
+
+You choose which decision to download. The local review command uses your own GitHub account and creates a draft pull request only after you confirm the exact diff. A draft branch is visible to repository readers and connected applications as soon as it is pushed.
 
 1. In a trusted Cockpit checkout use Node 24.12 or newer, pnpm and `pnpm --dir web install --frozen-lockfile`. Have Git, GitHub CLI, WB and SpecsCore on your path. Configure WB with your projects root. Use `gh auth login` for github.com with the same GitHub account as Cockpit. Use a trusted repository with a default branch and write access. Verify Git push credentials use that same account.
-2. In [Portfolio](https://cockpit.sneat.dev/portfolio) choose a folder. Include the current portfolio checkout so existing website keys can be resolved. Choose an Idea or website, mark your role, stage a decision and open **Review drafts**. Sign in with GitHub and enter the destination as **owner/repository**. For an existing record use the original checkout name. For a new website choose your portfolio repository. Check for any existing alias or custom key before creating a record.
+2. In [Portfolio](https://cockpit.sneat.dev/portfolio) open the Space portfolio or choose its local checkout. Choose an Idea or website, mark your role, stage a decision and open **Review drafts**. Sign in with GitHub and enter the destination as **owner/repository**. For an existing record use the original checkout name. For a new website choose your portfolio repository. Check for any existing alias or custom key before creating a record.
 3. Download one private request. It includes your GitHub ID, the repository, the decision and the expected source fingerprint if present. It survives sign-out. Use your actual download path in the command below.
 
 ```sh
@@ -15,7 +17,7 @@ pnpm --dir web portfolio-review ~/Downloads/portfolio-review.json
 
 ## Reorder a portfolio
 
-Choose the checkout containing the portfolio, then use **In focus** in Discover. If the scan found several portfolios, select one. Drag a handle or use the up and down buttons. You can add portfolio products and projects, remove them from the list or undo the draft. Select **Review order**, sign in, verify the original repository and download one request. The same local command checks the scanned version and the referenced files, then proposes a change only to `portfolio/focus.yaml`. The order is shared with repository readers. Leaving the page clears unsaved changes.
+Open your Space or the checkout containing the portfolio, then use **In focus** in Discover. If the scan found several portfolios, select one. Drag a handle or use the up and down buttons. You can add portfolio products and projects, remove them from the list or undo the draft. Select **Review order**, sign in, verify the original repository and download one request. The same local command checks the scanned version and the referenced files, then proposes a change only to `portfolio/focus.yaml`. The order is shared with repository readers. Leaving the page clears unsaved changes.
 
 ## Recovery
 
