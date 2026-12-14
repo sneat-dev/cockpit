@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync,
+  mkdirSync,
   writeFileSync,
   readFileSync,
   rmSync,
@@ -288,6 +289,46 @@ test('requires a matching GitHub login and permission, stops on drift and cancel
   await s.go(async (_, word) => word === 'prepare');
   assert.equal(s.pushes, 0);
   assert.match(s.log.join('\n'), /\+.*Let expire/);
+});
+test('saves only the ordered focus file, checks references and rejects stale or malformed requests', (t) => {
+  const { root, run, read, git } = fixture(t);
+  for (const [kind, id] of [
+    ['products', 'alpha'],
+    ['projects', 'beta'],
+  ]) {
+    const dir = join(root, 'portfolio', kind, '$records');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, id + '.yaml'),
+      kind === 'products'
+        ? 'name: Alpha'
+        : 'repository: acme/demo\npath: specscore.yaml',
+    );
+  }
+  git('add', 'portfolio');
+  git('commit', '-qm', 'Portfolio');
+  const p = {
+    kind: 'Focus',
+    githubId: '42',
+    repository: 'acme/demo',
+    key: 'focus',
+    expected: null,
+    items: ['product/alpha', 'project/beta'],
+  };
+  for (const items of [
+    ['product/alpha', 'product/alpha'],
+    ['product/../foo'],
+    ['product/missing'],
+  ])
+    assert.throws(() => stageDecision(root, { ...p, items }, run));
+  stageDecision(root, p, run);
+  assert.equal(git('diff', '--cached', '--name-only'), 'portfolio/focus.yaml');
+  git('commit', '-qm', 'Order');
+  assert.throws(() => stageDecision(root, p, run), /Source changed/);
+  const items = [...p.items].reverse();
+  stageDecision(root, { ...p, items, expected: sha(read(p)) }, run);
+  assert.deepEqual(parse(read(p)), { items });
+  assert.equal(git('diff', '--cached', '--name-only'), 'portfolio/focus.yaml');
 });
 test('blocks a branch without a PR before local preparation', async (t) => {
   const s = mock(t);

@@ -13,6 +13,10 @@ pnpm --dir web portfolio-review ~/Downloads/portfolio-review.json
 4. Verify the destination and audience before typing `prepare`. WB creates a dedicated local worktree. Read the entire staged diff, including any index and schema changes. The first website can introduce its collection definition. Check the rights to share all facts and references. For public repositories anyone can read your reason. If approved, type the exact repository and visibility shown. WB commits and submits a draft PR. Follow its link for review under that repository's policy.
 5. Update the local checkout after merge and scan again. The next scan reads the recorded decision. Keep renewal changes with the provider. Delete the private request when finished.
 
+## Reorder a portfolio
+
+Choose the checkout containing the portfolio, then use **In focus** in Discover. If the scan found several portfolios, select one. Drag a handle or use the up and down buttons. You can add portfolio products and projects, remove them from the list or undo the draft. Select **Review order**, sign in, verify the original repository and download one request. The same local command checks the scanned version and the referenced files, then proposes a change only to `portfolio/focus.yaml`. The order is shared with repository readers. Leaving the page clears unsaved changes.
+
 ## Recovery
 
 - For an uncertain result, run the **same file** again. The command checks for the existing PR first. A branch without a PR, a changed source or a changed base requires inspection. Never overwrite the branch. Compare the worktree and current checkout before refreshing the proposal.

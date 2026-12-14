@@ -405,6 +405,223 @@
         </section>
       }
       <p role="status">{{ notice() }}</p>
+      @if (view() === 'Discover' && focus.sources().size) {
+        <section class="focus" aria-label="In focus">
+          <div class="row heading">
+            <h2>In focus</h2>
+            @if (focus.sources().size > 1) {
+              <label
+                >Portfolio
+                <select
+                  [ngModel]="focus.root()"
+                  (ngModelChange)="focus.select($event)"
+                >
+                  <option value="">Select a portfolio</option>
+                  @for (source of focus.sources().keys(); track source) {
+                    <option [value]="source">{{ source }}</option>
+                  }
+                </select></label
+              >
+            } @else {
+              <small>{{ focus.root() }}</small>
+            }
+          </div>
+          @if (focus.selected(); as file) {
+            @if (file.invalid) {
+              <p role="alert">
+                Cannot read portfolio/focus.yaml. Check the keys, duplicates and
+                100 item limit.
+              </p>
+            } @else {
+              <small
+                >Shared priority order · Drag the handle or use the arrows.
+                Changes stay here until reviewed in Git.</small
+              >
+              <ion-reorder-group
+                [disabled]="false"
+                (ionReorderEnd)="
+                  focus.move($event.detail.from, $event.detail.to);
+                  $event.detail.complete(false)
+                "
+              >
+                @for (row of focus.rows(); track row.ref; let n = $index) {
+                  <div class="focus-item">
+                    <ion-reorder aria-hidden="true"><span>⠿</span></ion-reorder>
+                    <span class="rank">{{ n + 1 }}</span>
+                    @if (row.item; as i) {
+                      <button
+                        class="focus-name"
+                        type="button"
+                        (click)="select(i)"
+                      >
+                        {{ i.name
+                        }}<small>
+                          @if (i.kind === 'Product') {
+                            Product · {{ i.catalog?.websites?.length }}
+                            {{
+                              i.catalog?.websites?.length === 1
+                                ? 'website'
+                                : 'websites'
+                            }}
+                          } @else {
+                            Project
+                          }
+                        </small>
+                      </button>
+                    } @else {
+                      <span>Missing · {{ row.ref }}</span>
+                    }
+                    <button
+                      type="button"
+                      [attr.aria-label]="
+                        'Move ' + (row.item?.name || row.ref) + ' up'
+                      "
+                      [disabled]="n === 0"
+                      (click)="focus.move(n, n - 1)"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      [attr.aria-label]="
+                        'Move ' + (row.item?.name || row.ref) + ' down'
+                      "
+                      [disabled]="$last"
+                      (click)="focus.move(n, n + 1)"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      [attr.aria-label]="
+                        'Remove ' + (row.item?.name || row.ref) + ' from focus'
+                      "
+                      (click)="focus.remove(row.ref)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                }
+              </ion-reorder-group>
+              <div class="row">
+                @if (focus.remaining().length && focus.order().length < 100) {
+                  <select
+                    class="add"
+                    aria-label="Add product or project"
+                    [(ngModel)]="focus.adding"
+                  >
+                    <option value="">Choose product or project</option>
+                    @for (option of focus.remaining(); track option[0]) {
+                      <option [value]="option[0]">
+                        {{ option[1].name }} · {{ option[0] }}
+                      </option>
+                    }
+                  </select>
+                  <button
+                    type="button"
+                    (click)="focus.add()"
+                    [disabled]="!focus.adding()"
+                  >
+                    Add to focus
+                  </button>
+                }
+                @if (focus.dirty()) {
+                  <button type="button" (click)="focus.reset()">
+                    Undo changes
+                  </button>
+                  <button
+                    type="button"
+                    class="primary"
+                    (click)="focus.reviewing.set(!focus.reviewing())"
+                  >
+                    {{ focus.reviewing() ? 'Close review' : 'Review order' }}
+                  </button>
+                }
+              </div>
+              <small role="status"
+                >{{ focus.message() }}
+                {{ focus.dirty() ? '· Unsaved changes' : '' }}</small
+              >
+              @if (focus.reviewing() && focus.dirty()) {
+                <h3>Review shared priorities</h3>
+                <p>
+                  Current Git file ·
+                  {{ file.items.join(' → ') || 'No priorities' }}
+                </p>
+                <p>
+                  Proposed order ·
+                  {{ focus.order().join(' → ') || 'Empty list' }}
+                </p>
+                @if (!githubId()) {
+                  <button
+                    type="button"
+                    class="primary"
+                    (click)="signIn()"
+                    [disabled]="signingIn()"
+                  >
+                    Sign in with GitHub
+                  </button>
+                  <p role="status">{{ renewalNotice() }}</p>
+                } @else {
+                  <label
+                    >Portfolio repository
+                    <input
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="owner/repository"
+                      [(ngModel)]="focus.destination"
+                      (ngModelChange)="focus.custom.set(false)"
+                  /></label>
+                  @if (focus.custom() || focus.proposal().mismatch) {
+                    <label
+                      ><input
+                        type="checkbox"
+                        style="width: auto"
+                        [(ngModel)]="focus.custom"
+                      />I verified that {{ focus.root() }} is a checkout of
+                      {{ focus.destination() }}.</label
+                    >
+                  }
+                  @if (focus.proposal().error) {
+                    <p role="alert">{{ focus.proposal().error }}</p>
+                  }
+                  @if (focus.proposal().change; as p) {
+                    <strong>{{ p.repository }} / portfolio/focus.yaml</strong>
+                    <p>
+                      This private request includes the order, GitHub ID and
+                      destination. It survives sign-out. Delete it after review.
+                    </p>
+                    <button
+                      type="button"
+                      class="primary"
+                      (click)="download(true)"
+                    >
+                      Download order for Git review
+                    </button>
+                    <p>
+                      Run
+                      <code
+                        >pnpm --dir web portfolio-review
+                        ~/Downloads/portfolio-review.json</code
+                      >
+                      from Cockpit using the downloaded path. Review the diff
+                      before opening a draft PR. Update your checkout and scan
+                      again after merge.
+                      <a
+                        href="https://github.com/sneat-dev/cockpit/blob/main/web/tools/README.md"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        referrerpolicy="no-referrer"
+                        >Local setup ↗</a
+                      >
+                    </p>
+                  }
+                }
+              }
+            }
+          }
+        </section>
+      }
       @if (all().length) {
         <div class="tools">
           <label
@@ -477,7 +694,17 @@
                     : 'Unconfirmed'
                 }}</small
               >
-              <strong>{{ item.name }}</strong>
+              <strong>
+                @if (focus.priority(item); as position) {
+                  <span class="rank">#{{ position }}</span>
+                } @else if (focus.linkedPriority(item); as linked) {
+                  <small>Linked to #{{ linked }}</small>
+                }
+                {{ item.name }}</strong
+              >
+              @if (item.unlinked) {
+                <small>Unlinked · No product link in scan</small>
+              }
               @if (item.record?.invalid) {
                 <small>Invalid recorded decision</small>
               }

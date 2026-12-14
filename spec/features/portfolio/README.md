@@ -32,6 +32,14 @@ Users MUST be able to find dormant and ended work directly, see source, date and
 
 An Idea, product, website and renewal each have independent decisions. A website may stay online for search traffic after an Idea ends. Support **Keep for SEO** with a reason and flag the need to check old claims and shared uses. A draft MUST show its source and proposed action separately. Stage changes in memory only, allow undo, and discard them on exit, sign-out or switching authenticated users. Keep local drafts on initial in-page sign-in. Label proposed actions separately from recorded lifecycle counts. Any durable change requires the authoritative owner workflow and separate approval for new storage.
 
+#### REQ: portfolio-focus
+
+Offer **In focus** at the top of Discover for a local Git portfolio. Use one shared `portfolio/focus.yaml` containing only an ordered `items` list of unique `product/<id>` or `project/<id>` references to the same portfolio. An empty list is valid. Resolve file keys in `portfolio/products/$records/` and `portfolio/projects/$records/`. A project record names the repository and path to its config. This reader supports root `specscore.yaml` projects. A product record names the product and links optional projects and websites.
+
+When a scan finds several portfolios, require an explicit choice. Keep edits separate by source. Drag by handle or use keyboard-operable move buttons. Support adding, removing and undoing. A shared focus change never removes the underlying asset. Rank matching records first, then directly linked projects and websites in the same portfolio. An explicit rank wins. Use the earliest matching rank for a shared asset. Preserve date order in Renewals. Use Unlinked to find curated projects and websites without a product link in the current scan. An incomplete scan cannot establish absence from Git. Missing entries remain visible for repair. Invalid lists are read-only.
+
+Keep previews in memory until the user leaves, signs out or changes account. No private data is persisted to browser storage or Firestore. Show old and proposed orders. Require GitHub sign-in for a review download. Follow local review with the expected file digest or verified absence, valid references and exact diff. A merge changes one file. Updating the checkout and scanning again restores the order. The order costs one file read and at most one write regardless of portfolio size. At 100,000 assets, check only the up to 100 target paths during submission. The bounded discovery scan can be incomplete. Never truncate the saved list to scanned results.
+
 #### REQ: local-review
 
 Sign in with GitHub before preparing a local Git change. Select one owned or managed draft and one GitHub repository. The download MUST contain only the selected change, account ID, destination, key and source digest where applicable. Exclude service records, other drafts, local paths and credentials. Warn that the downloaded file survives session clearing. Browsing remains local and anonymous. The selected repository defines the audience. A local GitHub CLI identity check and live repository write permission are required independently of the browser session. No shared Space or hosted write is authorized.
@@ -214,6 +222,18 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** a Git review with an expected source and destination
 **When** the identity, permission, audience, source or base changes or a submission response is lost
 **Then** the workflow stops on a mismatch, preserves the local proposal and looks up the existing request before retrying.
+
+### AC: focus-order (verifies REQ:portfolio-focus)
+
+**Given** a shared portfolio with products, projects and a website
+**When** I drag a product, move a project with the keyboard, undo and submit a revised order through Git review
+**Then** the new ranking is visible immediately, only the focus file is proposed and a new scan of the merged checkout reads the saved order.
+
+### AC: focus-boundaries (verifies REQ:portfolio-focus)
+
+**Given** two portfolios with identical keys and a missing reference
+**When** I switch portfolios, change account or try to save a stale or invalid order
+**Then** drafts remain isolated by source, account changes clear drafts and the saving tool refuses missing, duplicate or stale inputs.
 
 ## Open Questions
 
