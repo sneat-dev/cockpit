@@ -59,7 +59,7 @@ Sneat Work owns these rules. Cockpit temporarily hosts this public test example 
 | Work task C | Visible, state mapping unavailable | One unknown |
 | Task D | Viewer lacks permission | Omitted entirely |
 
-Both clients show **1 of 3 completed, 1 unknown**. Identify a task by owner, source scope, kind and stable key. Follow shortcuts to the authorized target. Independent related tasks count separately. Use the authoritative Work completion state or the merged Git task state. A merged code change alone has no effect. If C joined after cycle start, show 1 of 2 planned tasks complete and C separately as added scope. The same rules apply to saved views under current grants.
+Both clients show **1 of 3 completed, 1 unknown**. Identify a task by owner, source scope, kind and stable key. Follow shortcuts to the authorized target. Independent related tasks count separately. Use the authoritative Work completion state or the merged Git task state. A merged code change alone has no effect. If C joined after cycle start, show 1 of 2 planned tasks complete and C separately as added scope. Once persistence is approved, the same rules apply to saved views under current grants.
 
 ### Team decisions
 
