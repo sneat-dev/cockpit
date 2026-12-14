@@ -41,31 +41,39 @@ function setup(guest = false) {
   return { fixture, el, click, user, read };
 }
 describe('shared focus session', () => {
-  it('clears private rankings and review on account switch', () => {
-    const { fixture, click, user } = setup();
-    user.set({ uid: 'alice', githubId: '42' });
-    fixture.detectChanges();
-    click('Discover');
-    const db = new Inventory();
-    db.read('sample/portfolio/products/$records/alpha.yaml', 'name: Alpha');
-    const page = fixture.componentInstance;
-    page['items'].set(db.items());
-    const focus = page['focus'];
-    focus.load(db);
-    focus.adding.set('product/alpha');
-    focus.add();
-    focus.reviewing.set(true);
-    focus.destination.set('org/sample');
-    fixture.detectChanges();
-    expect(focus.proposal().change?.githubId).toBe('42');
-    user.set({ uid: 'bob', githubId: '73' });
-    fixture.detectChanges();
-    expect(focus.dirty()).toBe(false);
-    expect(focus.order()).toEqual([]);
-    expect(focus.sources().size).toBe(0);
-    expect(focus.proposal().change).toBeUndefined();
-    expect(page['items']()).toEqual([]);
-  });
+  it.each([
+    { uid: 'bob', githubId: '73' },
+    { uid: 'alice', githubId: '73' },
+    { uid: 'alice' },
+  ])(
+    'preserves the first link and clears rankings on identity change to %o',
+    (next) => {
+      const { fixture, click, user } = setup();
+      click('Discover');
+      const db = new Inventory();
+      db.read('sample/portfolio/products/$records/alpha.yaml', 'name: Alpha');
+      const page = fixture.componentInstance;
+      page['items'].set(db.items());
+      const focus = page['focus'];
+      focus.load(db);
+      focus.adding.set('product/alpha');
+      focus.add();
+      focus.reviewing.set(true);
+      focus.destination.set('org/sample');
+      fixture.detectChanges();
+      expect(focus.proposal().change).toBeUndefined();
+      user.set({ uid: 'alice', githubId: '42' });
+      fixture.detectChanges();
+      expect(focus.proposal().change?.githubId).toBe('42');
+      user.set(next);
+      fixture.detectChanges();
+      expect(focus.dirty()).toBe(false);
+      expect(focus.order()).toEqual([]);
+      expect(focus.sources().size).toBe(0);
+      expect(focus.proposal().change).toBeUndefined();
+      expect(page['items']()).toEqual([]);
+    },
+  );
 });
 describe('Personal RenewOn snapshot', () => {
   const item = renewalItem('id', {

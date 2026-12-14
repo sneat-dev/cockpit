@@ -297,7 +297,9 @@ export class Inventory {
         org &&
         repo &&
         !org.includes('/') &&
-        !repo.includes('/')
+        !repo.includes('/') &&
+        path.split('/').slice(-3, -1).join('/').toLowerCase() ===
+          (org + '/' + repo).toLowerCase()
           ? (org + '/' + repo).toLowerCase()
           : undefined;
       this.add({

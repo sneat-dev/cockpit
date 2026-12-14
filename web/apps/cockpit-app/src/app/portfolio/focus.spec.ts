@@ -61,6 +61,21 @@ describe('In focus', () => {
     expect(f.order()).toEqual([]);
     expect(f.proposal().change).toBeUndefined();
   });
+  it('keeps a config with conflicting folder coordinates separate', () => {
+    const db = new Inventory();
+    db.read(
+      'pilot/portfolio/projects/$records/docs.yaml',
+      'repository: org/docs\npath: specscore.yaml',
+    );
+    for (const folder of ['work/wrong/docs', 'work/org/other']) {
+      db.read(
+        folder + '/specscore.yaml',
+        'project: {title: Docs, host: github.com, org: org, repo: docs}',
+      );
+      expect(db.items().find((i) => i.catalog)?.context).toBe('project/docs');
+    }
+    expect(db.items()).toHaveLength(3);
+  });
   it('joins only unambiguous GitHub config identities to curated projects', () => {
     const db = new Inventory();
     db.read(

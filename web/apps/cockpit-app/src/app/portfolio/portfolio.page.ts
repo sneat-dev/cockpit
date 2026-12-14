@@ -141,16 +141,18 @@ export class PortfolioPage {
   protected readonly snapshotDate = signal('');
   protected readonly fromDate = signal('');
   protected readonly signingIn = signal(false);
-  private readonly identity = computed(() =>
-    this.signedIn()
-      ? JSON.stringify([this.auth.user()?.uid, this.auth.user()?.githubId])
-      : undefined,
-  );
   constructor() {
-    let previous: string | undefined;
+    let previous: { uid: string; githubId?: string } | null = null;
     effect(() => {
-      const current = this.identity();
-      if (previous && current !== previous) untracked(() => this.clear());
+      const current = this.signedIn() ? this.auth.user() : null;
+      // The first GitHub link can arrive after this user started a scan.
+      if (
+        previous &&
+        (previous.uid !== current?.uid ||
+          (previous.githubId !== undefined &&
+            previous.githubId !== current?.githubId))
+      )
+        untracked(() => this.clear());
       previous = current;
     });
     inject(DestroyRef).onDestroy(() => this.clear());
