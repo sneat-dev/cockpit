@@ -288,3 +288,15 @@ blockquote {
 .local-option {
   margin: 1rem 0;
 }
+
+.repository-options {
+  margin: 0.85rem 0;
+}
+.setup {
+  padding-left: 1.4rem;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.setup li + li {
+  margin-top: 0.55rem;
+}

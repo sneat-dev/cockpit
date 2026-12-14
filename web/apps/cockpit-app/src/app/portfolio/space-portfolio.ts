@@ -1,4 +1,5 @@
-import { Injectable, inject } from '@angular/core';
+import { CockpitAuthService } from '../auth/cockpit-auth.service';
+import { Injectable, inject, linkedSignal } from '@angular/core';
 import { SneatApiService } from '@sneat/api-public';
 import { firstValueFrom, fromEvent, takeUntil, timeout } from 'rxjs';
 import {
@@ -141,5 +142,31 @@ export class SpacePortfolio {
     )
       throw Error('Invalid selection');
     return result;
+  }
+}
+
+// Only the current navigation session shares the Space choice. Each page
+// obtains fresh membership and repository access before rendering any links.
+@Injectable({ providedIn: 'root' })
+export class PortfolioContext {
+  private readonly auth = inject(CockpitAuthService);
+  readonly current = linkedSignal(() => {
+    const user = this.auth.user();
+    return {
+      uid: user?.uid,
+      githubId: user?.githubId,
+      status: this.auth.status(),
+      id: '',
+    };
+  });
+  choose(id: string) {
+    this.current.update((v) => ({ ...v, id }));
+  }
+  initial(choices: PortfolioSpace[]) {
+    const id = this.current().id;
+    return (
+      (id && choices.find((s) => s.id === id)) ||
+      choices.find((s) => s.personal)
+    );
   }
 }

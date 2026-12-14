@@ -323,6 +323,226 @@
         </div>
       </section>
     } @else {
+      @if (local()) {
+        <div class="row">
+          <strong>Local folder</strong
+          ><small>Read only · Your Space setting is unchanged.</small>
+          @if (githubId()) {
+            <button type="button" (click)="reloadCloud()">
+              Return to GitHub
+            </button>
+          }
+        </div>
+      } @else {
+        <section class="cloud" aria-label="GitHub portfolio">
+          <div class="row">
+            <h2>GitHub portfolio</h2>
+            @if (space(); as activeSpace) {
+              <label
+                >Space
+                <select
+                  [value]="activeSpace.id"
+                  (change)="changeSpace($event)"
+                  [disabled]="syncing()"
+                >
+                  @for (s of spaces(); track s.id) {
+                    <option [value]="s.id" [selected]="s.id === activeSpace.id">
+                      {{ s.personal ? 'Personal' : s.title || s.id }}
+                    </option>
+                  }
+                </select></label
+              >
+            }
+            @if (source() && !syncing()) {
+              <button type="button" (click)="reloadCloud()">Refresh</button>
+              @if (canEdit()) {
+                <button type="button" (click)="toggleEditor()">
+                  {{ editing() ? 'Cancel' : 'Change repository' }}
+                </button>
+                <button type="button" (click)="modify('forget')">
+                  Disconnect
+                </button>
+              }
+            }
+          </div>
+          @if (!signedIn()) {
+            <p>
+              Choose a repository once. Open your Space on any device to see the
+              latest committed priorities, projects and Ideas.
+            </p>
+            <button
+              type="button"
+              class="primary"
+              (click)="signIn()"
+              [disabled]="signingIn()"
+            >
+              Sign in with GitHub
+            </button>
+            @if (renewalNotice()) {
+              <p role="alert">{{ renewalNotice() }}</p>
+            }
+          } @else if (!githubId()) {
+            <a routerLink="/profile">Connect GitHub in your profile</a>
+          } @else if (syncing()) {
+            <p role="status">Opening your portfolio…</p>
+          } @else {
+            @if (problem()) {
+              <p role="alert">{{ problem() }}</p>
+            }
+            @if (!space() || problem()) {
+              <button type="button" (click)="reloadCloud()">
+                {{ problem() ? 'Retry' : 'Open GitHub portfolio' }}
+              </button>
+            }
+            @if (space() && (!source() || editing())) {
+              @if (canEdit()) {
+                <div class="row repository-options">
+                  <button
+                    type="button"
+                    (click)="browse()"
+                    [disabled]="listing()"
+                  >
+                    {{
+                      listing()
+                        ? 'Loading repositories…'
+                        : 'Choose existing repository'
+                    }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="beginCreate()"
+                    [attr.aria-expanded]="creating()"
+                  >
+                    Create new repository
+                  </button>
+                </div>
+                @if (options(); as choices) {
+                  @if (choices.length) {
+                    <label
+                      >GitHub App repositories
+                      <select
+                        [value]="repo()"
+                        (change)="repo.set($any($event.target).value)"
+                      >
+                        <option value="">Select a repository</option>
+                        @for (name of choices; track name) {
+                          <option [value]="name">{{ name }}</option>
+                        }
+                      </select>
+                    </label>
+                  } @else {
+                    <p role="status">
+                      No repositories available here. Check GitHub App access or
+                      enter the repository name below.
+                    </p>
+                  }
+                }
+                @if (creating()) {
+                  <ol class="setup">
+                    <li>
+                      <a
+                        href="https://github.com/new"
+                        rel="noopener noreferrer"
+                        target="_blank"
+                        >Create on GitHub ↗</a
+                      >. Choose the owner and name, select Private for sensitive
+                      data and add a README. Return here and enter the new
+                      repository below.
+                    </li>
+                    <li>
+                      On the default branch, commit
+                      <code>portfolio/focus.yaml</code> containing
+                      <code>items: []</code>.
+                      <label
+                        >Default branch
+                        <input autocomplete="off" [(ngModel)]="branch"
+                      /></label>
+                      @if (starter(); as url) {
+                        <a
+                          [href]="url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          >Add starter file on GitHub ↗</a
+                        >
+                        <small
+                          >Check the file name and contents before
+                          committing.</small
+                        >
+                      }
+                    </li>
+                    <li>
+                      Grant the GitHub App read access to that repository, then
+                      connect it here.
+                    </li>
+                  </ol>
+                }
+                <p>
+                  Use a repository containing portfolio records or SpecsCore
+                  Ideas. The repository name is visible to Space settings
+                  readers. Each member needs GitHub read access. The GitHub App
+                  needs permission to read the entire repository.
+                </p>
+                <div class="row">
+                  <label
+                    >Repository name or URL
+                    <input
+                      [(ngModel)]="repo"
+                      placeholder="owner/repository"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    class="primary"
+                    (click)="modify('select')"
+                    [disabled]="!validRepo()"
+                  >
+                    {{
+                      space()?.id
+                        ? 'Use for this Space'
+                        : 'Create Personal Space and connect'
+                    }}
+                  </button>
+                </div>
+              } @else if (!problem()) {
+                <p>
+                  Ask a Space owner or admin to choose the portfolio repository.
+                </p>
+              }
+            }
+            @if (!source() || editing() || problem()) {
+              <p>
+                <a
+                  href="https://github.com/apps/sneat-dev/installations/new"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >Manage GitHub App access ↗</a
+                >
+                · Connecting a repository here does not grant GitHub access.
+              </p>
+            }
+          }
+        </section>
+      }
+      @if (!local() || !items().length) {
+        <div class="row local-option">
+          @if (supportsPicker) {
+            <button type="button" (click)="choose()" [disabled]="busy()">
+              {{ busy() ? 'Scanning…' : 'Choose folder' }}
+            </button>
+            <small
+              >Inspect a local Git checkout or workspace in this tab
+              only.</small
+            >
+          } @else {
+            <small
+              >Local folder access requires a compatible browser such as desktop
+              Chrome or Edge.</small
+            >
+          }
+        </div>
+      }
       @if (view() === 'Renewals') {
         <section>
           <h2>Domains &amp; services</h2>
@@ -386,158 +606,9 @@
         </p>
       } @else if (view() === 'Develop') {
         <p>
-          Find projects and repositories.
+          Assign repositories to projects from the repository actions menu.
           <a routerLink="/repositories">Browse repositories</a>
         </p>
-      }
-      @if (view() === 'Discover') {
-        @if (local()) {
-          <div class="row">
-            <strong>Local folder</strong
-            ><small>Read only · Your Space setting is unchanged.</small>
-            @if (githubId()) {
-              <button type="button" (click)="reloadCloud()">
-                Return to GitHub
-              </button>
-            }
-          </div>
-        } @else {
-          <section class="cloud" aria-label="GitHub portfolio">
-            <div class="row">
-              <h2>GitHub portfolio</h2>
-              @if (space(); as activeSpace) {
-                <label
-                  >Space
-                  <select
-                    [value]="activeSpace.id"
-                    (change)="changeSpace($event)"
-                    [disabled]="syncing()"
-                  >
-                    @for (s of spaces(); track s.id) {
-                      <option
-                        [value]="s.id"
-                        [selected]="s.id === activeSpace.id"
-                      >
-                        {{ s.personal ? 'Personal' : s.title || s.id }}
-                      </option>
-                    }
-                  </select></label
-                >
-              }
-              @if (source() && !syncing()) {
-                <button type="button" (click)="reloadCloud()">Refresh</button>
-                @if (canEdit()) {
-                  <button
-                    type="button"
-                    (click)="editing.set(!editing()); repo.set('')"
-                  >
-                    {{ editing() ? 'Cancel' : 'Change repository' }}
-                  </button>
-                  <button type="button" (click)="modify('forget')">
-                    Disconnect
-                  </button>
-                }
-              }
-            </div>
-            @if (!signedIn()) {
-              <p>
-                Choose a repository once. Open your Space on any device to see
-                the latest committed priorities, projects and Ideas.
-              </p>
-              <button
-                type="button"
-                class="primary"
-                (click)="signIn()"
-                [disabled]="signingIn()"
-              >
-                Sign in with GitHub
-              </button>
-              @if (renewalNotice()) {
-                <p role="alert">{{ renewalNotice() }}</p>
-              }
-            } @else if (!githubId()) {
-              <a routerLink="/profile">Connect GitHub in your profile</a>
-            } @else if (syncing()) {
-              <p role="status">Opening your portfolio…</p>
-            } @else {
-              @if (problem()) {
-                <p role="alert">{{ problem() }}</p>
-              }
-              @if (!space() || problem()) {
-                <button type="button" (click)="reloadCloud()">
-                  {{ problem() ? 'Retry' : 'Open GitHub portfolio' }}
-                </button>
-              }
-              @if (space() && (!source() || editing())) {
-                @if (canEdit()) {
-                  <p>
-                    Use a repository containing portfolio records or SpecsCore
-                    Ideas. The repository name is visible to Space settings
-                    readers. Each member needs GitHub read access. The GitHub
-                    App needs permission to read the entire repository.
-                  </p>
-                  <div class="row">
-                    <label
-                      >Repository name or URL
-                      <input
-                        [(ngModel)]="repo"
-                        placeholder="owner/repository"
-                        autocomplete="off"
-                        spellcheck="false"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      class="primary"
-                      (click)="modify('select')"
-                      [disabled]="!validRepo()"
-                    >
-                      {{
-                        space()?.id
-                          ? 'Use for this Space'
-                          : 'Create Personal Space and connect'
-                      }}
-                    </button>
-                  </div>
-                } @else if (!problem()) {
-                  <p>
-                    Ask a Space owner or admin to choose the portfolio
-                    repository.
-                  </p>
-                }
-              }
-              @if (!source() || editing() || problem()) {
-                <p>
-                  <a
-                    href="https://github.com/apps/sneat-dev/installations/new"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    >Manage GitHub App access ↗</a
-                  >
-                  · Connecting a repository here does not grant GitHub access.
-                </p>
-              }
-            }
-          </section>
-        }
-        @if (!local() || !items().length) {
-          <div class="row local-option">
-            @if (supportsPicker) {
-              <button type="button" (click)="choose()" [disabled]="busy()">
-                {{ busy() ? 'Scanning…' : 'Choose folder' }}
-              </button>
-              <small
-                >Inspect a local Git checkout or workspace in this tab
-                only.</small
-              >
-            } @else {
-              <small
-                >Local folder access requires a compatible browser such as
-                desktop Chrome or Edge.</small
-              >
-            }
-          </div>
-        }
       }
       <p role="status">{{ notice() }}</p>
       @if (view() === 'Discover' && focus.sources().size) {

@@ -1,0 +1,106 @@
+.space-bar,
+.top,
+.choice,
+label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.space-bar {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.space-bar button,
+.top button {
+  margin-left: auto;
+}
+select,
+button,
+input[type='search'] {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  max-width: 100%;
+  min-height: 2.35rem;
+}
+button,
+select,
+.choice {
+  cursor: pointer;
+}
+a,
+button:hover {
+  color: var(--accent);
+}
+dialog {
+  margin: auto;
+  position: fixed;
+  inset: 0;
+  max-height: 85dvh;
+  max-width: min(32rem, 94vw);
+  padding: 1.15rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: 0.9rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #10263760;
+}
+.assign,
+.primary {
+  width: 100%;
+  margin-top: 0.9rem;
+}
+.primary {
+  font-weight: 600;
+  background: var(--ink);
+  color: var(--surface);
+}
+.top {
+  justify-content: space-between;
+}
+.top strong {
+  flex: 1;
+}
+h2 {
+  font-size: 1.2rem;
+}
+.list {
+  max-height: 26dvh;
+  overflow: auto;
+  margin: 0.65rem 0;
+  border-block: 1px solid var(--line);
+}
+.choice {
+  flex-wrap: nowrap;
+  padding: 0.55rem 0.1rem;
+}
+.choice:hover {
+  background: var(--paper);
+}
+input[type='search'] {
+  width: 100%;
+}
+small {
+  display: block;
+  color: var(--muted);
+}
+dialog p {
+  line-height: 1.4;
+}
+code {
+  font-size: 0.85em;
+  white-space: normal;
+}
+.space-bar label,
+.space-bar a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

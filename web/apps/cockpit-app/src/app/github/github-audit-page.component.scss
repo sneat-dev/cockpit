@@ -12,3 +12,22 @@ ion-content {
   --padding-bottom: 0;
   flex: 1;
 }
+
+.project-label {
+  color: var(--accent);
+  font-size: 0.84rem;
+  margin-top: 0.3rem;
+  overflow-wrap: anywhere;
+}
+.project-label small {
+  color: var(--muted);
+}
+.more-actions {
+  order: 1;
+  min-width: 2.4rem;
+  letter-spacing: 0.08em;
+}
+
+.repo-actions {
+  flex-wrap: wrap;
+}

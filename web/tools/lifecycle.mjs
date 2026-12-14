@@ -15,6 +15,7 @@ import {
   target,
   fingerprintText,
   focusItems,
+  projectRepositories,
 } from '../apps/cockpit-app/src/app/portfolio/decision.ts';
 
 export const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -142,7 +143,29 @@ export function stageDecision(root, p, run) {
       'Source changed or already exists. Keep the request, compare with the current checkout and scan again.',
     );
   const allowed = [file];
-  if (p.kind === 'Focus') {
+  if (p.kind === 'Project') {
+    const doc = parseDocument(
+      before ??
+        'repository: ' + p.linkedRepository + '\npath: specscore.yaml\n',
+      { schema: 'core' },
+    );
+    if (doc.errors.length || doc.warnings.length || !isMap(doc.contents))
+      throw Error('Invalid project file.');
+    const repos = projectRepositories(doc.toJS({ maxAliasCount: 0 }));
+    if (before !== null) {
+      if (repos.includes(p.linkedRepository))
+        throw Error('Already assigned to this project.');
+      if (repos.length > 100)
+        throw Error('Project already has 100 additional repositories.');
+      if (doc.has('repositories'))
+        doc.addIn(['repositories'], p.linkedRepository);
+      else doc.set('repositories', [p.linkedRepository]);
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, doc.toString({ lineWidth: 0 }), {
+      flag: before === null ? 'wx' : 'w',
+    });
+  } else if (p.kind === 'Focus') {
     const doc = parseDocument(before ?? 'items: []\n', { schema: 'core' });
     if (doc.errors.length || doc.warnings.length || !isMap(doc.contents))
       throw Error('Invalid focus file.');

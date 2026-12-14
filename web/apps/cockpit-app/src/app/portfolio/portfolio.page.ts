@@ -1,3 +1,4 @@
+import { downloadReview } from './download';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,6 +6,7 @@ import {
   DestroyRef,
   effect,
   inject,
+  Injector,
   signal,
   untracked,
 } from '@angular/core';
@@ -13,12 +15,14 @@ import { IonReorder } from '@ionic/angular/ion-reorder';
 import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
 import {
   SpacePortfolio,
+  PortfolioContext,
   PortfolioSpace,
   Source,
   Operation,
   readSnapshot,
   repoInput,
 } from './space-portfolio';
+import { GitHubAppService } from '../github/github-app.service';
 import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
 import { RouterLink } from '@angular/router';
@@ -109,14 +113,7 @@ export class PortfolioPage {
       change.githubId !== this.githubId()
     )
       return;
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(change, null, 2)], { type: 'application/json' }),
-    );
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'portfolio-review.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadReview(change);
   }
   protected readonly supportsPicker = !!picker();
   protected readonly views = views;
@@ -163,9 +160,76 @@ export class PortfolioPage {
   protected readonly validRepo = computed(() => !!repoInput(this.repo()));
   private readonly visible = signal(true);
   private readonly cloud = inject(SpacePortfolio);
+  private readonly context = inject(PortfolioContext);
   private pendingCloud?: AbortController;
 
+  private readonly injector = inject(Injector);
+  protected readonly creating = signal(false);
+  protected readonly branch = signal('main');
+  protected readonly options = signal<string[] | null>(null);
+  protected readonly listing = signal(false);
+  private listingRequest?: AbortController;
+  protected readonly starter = computed(() => {
+    const r = repoInput(this.repo());
+    return r &&
+      /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/.test(this.branch()) &&
+      !this.branch().includes('..')
+      ? 'https://github.com/' +
+          r.org +
+          '/' +
+          r.repo +
+          '/new/' +
+          this.branch() +
+          '?filename=portfolio%2Ffocus.yaml&value=items%3A%20%5B%5D%0A'
+      : '';
+  });
+  private resetOptions() {
+    this.listingRequest?.abort();
+    this.listing.set(false);
+    this.options.set(null);
+    this.creating.set(false);
+  }
+  protected toggleEditor() {
+    this.resetOptions();
+    this.editing.update((v) => !v);
+    this.repo.set('');
+  }
+  protected beginCreate() {
+    const next = !this.creating();
+    this.resetOptions();
+    this.creating.set(next);
+    if (next) {
+      this.repo.set('');
+      this.branch.set('main');
+    }
+  }
+  protected async browse() {
+    const uid = this.auth.user()?.uid;
+    if (!uid || !this.canEdit()) return;
+    this.resetOptions();
+    const c = new AbortController();
+    this.listingRequest = c;
+    this.listing.set(true);
+    try {
+      const data = await this.injector
+        .get(GitHubAppService)
+        .listRepositories(uid, c.signal);
+      if (!c.signal.aborted)
+        this.options.set(
+          [
+            ...new Set(
+              (data?.repositories ?? [])
+                .map((r) => r.full_name)
+                .filter((name) => typeof name === 'string' && repoInput(name)),
+            ),
+          ].sort(),
+        );
+    } finally {
+      if (!c.signal.aborted) this.listing.set(false);
+    }
+  }
   private cancelCloud() {
+    this.resetOptions();
     this.pendingCloud?.abort();
     this.pendingCloud = undefined;
     this.syncing.set(false);
@@ -190,7 +254,10 @@ export class PortfolioPage {
     const el = event.target as HTMLSelectElement;
     const next = this.spaces().find((s) => s.id === el.value);
     el.value = this.space()?.id ?? '';
-    if (next && this.discard()) void this.openCloud(next);
+    if (next && this.discard()) {
+      this.context.choose(next.id);
+      void this.openCloud(next);
+    }
   }
   protected reloadCloud() {
     if (this.discard()) void this.openCloud(this.space());
@@ -218,6 +285,7 @@ export class PortfolioPage {
     action: Operation = 'open',
   ) {
     const input = this.repo();
+    const creating = this.creating();
     const current = selected === this.space() ? this.source() : undefined;
     this.clearInventory();
     this.cancelCloud();
@@ -234,7 +302,7 @@ export class PortfolioPage {
         const choices = await this.cloud.spaces(signal);
         signal.throwIfAborted();
         this.spaces.set(choices);
-        space = choices.find((s) => s.personal);
+        space = this.context.initial(choices);
         this.space.set(space);
       }
       if (!space || (!space.id && action === 'open')) return;
@@ -300,6 +368,7 @@ export class PortfolioPage {
                   : 'Could not load the GitHub portfolio. Retry to check the current setting.',
       );
       if (action === 'select') {
+        this.creating.set(creating);
         this.repo.set(input);
         this.editing.set(true);
       }
@@ -360,6 +429,7 @@ export class PortfolioPage {
   ionViewWillLeave() {
     this.visible.set(false);
     this.clear();
+    this.switchView('Discover');
   }
   protected readonly all = computed(() => [
     ...this.items(),
@@ -537,7 +607,7 @@ export class PortfolioPage {
     this.items.set([]);
     this.reviews.set(new Map());
     this.notice.set('');
-    this.switchView('Discover');
+    this.switchView(this.view());
   }
   protected async choose() {
     const open = picker();
@@ -570,7 +640,7 @@ export class PortfolioPage {
           .filter(Boolean)
           .join(' · '),
       );
-      this.switchView('Discover');
+      this.switchView(this.view());
     } catch (error) {
       if (
         !controller.signal.aborted &&

@@ -32,6 +32,26 @@ Users MUST be able to find dormant and ended work directly, see source, date and
 
 An Idea, product, website and renewal each have independent decisions. A website may stay online for search traffic after an Idea ends. Support **Keep for SEO** with a reason and flag the need to check old claims and shared uses. A draft MUST show its source and proposed action separately. Stage changes in memory only, allow undo, and discard them on exit, sign-out or switching authenticated users. Keep local drafts on initial in-page sign-in. Label proposed actions separately from recorded lifecycle counts. Any durable change requires the authoritative owner workflow and separate approval for new storage.
 
+#### REQ: project-links
+
+A Space owner or admin can choose an existing GitHub repository or start a new one from Discover, Develop, Grow, Flow or Renewals. Keep the current view through setup, refresh and Space changes. Offer repositories available through the GitHub App on demand and allow manual entry. For a new repository, open GitHub for explicit creation and visibility choice. Guide the user through initializing the default branch and committing `portfolio/focus.yaml` with `items: []`. Confirm the Space connection separately. Retain the local folder option.
+
+In Repositories, show the selected Space and its portfolio. Show every matching project on a repository row in the combined directory and owner view. The row actions button and context menu offer **Assign to a project**. Pick a project by its main repository or key. Users can also propose starting a project from a repository with a root SpecsCore definition. Filter out stale Space data on navigation and account changes. Keep browsing available even if the portfolio is unavailable. Explain missing access or configuration.
+
+The owner approved this change on 2026-12-14.
+
+> Approve optional repositories on each project
+
+The project record at `portfolio/projects/$records/<key>.yaml` retains `repository` and `path`. In `portfolio/projects/.collection/definition.yaml`, declare the optional `repositories` column. A project may have up to 100 additional distinct GitHub repositories, compared without regard to case. A repository can belong to multiple projects. Existing two-field records remain valid.
+
+```yaml
+repository: example/app
+path: specscore.yaml
+repositories: [example/backend, example/cli]
+```
+
+Build the lookup in memory from one authorized Space portfolio snapshot, with no reads per row and no new Firestore or browser storage. At 100,000 assets, retain the hosted limits and offer local inspection rather than presenting a partial index as complete. One assignment changes one Git record through the existing review tool. Bind the proposal to the account, portfolio repository ID and source fingerprint. Check the linked repository and its audience before publication. Keep private repository names out of public portfolios. Preserve earlier links, reject duplicate, stale and over-limit changes and distinguish a downloaded request from an applied change. Refresh from the default branch after merge.
+
 #### REQ: space-portfolio
 
 GitHub is the default source. Open the signed-in viewer's Personal Space automatically. Switching to a team or company Space loads that Space's repository. A Space owner or admin can enter a GitHub URL or owner/repository, change it or forget it for everyone in that Space. Explain the audience before saving. Without a personal Space, offer explicit creation with the first selection. Never create one on page load. Never install an app or change GitHub permissions automatically.
@@ -270,6 +290,18 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** a shared Space, a reader, an admin and two overlapping requests
 **When** a reader attempts a change, GitHub access is lost or the viewer switches Spaces during loading
 **Then** unauthorized writes fail and unavailable or stale contents stay hidden. An admin can clear the setting without GitHub content access. A subsequent visit offers setup.
+
+### AC: setup-everywhere (verifies REQ:project-links)
+
+**Given** an owner with a portfolio Space
+**When** they choose an existing repository or start a new one on any of the five tabs
+**Then** they can complete the GitHub steps and connect from the same tab, and an ordinary member cannot change the Space source.
+
+### AC: repository-projects (verifies REQ:project-links)
+
+**Given** two projects referencing one repository and a third eligible project
+**When** the user opens the repository actions, selects Assign to a project and prepares a link to the third project
+**Then** both earlier links remain visible, the third appears after merge and refresh, and switching to another Space hides all three unless independently linked there.
 
 ## Open Questions
 

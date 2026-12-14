@@ -25,3 +25,9 @@ Open your Space or the checkout containing the portfolio, then use **In focus** 
 - Stopping after preparation leaves a local review worktree. Inspect it with WB and preserve any wanted edits before retiring it through the repository's normal workflow.
 - Parking and un-parking use SpecsCore. Ending requests Rejected. Terminal and archived Ideas may require a follow-up Idea. Website purpose never certifies a site is live. Roles, service records and unrelated drafts stay out of Git.
 - `pnpm --dir web test:portfolio` exercises disposable Git repositories and native SpecsCore commands with simulated GitHub and WB responses.
+
+## Project assignments
+
+In **Repositories**, select the portfolio Space. Open a row’s **•••** menu or right-click and choose **Assign to a project**. Select a project or start one from a repository with a root `specscore.yaml`. The main repository remains linked. A project can list up to 100 additional repositories.
+
+Download the assignment and use the same local `pnpm --dir web portfolio-review ~/Downloads/portfolio-review.json` command with your actual path. Review the destination, audience and single project diff. Private or internal names require a private portfolio. After the draft PR merges, choose **Refresh projects**. A download alone changes no links.

@@ -131,7 +131,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   await expect(
     page.getByRole('heading', { name: 'Repositories', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'open-tools' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^open-tools\b/ })).toBeVisible();
   await expect(
     page.getByRole('region', { name: 'alex repositories' }),
   ).toBeVisible();

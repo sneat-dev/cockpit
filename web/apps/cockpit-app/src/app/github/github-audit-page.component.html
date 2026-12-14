@@ -50,6 +50,8 @@
         [installations]="linkedInstallations()"
       />
 
+      @if (directoryVisible()) {
+      <cockpit-project-links #links />
       <section class="controls-section" aria-label="Organization filter and search">
         <div class="org-bar" role="group" aria-label="Organizations">
           <button
@@ -267,7 +269,7 @@
                 } @else if (group.filteredRows.length) {
                   <ul class="repo-list">
                     @for (r of group.filteredRows; track r.name) {
-                      <li class="repo-row">
+                      <li class="repo-row" (contextmenu)="links.open(r,$event)">
                         <div class="repo-main">
                           <div class="repo-title-line">
                             <a
@@ -292,11 +294,17 @@
                               <span class="lang-chip">{{ r.language }}</span>
                             }
                           </div>
-                          @if (r.description) {
+                          @for(project of links.memberships(r); track project.key) {
+                              <div class="project-label">Project · {{project.name}} <small>{{project.key}}</small></div>
+                            }
+                            @if (r.description) {
                             <p class="repo-desc">{{ r.description }}</p>
                           }
                         </div>
                         <div class="repo-actions">
+                          <button type="button" class="branches-btn more-actions" aria-haspopup="dialog"
+                           [attr.aria-label]="'Repository actions for ' + r.owner.login + '/' + r.name"
+                           (click)="links.open(r,$event)">•••</button>
                           @if (r.stargazers_count) {
                             <span class="repo-metric" [title]="r.stargazers_count + ' stars'">★ {{ r.stargazers_count }}</span>
                           }
@@ -396,7 +404,7 @@
             @if (filteredSingleOrgRepos().length) {
               <ul class="repo-list">
                 @for (r of filteredSingleOrgRepos(); track r.name) {
-                  <li class="repo-row">
+                  <li class="repo-row" (contextmenu)="links.open(r,$event)">
                     <div class="repo-main">
                       <div class="repo-title-line">
                         <a
@@ -421,11 +429,17 @@
                           <span class="lang-chip">{{ r.language }}</span>
                         }
                       </div>
-                      @if (r.description) {
+                      @for(project of links.memberships(r); track project.key) {
+                              <div class="project-label">Project · {{project.name}} <small>{{project.key}}</small></div>
+                            }
+                            @if (r.description) {
                         <p class="repo-desc">{{ r.description }}</p>
                       }
                     </div>
                     <div class="repo-actions">
+                          <button type="button" class="branches-btn more-actions" aria-haspopup="dialog"
+                           [attr.aria-label]="'Repository actions for ' + r.owner.login + '/' + r.name"
+                           (click)="links.open(r,$event)">•••</button>
                       @if (r.stargazers_count) {
                         <span class="repo-metric" [title]="r.stargazers_count + ' stars'">★ {{ r.stargazers_count }}</span>
                       }
@@ -499,6 +513,7 @@
         </section>
       }
 
+      }
       @if (repo(); as r) {
         <section class="panel branch-panel">
           <h2 #branchHeading tabindex="-1">Branches in {{ r.name }}</h2>

@@ -1,5 +1,6 @@
 import {
   focusItems,
+  projectRepositories,
   Action,
   Intent,
   SiteDecision,
@@ -49,6 +50,8 @@ export interface Item {
     root: string;
     ref: string;
     projects?: string[];
+    repositories?: string[];
+    digest?: string;
     websites?: string[];
   };
 }
@@ -273,6 +276,7 @@ export class Inventory {
         ? data['websites'].map((x) => label(object(x)['id']))
         : [];
       const projects = list(data['projects']);
+      const repositories = product ? undefined : projectRepositories(data);
       const ref = (product ? 'product/' : 'project/') + key;
       this.add({
         kind: product ? 'Product' : 'Project',
@@ -281,8 +285,11 @@ export class Inventory {
         status: 'Portfolio',
         source: path,
         repositoryKey: product ? undefined : name.toLowerCase(),
-        catalog: { root, ref, websites, projects },
-        context: [...websites, ...projects].join(' · ') || ref,
+        catalog: { root, ref, websites, projects, repositories, digest },
+        context:
+          [...websites, ...projects, ...(repositories?.slice(1) ?? [])].join(
+            ' · ',
+          ) || ref,
       });
       if (!this.focus.has(root))
         this.focus.set(root, { items: [], digest: null });
