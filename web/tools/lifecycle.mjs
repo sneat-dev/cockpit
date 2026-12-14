@@ -13,7 +13,7 @@ import {
   decisionFields,
   hostName,
   target,
-  recordDir,
+  fingerprintText,
 } from '../apps/cockpit-app/src/app/portfolio/decision.ts';
 
 export const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -41,6 +41,24 @@ function checked(root, path) {
       throw Error('Expected ordinary files and directories.');
   }
   return here;
+}
+function definitionChange(file) {
+  if (!existsSync(file)) return schema;
+  const doc = parseDocument(readFileSync(file, 'utf8'));
+  if (doc.errors.length || doc.warnings.length || !isMap(doc.get('columns')))
+    throw Error('Check the websites collection definition.');
+  const { record_file, columns } = doc.toJS({ maxAliasCount: 0 });
+  if (
+    record_file?.name !== '{key}.yaml' ||
+    record_file.format !== 'yaml' ||
+    record_file.type !== 'map[string]any' ||
+    (columns.decision !== undefined && columns.decision?.type !== 'any')
+  )
+    throw Error('Incompatible websites collection definition.');
+  if (columns.decision === undefined) {
+    doc.setIn(['columns', 'decision'], { type: 'any' });
+    return doc.toString({ lineWidth: 0 });
+  }
 }
 function site(text, p) {
   const doc = parseDocument(text ?? '', { schema: 'core' });
@@ -118,19 +136,20 @@ export function stageDecision(root, p, run) {
   const file = target(p),
     path = checked(root, file);
   const before = existsSync(path) ? readFileSync(path, 'utf8') : null;
-  if ((before === null ? null : sha(before)) !== p.expected)
+  if ((before === null ? null : sha(fingerprintText(before))) !== p.expected)
     throw Error(
       'Source changed or already exists. Keep the request, compare with the current checkout and scan again.',
     );
   const allowed = [file];
   if (p.kind === 'Website') {
     const def = checked(root, definition);
-    if (!existsSync(def)) {
+    const next = site(before, p);
+    const update = definitionChange(def);
+    if (update) {
       mkdirSync(dirname(def), { recursive: true });
-      writeFileSync(def, schema, { flag: 'wx' });
+      writeFileSync(def, update, { flag: existsSync(def) ? 'w' : 'wx' });
       allowed.push(definition);
     }
-    const next = site(before, p);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, next, { flag: before === null ? 'wx' : 'w' });
   } else {

@@ -22,6 +22,9 @@ export interface Proposal extends SiteDecision {
   expected: string | null;
 }
 export const recordDir = 'portfolio/websites/$records/';
+export function fingerprintText(text: string) {
+  return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+}
 export function target(p: Proposal) {
   return p.kind === 'Idea'
     ? 'spec/ideas/' + p.key + '.md'

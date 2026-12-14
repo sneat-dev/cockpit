@@ -35,7 +35,12 @@ export interface Item {
   context?: string;
   expiry?: string;
   autoRenew?: boolean;
-  record?: { path: string; digest: string; decision?: SiteDecision };
+  record?: {
+    path: string;
+    digest: string;
+    invalid?: boolean;
+    decision?: SiteDecision;
+  };
   ambiguous?: boolean;
 }
 
@@ -331,14 +336,15 @@ export class Inventory {
       const data = yaml(text);
       const site = label(data['domain']) || label(data['host']);
       if (!host(site)) throw new Error('Missing host');
-      this.site(site, path, label(data['state']), '', '', {
-        path,
-        digest,
-        decision:
-          data['decision'] === undefined
-            ? undefined
-            : decisionFields(data['decision']),
-      });
+      const record: NonNullable<Item['record']> = { path, digest };
+      if (data['decision'] !== undefined) {
+        try {
+          record.decision = decisionFields(data['decision']);
+        } catch {
+          record.invalid = true;
+        }
+      }
+      this.site(site, path, label(data['state']), '', '', record);
     }
   }
 }

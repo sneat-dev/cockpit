@@ -134,6 +134,41 @@ test('keeps state, purpose and renewal independent, preserves existing records',
   assert.deepEqual(updated.aliases, ['www.example.test']);
   assert.throws(() => stageDecision(root, site, run), /Source changed/);
 });
+test('extends existing definitions without replacing them and compares normalized source text', (t) => {
+  const { root, run, read, git } = fixture(t);
+  stageDecision(root, site, run);
+  const file = join(root, 'portfolio/websites/.collection/definition.yaml');
+  const definition = parse(readFileSync(file, 'utf8'));
+  delete definition.columns.decision;
+  definition.columns.extra = { type: 'string' };
+  writeFileSync(file, stringify(definition));
+  const normalized = read(site);
+  writeFileSync(
+    join(root, target(site)),
+    '\uFEFF' + normalized.replaceAll('\n', '\r\n'),
+  );
+  git('commit', '-qam', 'Existing setup');
+  stageDecision(
+    root,
+    { ...site, expected: sha(normalized), renewalIntent: 'Keep renewing' },
+    run,
+  );
+  assert.deepEqual(parse(readFileSync(file, 'utf8')).columns, {
+    ...definition.columns,
+    decision: { type: 'any' },
+  });
+  definition.columns.decision = { type: 'int' };
+  writeFileSync(file, stringify(definition));
+  assert.throws(
+    () =>
+      stageDecision(
+        root,
+        { ...site, expected: sha(read(site).replace(/^\uFEFF/, '')) },
+        run,
+      ),
+    /Incompatible/,
+  );
+});
 test('rejects injected data, unsafe paths and symlink targets', (t) => {
   const { root, run } = fixture(t);
   for (const bad of [
@@ -203,6 +238,7 @@ function mock(t) {
       s.pushes++;
       s.prs.push({
         head: { ref: s.branch, repo: { id: 9 }, sha: git('rev-parse', 'HEAD') },
+        base: { ref: 'main' },
         number: 8,
         state: 'open',
       });

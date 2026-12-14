@@ -1,3 +1,4 @@
+import { fingerprintText } from './decision';
 import { Inventory } from './inventory';
 
 interface LocalFile {
@@ -128,7 +129,7 @@ export async function scan(root: Folder, signal: AbortSignal) {
                 new Uint8Array(
                   await crypto.subtle.digest(
                     'SHA-256',
-                    new TextEncoder().encode(text),
+                    new TextEncoder().encode(fingerprintText(text)),
                   ),
                 ),
                 (b) => b.toString(16).padStart(2, '0'),

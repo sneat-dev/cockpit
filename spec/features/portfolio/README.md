@@ -36,7 +36,7 @@ An Idea, product, website and renewal each have independent decisions. A website
 
 Sign in with GitHub before preparing a local Git change. Select one owned or managed draft and one GitHub repository. The download MUST contain only the selected change, account ID, destination, key and source digest where applicable. Exclude service records, other drafts, local paths and credentials. Warn that the downloaded file survives session clearing. Browsing remains local and anonymous. The selected repository defines the audience. A local GitHub CLI identity check and live repository write permission are required independently of the browser session. No shared Space or hosted write is authorized.
 
-Use the current GitHub default branch and an isolated WB worktree. Compare the selected source digest or require a new key to be absent. Preserve existing keys and unrelated fields. A website uses `portfolio/websites/$records/<key>.yaml` with its normalized host as the new key. Embed one bounded `decision` with optional action and reason together and independent optional renewalIntent. Use Git history for prior decisions. Keep existing renewal intent on purpose edits and vice versa. Park and End set the website state to parked and retired respectively. Keep, Revisit and Keep for SEO express intent without claiming availability. Omit unknown state. A website edit never changes service settings.
+Use the current GitHub default branch and an isolated WB worktree. Compare the selected source digest or require a new key to be absent. Preserve existing keys and unrelated fields. Show the websites collection definition in the diff if it needs initialization or the approved decision column. Refuse incompatible definitions. A website uses `portfolio/websites/$records/<key>.yaml` with its normalized host as the new key. Embed one bounded `decision` with optional action and reason together and independent optional renewalIntent. Use Git history for prior decisions. Keep existing renewal intent on purpose edits and vice versa. Park and End set the website state to parked and retired respectively. Keep, Revisit and Keep for SEO express intent without claiming availability. Omit unknown state. A website edit never changes service settings.
 
 For a root SpecsCore Idea use the existing repository. Park uses the native reason and date. Revisit unparks eligible work with new evidence. Keep can unpark work. End requests Rejected through the native transition. Preserve evidence in the native Resolution section, validate the index and refuse illegal transitions. Archives and terminal rejections need separate follow-up. Other kinds remain session drafts.
 
@@ -209,11 +209,11 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **When** I sign in with GitHub, choose repositories and confirm each change separately
 **Then** the reviewed diffs preserve independent history, a draft PR is distinguishable from a merge and scanning the updated checkout restores both decisions without any provider operation.
 
-### AC: decision-conflict (verifies REQ:local Git review and a pending proposal)
+### AC: decision-conflict (verifies REQ:local-review)
 
-**Given** identity, permission, audience, source or base changes or the response is lost
-**When** the workflow stops on a mismatch and checks for the existing request before retrying
-**Then** undefined.
+**Given** a Git review with an expected source and destination
+**When** the identity, permission, audience, source or base changes or a submission response is lost
+**Then** the workflow stops on a mismatch, preserves the local proposal and looks up the existing request before retrying.
 
 ## Open Questions
 

@@ -54,6 +54,29 @@ describe('personal portfolio', () => {
     ).toThrow();
   });
 
+  it('keeps malformed decisions visible but read-only and allows confirmed renamed checkouts', () => {
+    const db = new Inventory();
+    db.read(
+      'folder/portfolio/websites/$records/alpha.yaml',
+      'host: alpha.test\nstate: retired\ndecision: {}',
+      'a'.repeat(64),
+    );
+    const [item] = db.items();
+    expect(item.phase).toBe('Ended');
+    const review = { role: 'Managed', intent: 'Let expire' } as const;
+    expect(() => prepare(item, review, '42', 'acme/demo', true)).toThrow(
+      /invalid/,
+    );
+    const fresh = new Inventory();
+    fresh.read(
+      'folder/portfolio/websites/$records/alpha.yaml',
+      'host: alpha.test',
+      'b'.repeat(64),
+    );
+    expect(prepare(fresh.items()[0], review, '42', 'acme/demo', true).key).toBe(
+      'alpha',
+    );
+  });
   it('distinguishes an ended direction, its website and rejected or stale Ideas', () => {
     const db = new Inventory();
     db.read(

@@ -7,6 +7,7 @@ export function prepare(
   review: Review,
   githubId: string,
   destination: string,
+  confirmedCheckout = false,
 ) {
   const repository = destination.trim().toLowerCase();
   const [owner, repo, ...extra] = repository.split('/');
@@ -20,6 +21,10 @@ export function prepare(
     (kind !== 'Idea' && kind !== 'Website')
   )
     throw Error('Only owned or managed Ideas and websites can be saved here.');
+  if (record?.invalid)
+    throw Error(
+      'Fix the invalid website decision in its source before editing.',
+    );
   if (item.ambiguous || item.status === 'Conflicting states')
     throw Error(
       'Choose a single authoritative checkout and resolve conflicting records.',
@@ -55,11 +60,12 @@ export function prepare(
     if (
       !record.path.endsWith('/' + path) ||
       !record.digest ||
-      directory.at(-1) !== repo ||
-      (directory.length >= 3 && directory.at(-2) !== owner)
+      (!confirmedCheckout &&
+        (directory.at(-1) !== repo ||
+          (directory.length >= 3 && directory.at(-2) !== owner)))
     )
       throw Error(
-        'Select the repository containing the original record. Scan its checkout directly if needed.',
+        'Select the repository containing the original record or confirm the custom checkout name.',
       );
   }
   if (kind === 'Idea') {

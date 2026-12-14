@@ -66,7 +66,10 @@
             </p>
             <label
               >Decision to save
-              <select [(ngModel)]="chosen">
+              <select
+                [(ngModel)]="chosen"
+                (ngModelChange)="confirmedCheckout.set(false)"
+              >
                 <option value="">Choose a draft</option>
                 @for (i of eligible(); track i.id) {
                   <option [value]="i.id">
@@ -83,16 +86,32 @@
                 spellcheck="false"
                 placeholder="owner/repository"
                 [(ngModel)]="destination"
+                (ngModelChange)="confirmedCheckout.set(false)"
               />
             </label>
             @if (proposal().error) {
               <p role="alert">{{ proposal().error }}</p>
             }
+            @if (
+              confirmedCheckout() ||
+              proposal().error?.includes('custom checkout')
+            ) {
+              <label
+                ><input
+                  type="checkbox"
+                  style="width: auto"
+                  [(ngModel)]="confirmedCheckout"
+                />
+                I verified that this differently named folder is a checkout of
+                {{ destination() }}.</label
+              >
+            }
             @if (proposal().change; as p) {
               <strong>{{ p.repository }} / {{ target(p) }}</strong>
               <p>{{ p.action }} {{ p.renewalIntent }} · {{ p.reason }}</p>
               <p>
-                Download just this decision and your GitHub ID. Keep the file
+                The download includes the selected decision and your GitHub ID.
+                It survives sign-out and clearing the session. Keep the file
                 private and delete it when finished. Nothing is sent to GitHub
                 yet.
               </p>
@@ -151,6 +170,12 @@
         }
         @if (item.record?.decision; as d) {
           <p>Recorded decision · {{ d.action }} {{ d.renewalIntent }}</p>
+        }
+        @if (item.record?.invalid) {
+          <p>
+            Invalid decision in the source. Fix the record before saving
+            changes.
+          </p>
         }
         @if (item.ambiguous) {
           <p>
@@ -446,6 +471,9 @@
                 }}</small
               >
               <strong>{{ item.name }}</strong>
+              @if (item.record?.invalid) {
+                <small>Invalid recorded decision</small>
+              }
               @if (item.record?.decision; as saved) {
                 <small
                   >Recorded · {{ saved.action }}

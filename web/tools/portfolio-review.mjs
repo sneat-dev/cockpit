@@ -111,7 +111,7 @@ export async function review(p, confirm, execute = shell, log = console.log) {
   const destination = p.repository + ' ' + base.visibility;
   const title = 'Review ' + p.kind.toLowerCase() + ' lifecycle decision';
   const owner = p.repository.split('/')[0];
-  const previous = () => {
+  const previous = (expectedHead) => {
     const rows = api(
       'repos/' +
         p.repository +
@@ -122,6 +122,13 @@ export async function review(p, confirm, execute = shell, log = console.log) {
       (row) => row.head.ref === branch && row.head.repo?.id === base.id,
     );
     if (!pr) return false;
+    requireMatch(
+      pr.base?.ref === base.branch &&
+        (!expectedHead || pr.head.sha === expectedHead),
+      'Existing request has a different base or head. Inspect ' +
+        branch +
+        ' before retrying.',
+    );
     log(
       'Existing request · ' +
         (pr.merged_at ? 'merged' : pr.state) +
@@ -163,27 +170,36 @@ export async function review(p, confirm, execute = shell, log = console.log) {
     ))
   )
     return;
-  const result = JSON.parse(
-    execute(process.cwd(), title)(
-      'wb',
-      'worktree',
-      'create',
-      task,
-      p.repository,
-      '--mode',
-      'manual',
-      '--initiator',
-      base.login,
-      '--branch',
-      branch,
-      '--base',
-      base.branch,
-      '--original-prompt-file',
-      '-',
-      '--format',
-      'json',
-    ),
-  );
+  let result;
+  try {
+    result = JSON.parse(
+      execute(process.cwd(), title)(
+        'wb',
+        'worktree',
+        'create',
+        task,
+        p.repository,
+        '--mode',
+        'manual',
+        '--initiator',
+        base.login,
+        '--branch',
+        branch,
+        '--base',
+        base.branch,
+        '--original-prompt-file',
+        '-',
+        '--format',
+        'json',
+      ),
+    );
+  } catch {
+    throw Error(
+      'WB could not create ' +
+        task +
+        '. Check wb worktree list for an existing local review. Inspect and preserve its changes before retiring the task or submitting its reviewed commit. No remote PR was found.',
+    );
+  }
   const root = realpathSync((result.worktrees ?? result)[0].worktree_dir);
   log('Local review · ' + safe(root));
   const run = execute(root);
@@ -240,12 +256,14 @@ export async function review(p, confirm, execute = shell, log = console.log) {
       !git('status', '--porcelain'),
     'Commit differs from the reviewed change.',
   );
-  if (previous()) return;
+  const head = git('rev-parse', 'HEAD');
+  if (previous(head)) return;
   current();
   requireMatch(
     !api('repos/' + p.repository + '/git/matching-refs/heads/' + branch).length,
     'Branch appeared during review. Inspect it before retrying.',
   );
+  verifyTree(root, p, branch, { ...base, head }, run);
   try {
     run(
       'wb',
@@ -260,7 +278,7 @@ export async function review(p, confirm, execute = shell, log = console.log) {
       'Review this lifecycle decision. No provider settings are changed.',
     );
   } catch {
-    if (previous()) return;
+    if (previous(head)) return;
     throw Error(
       'Submission uncertain. Check ' +
         branch +
@@ -268,7 +286,7 @@ export async function review(p, confirm, execute = shell, log = console.log) {
     );
   }
   requireMatch(
-    previous(),
+    previous(head),
     'Unable to confirm the PR. Check ' + branch + ' before retrying.',
   );
 }

@@ -58,6 +58,7 @@ export class PortfolioPage {
   );
   protected readonly destination = signal('');
   protected readonly chosen = signal('');
+  protected readonly confirmedCheckout = signal(false);
   protected readonly target = target;
   protected readonly eligible = computed(() =>
     this.items().filter((i) => {
@@ -79,6 +80,7 @@ export class PortfolioPage {
           this.reviews().get(item.id)!,
           githubId,
           this.destination(),
+          this.confirmedCheckout(),
         ),
       };
     } catch (e) {
@@ -280,6 +282,7 @@ export class PortfolioPage {
     this.resetSelection();
   }
   protected resetSelection() {
+    this.confirmedCheckout.set(false);
     this.chosen.set('');
     this.destination.set('');
     this.selected.set(null);
