@@ -33,7 +33,7 @@ Record the outbound fields from a deliberate public handoff. Switch context befo
 
 **Id:** picker
 **Verifies:** portfolio#ac:picker
-**Depends-On:** 1
+**Depends-On:** —
 **Status:** planning
 
 Test an empty portfolio, shared sites and changing a primary in one diff. Confirm that no campaign action picks an ambiguous site automatically.
@@ -42,7 +42,7 @@ Test an empty portfolio, shared sites and changing a primary in one diff. Confir
 
 **Id:** git-review
 **Verifies:** portfolio#ac:git-review
-**Depends-On:** 2
+**Depends-On:** 1, 2
 **Status:** planning
 
 Submit a signed-out draft through authentication, have the reviewer merge it and observe the revision without reloading. Simulate a conflicting product association and recover it without a second Idea.
@@ -63,7 +63,15 @@ Exercise a keyboard-only journey across available, empty and failed samples. Che
 **Depends-On:** 4
 **Status:** planning
 
-Run the full browser journey with and without a linked project. Supply public release proof, revoke it, then skip the proposed action. Verify no post and no interruption of normal development.
+Run the full browser journey with and without a linked project. Start with an unverified release, supply public proof, revoke it, then skip the proposed action. Verify no post and no interruption of normal development.
+
+### Task 6: Verify the ReadmeAds preview links
+
+**Id:** sponsorship
+**Verifies:** portfolio#ac:sponsorship
+**Depends-On:** 2
+
+Check the repository overview and the product Grow action separately. Use public, private, archived, unknown and changed-visibility cases. Confirm both configured destinations, keyboard dismissal, absence of prefetched content, referrer suppression and no README mutation. Disable the destinations and verify the actions disappear.
 
 ## Open Questions
 

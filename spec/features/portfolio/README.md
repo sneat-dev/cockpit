@@ -28,17 +28,25 @@ Users can associate an existing project with several products and vice versa. A 
 
 #### REQ: discover
 
-A visitor MUST be able to inspect a small attributed example when available, without signing in. Offer relevant next actions on a public repository or topic. For example, find a public discussion in Riposter, compare evidence in PainSpotter or explore a related insight in WorthyThoughts. Keep research tools in their own applications. The Cockpit view shows a concise result, origin, date and action. Label examples and partial coverage. Distinguish no matches, unavailable service and stale results. Allow broadening or dismissing. Do not start a subscription, schedule a search or post a reply.
+A visitor MUST be able to inspect a small attributed example when available, without signing in. Offer relevant next actions on a public repository or topic. For example, find a public discussion in Riposter, compare evidence in PainSpotter or explore a related insight in WorthyThoughts. Keep research tools in their own applications. Request a bounded, versioned public sample only on demand for a catalog topic. Reject unexpected providers, expired or malformed results and unsupported destinations. Revalidate on reopen and selection. Keep full comparison in the provider. The Cockpit view shows a concise result, origin, date and action. Label examples and partial coverage. Distinguish no matches, unavailable service and stale results. Allow broadening or dismissing. Do not start a subscription, schedule a search or post a reply.
 
 #### REQ: handoff
 
 The client MUST show the destination and exact outbound context before an explicit handoff. Offer a public repository hint only after confirming public visibility. Allow only known destinations and validated public identifiers. Omit private context from URLs, referrers and analytics. Do not forward credentials. Keep the original view accessible. Allow a manual return with the user's own summary and permitted links. Switching context invalidates pending responses. External pages cannot select the user's write target.
 
+### Repository sponsorship
+
+#### REQ: sponsorship
+
+On the public GitHub repository page near the README or repository links, offer **Maintain this project? Preview ReadmeAds sponsorships** as a secondary action. Show it only for a confirmed public, non-archived repository. A visitor can explore the publisher workflow without being treated as an owner. In Grow for a confirmed product offer **Explore sponsoring open-source projects**. Do not show that action merely because someone visits another project's repository.
+
+Use fixed links to [ReadmeAds for publishers](https://readmeads.com/publishers/) and [ReadmeAds for advertisers](https://readmeads.com/advertisers/), labeled as previews. Show only destinations enabled by the integration owner. Omit the repository action when visibility is unknown, private or changes before selection. Require an explicit click, suppress the referrer and omit parameters. No third-party widgets, speculative requests, repository details, tracking or automatic enrollment. Dismissal MUST leave normal repository actions intact. Neither link edits a README or implies that sponsorship is available. The project maintainer retains review and approval.
+
 ### Develop and grow
 
 #### REQ: save
 
-Offer Save as Idea, attach to existing Idea and dismiss. Preserve local input through sign-in at submission in the same context. Reconfirm target and access after authentication. Use [SpecsCore Ideas](https://github.com/specscore/specscore/blob/main/spec/features/idea/README.md), including a proposal for a change to an existing Feature. Respect module configuration, archive identity and project repositories. Allow a portfolio Idea when there is no product. Require original conclusions and permitted references. Surface rejection of copied third-party reports before creating a change. Show source permissions, audience, destination branch, content diff and pending change link.
+Offer Save as Idea, attach to existing Idea and dismiss. Keep the guest draft in the same tab through initial sign-in. Clear private state when switching between authenticated accounts or Spaces. Reconfirm target and access after authentication. Use [SpecsCore Ideas](https://github.com/specscore/specscore/blob/main/spec/features/idea/README.md), including a proposal for a change to an existing Feature. Respect module configuration, archive identity and project repositories. Allow a portfolio Idea when there is no product. Require original conclusions and permitted references. Surface rejection of copied third-party reports before creating a change. Show source permissions, audience, destination branch, content diff and pending change link.
 
 Use the owning backend's authorized Git change workflow. A pending proposal MUST remain distinguishable from a merged Idea. Never write directly into an index. Show the last confirmed revision and refresh the view after successful synchronization without requiring a manual reload. A conflict offers comparison and resubmission. If a separate product association fails after the Idea merges, retry only the link. Denied access stops the operation and clears affected private views. No change to a checkout is required to browse.
 
@@ -71,6 +79,12 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** an unsigned visitor with a draft
 **When** they sign in, confirm a change, merge it and encounter a conflict on the separate product link
 **Then** the draft survives authentication, the merged revision appears automatically and retrying the link creates no duplicate Idea.
+
+### AC: sponsorship (verifies REQ:sponsorship)
+
+**Given** a public active repository, private and archived fixtures and a confirmed product
+**When** a visitor dismisses the action or opens either preview
+**Then** only the active public repository offers the publisher route, the product offers the advertiser route and dismissal sends nothing. Opening a route sends no context, performs no mutation and leaves the original view available.
 
 ### AC: release (verifies REQ:follow-up)
 
