@@ -36,6 +36,12 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
     await p.route('**/v0/cockpit/portfolio', (route) => {
       const req = route.request().postDataJSON();
       actions.push(req.action + ' ' + req.spaceId);
+      if (req.action === 'open' && blocked === 'limited')
+        return route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '180' },
+          json: { error: 'rate_limited' },
+        });
       const team = req.spaceId === 'dev';
       if (req.action === 'select') {
         expect(req).toEqual({
@@ -173,6 +179,7 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
     for (const [code, message] of [
       ['upstream', 'GitHub is temporarily unavailable'],
       ['invalid', 'Check the portfolio paths'],
+      ['limited', 'Too many portfolio requests'],
     ]) {
       blocked = code;
       await mobile.getByRole('button', { name: 'Retry' }).click();

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sneat-dev/cockpit/backend/dbo4cockpit"
 )
@@ -28,7 +29,36 @@ type portfolioReader struct {
 	token, fullName, id, viewerID, login string
 }
 
+// ErrPortfolioRate marks a budget refusal before returning any content.
 var ErrPortfolioRate = errors.New("portfolio rate limited")
+
+// PortfolioBackoff preserves a provider retry interval without forwarding provider data.
+type PortfolioBackoff struct{ Seconds int64 }
+
+func (e *PortfolioBackoff) Error() string { return ErrPortfolioRate.Error() }
+func (e *PortfolioBackoff) Unwrap() error { return ErrPortfolioRate }
+
+func providerBackoff(res *http.Response) error {
+	wait, _ := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 64)
+	reset, _ := strconv.ParseInt(res.Header.Get("X-RateLimit-Reset"), 10, 64)
+	if res.Header.Get("X-RateLimit-Remaining") == "0" && reset > time.Now().Unix() {
+		wait = max(wait, reset-time.Now().Unix()+1)
+	}
+	if wait <= 0 {
+		wait = 60
+	}
+	return &PortfolioBackoff{Seconds: wait}
+}
+func (s *Service) portfolioQuota(ctx context.Context, bucket LimitBucket, key string) error {
+	ok, delay, err := s.limiter.Allow(ctx, bucket, key)
+	if err != nil {
+		return ErrGitHubUpstream
+	}
+	if !ok {
+		return &PortfolioBackoff{Seconds: max(1, int64((delay+time.Second-1)/time.Second))}
+	}
+	return nil
+}
 
 func gitAppDenied(resp *http.Response) bool {
 	return resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") != "0" && resp.Header.Get("Retry-After") == ""
@@ -38,7 +68,7 @@ func gitAppLimited(resp *http.Response) bool {
 }
 func portfolioGitError(err error) error {
 	if errors.Is(err, ErrPortfolioRate) {
-		return ErrPortfolioRate
+		return err
 	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, errAppAccess) {
 		return ErrForbidden
@@ -48,7 +78,7 @@ func portfolioGitError(err error) error {
 
 // Installation grants and the viewer's repository permission are independent.
 // Resolve the viewer by the provider ID in the verified identity, never an input login.
-func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4cockpit.SavedRepository) (*portfolioReader, error) {
+func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4cockpit.SavedRepository, sid string, selecting bool) (*portfolioReader, error) {
 	ref, valid := ref.Normalize()
 	if !valid || !githubID.MatchString(viewerID) {
 		return nil, ErrForbidden
@@ -56,6 +86,16 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	app := s.githubApp
 	if app == nil || !app.isAppConfigured() {
 		return nil, ErrGitHubAppNotConfigured
+	}
+	// Bound new connections before any provider request, separately from
+	// opening an already approved source. These limits are per service instance.
+	if sid == "" {
+		sid = "personal:" + viewerID
+	}
+	if selecting {
+		if err := s.portfolioQuota(ctx, LimitPortfolio, "select:"+sid+":"+viewerID); err != nil {
+			return nil, err
+		}
 	}
 	jwt, err := SignGitHubAppJWT(app.appID, app.privateKey, s.clock.Now())
 	if err != nil {
@@ -68,6 +108,11 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	}
 	if install.ID <= 0 || install.SuspendedAt != nil {
 		return nil, ErrForbidden
+	}
+	// Keep setup requests separate from the read budget of another Space.
+	key := fmt.Sprintf("lookup:%t:%d:%s", selecting, install.ID, sid)
+	if err := s.portfolioQuota(ctx, LimitPortfolio, key); err != nil {
+		return nil, err
 	}
 	token, err := s.getInstallationToken(ctx, install.ID)
 	if err != nil {
@@ -91,12 +136,8 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 		return nil, err
 	}
 	// Only a confirmed reader can consume the installation's content budget.
-	allowed, _, err := s.limiter.Allow(ctx, LimitInstallation, strconv.FormatInt(install.ID, 10))
-	if err != nil {
-		return nil, ErrGitHubUpstream
-	}
-	if !allowed {
-		return nil, ErrPortfolioRate
+	if err := s.portfolioQuota(ctx, LimitInstallation, strconv.FormatInt(install.ID, 10)); err != nil {
+		return nil, err
 	}
 	return reader, nil
 }
@@ -141,7 +182,7 @@ func (r *portfolioReader) query(ctx context.Context, fields string) (map[string]
 	}
 	defer func() { _ = res.Body.Close() }()
 	if gitAppLimited(res) {
-		return nil, ErrPortfolioRate
+		return nil, providerBackoff(res)
 	}
 	if gitAppDenied(res) {
 		return nil, ErrForbidden

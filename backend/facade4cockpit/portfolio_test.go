@@ -47,7 +47,11 @@ func TestPortfolioSpace(t *testing.T) {
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		respond := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 		if code := failure.Load(); code != 0 && ((graph.Load() && r.URL.Path == "/graphql") || (!graph.Load() && r.URL.Path == "/repos/org/site/installation")) {
-			if code == 429 {
+			if code == 430 {
+				w.Header().Set("Retry-After", "180")
+				code = 403
+			}
+			if code == 431 {
 				w.Header().Set("X-RateLimit-Remaining", "0")
 				code = 403
 			}
@@ -105,7 +109,8 @@ func TestPortfolioSpace(t *testing.T) {
 		}
 	}))
 	defer mock.Close()
-	svc, err := f.NewService(f.Config{DB: db, Pepper: make([]byte, 32), Spaces: spaces, GitHubApp: f.GitHubAppConfig{PrivateKeyPEM: key, APIBaseURL: mock.URL, HTTPClient: mock.Client()}})
+	clock := &stepClock{now: time.Now()}
+	svc, err := f.NewService(f.Config{Clock: clock, DB: db, Pepper: make([]byte, 32), Spaces: spaces, GitHubApp: f.GitHubAppConfig{PrivateKeyPEM: key, APIBaseURL: mock.URL, HTTPClient: mock.Client()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +130,7 @@ func TestPortfolioSpace(t *testing.T) {
 	forget := f.PortfolioRequest{Action: "forget", SpaceID: "group", ExpectedID: &id}
 	check := func(v f.ViewerInfo, req f.PortfolioRequest, want error) f.PortfolioSnapshot {
 		t.Helper()
+		clock.now = clock.now.Add(61 * time.Second)
 		got, err := svc.Portfolio(ctx, v, req)
 		if !errors.Is(err, want) || (err != nil && got.Files != nil) {
 			t.Fatalf("%v %v, want %v", req, err, want)
@@ -137,15 +143,40 @@ func TestPortfolioSpace(t *testing.T) {
 	check(reader, set, f.ErrForbidden)
 	for _, useGraph := range []bool{false, true} {
 		graph.Store(useGraph)
-		for status, want := range map[int32]error{401: f.ErrGitHubUpstream, 403: f.ErrForbidden, 429: f.ErrPortfolioRate} {
+		for status, want := range map[int32]error{401: f.ErrGitHubUpstream, 403: f.ErrForbidden, 429: f.ErrPortfolioRate, 430: f.ErrPortfolioRate, 431: f.ErrPortfolioRate} {
 			failure.Store(status)
 			check(admin, set, want)
 		}
 		failure.Store(0)
 	}
+	info, err := spaces.SpaceMember(ctx, admin.UserID, set.SpaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	spaces.spaceMemberFn = func(context.Context, string, string) (f.SpaceMemberInfo, error) {
+		calls++
+		if calls == 1 {
+			return info, nil
+		}
+		return f.SpaceMemberInfo{}, nil
+	}
+	failure.Store(429)
+	check(admin, set, f.ErrForbidden)
+	if calls != 2 {
+		t.Fatalf("expected access recheck, got %d checks", calls)
+	}
+	failure.Store(0)
+	spaces.spaceMemberFn = nil
 	denied.Store(true)
-	for range 20 {
-		check(admin, set, f.ErrForbidden)
+	clock.now = clock.now.Add(61 * time.Second)
+	for range 6 {
+		if _, err := svc.Portfolio(ctx, admin, set); !errors.Is(err, f.ErrForbidden) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.Portfolio(ctx, admin, set); !errors.Is(err, f.ErrPortfolioRate) {
+		t.Fatal(err)
 	}
 	denied.Store(false)
 	spaces.demoted = true
@@ -184,6 +215,28 @@ func TestPortfolioSpace(t *testing.T) {
 		t.Fatal(got)
 	}
 	replace.Store(false)
+	for _, first := range []f.SpaceSummary{
+		{SpaceID: "newteam", Role: "admin", SpaceType: "team"},
+		{SpaceID: "newcompany", Role: "admin", SpaceType: "company"},
+	} {
+		spaces.spaces["admin"] = append(spaces.spaces["admin"], first)
+		fresh := set
+		fresh.SpaceID = first.SpaceID
+		check(admin, f.PortfolioRequest{Action: "open", SpaceID: first.SpaceID}, nil)
+		denied.Store(true)
+		check(admin, fresh, f.ErrForbidden)
+		if _, found, err := dal4cockpit.GetSpaceModule(ctx, db, first.SpaceID); err != nil || found {
+			t.Fatal("premature first-use settings", first.SpaceID, err)
+		}
+		denied.Store(false)
+		check(admin, fresh, nil)
+		initial, found, err := dal4cockpit.GetSpaceModule(ctx, db, first.SpaceID)
+		if err != nil || !found || initial.Portfolio == nil || initial.Portfolio.RepositoryID != id ||
+			initial.RequireShareConfirmation != (first.SpaceType == "company") || initial.RequestedLevel != "repositories" ||
+			initial.SnapshotHistoryDays != 30 || initial.UpdatedAt.IsZero() {
+			t.Fatal("first-use settings", first.SpaceID, initial, err)
+		}
+	}
 	personal := set
 	personal.SpaceID = ""
 	p := check(admin, personal, nil)

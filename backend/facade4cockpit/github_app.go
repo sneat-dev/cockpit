@@ -920,7 +920,7 @@ func (c *githubAppClient) doJSON(ctx context.Context, method, targetURL, bearerT
 		return fmt.Errorf("%w: read body: %v", ErrGitHubUpstream, err)
 	}
 	if gitAppLimited(resp) {
-		return fmt.Errorf("%w: %w", ErrGitHubUpstream, ErrPortfolioRate)
+		return fmt.Errorf("%w: %w", ErrGitHubUpstream, providerBackoff(resp))
 	}
 	if gitAppDenied(resp) {
 		return fmt.Errorf("%w: %w", ErrGitHubUpstream, errAppAccess)

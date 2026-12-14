@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
@@ -20,7 +21,7 @@ func (h *Handler) handlePortfolio(w http.ResponseWriter, r *http.Request, meta *
 		return
 	}
 	v, ok := h.requireViewer(w, r, meta)
-	if !ok || !h.checkRateLimit(w, r, meta, facade4cockpit.LimitPortfolio, v.UserID) {
+	if !ok || !h.checkRateLimit(w, r, meta, facade4cockpit.LimitPortfolio, "user:"+v.UserID) {
 		return
 	}
 	body, ok := readBoundedBody(w, r, meta, 1024)
@@ -45,7 +46,12 @@ func (h *Handler) writePortfolio(w http.ResponseWriter, meta *requestMeta, resul
 	case err == nil:
 		writeJSON(w, meta, 200, result)
 	case errors.Is(err, facade4cockpit.ErrPortfolioRate):
-		w.Header().Set("Retry-After", "60")
+		wait := int64(60)
+		var backoff *facade4cockpit.PortfolioBackoff
+		if errors.As(err, &backoff) {
+			wait = backoff.Seconds
+		}
+		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 		writeError(w, meta, http.StatusTooManyRequests, "rate_limited")
 	case errors.Is(err, facade4cockpit.ErrPortfolioChanged):
 		writeError(w, meta, 409, "portfolio_changed")

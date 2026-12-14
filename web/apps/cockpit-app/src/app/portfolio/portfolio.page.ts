@@ -288,7 +288,7 @@ export class PortfolioPage {
       const status = (error as { status?: number })?.status;
       this.problem.set(
         status === 429
-          ? 'Too many portfolio requests. Wait a minute before retrying.'
+          ? 'Too many portfolio requests. Try again later.'
           : status === 409
             ? 'Another admin changed the repository. Reload before editing.'
             : status === 413

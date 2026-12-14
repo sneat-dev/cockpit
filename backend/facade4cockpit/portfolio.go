@@ -94,7 +94,7 @@ func (s *Service) Portfolio(ctx context.Context, v ViewerInfo, in PortfolioReque
 		if !valid {
 			return empty, ErrInvalidInput
 		}
-		reader, err := s.portfolioReader(ctx, v.GitHubID, ref)
+		reader, err := s.portfolioReader(ctx, v.GitHubID, ref, sid, edit)
 		if err == nil && !edit && reader.id != result.Source.RepositoryID {
 			err = ErrForbidden
 		}
@@ -102,6 +102,11 @@ func (s *Service) Portfolio(ctx context.Context, v ViewerInfo, in PortfolioReque
 			result.Revision, result.Files, err = reader.files(ctx)
 		}
 		if errors.Is(err, ErrPortfolioRate) {
+			if sid != "" {
+				if check := s.portfolioAccess(ctx, v.UserID, sid, edit); check != nil {
+					return empty, check
+				}
+			}
 			return empty, err
 		}
 		if !edit {
