@@ -31,6 +31,7 @@ const files = new Set([
   'docs/graveyard/README.md',
   'data/domains.json',
   'data/sites.json',
+  'portfolio/focus.yaml',
   'data/ecosystem-map.yaml',
 ]);
 const subdirs = new Set([
@@ -44,6 +45,10 @@ const subdirs = new Set([
   'data',
   'websites',
   'portfolio',
+  'portfolio/products',
+  'portfolio/products/$records',
+  'portfolio/projects',
+  'portfolio/projects/$records',
   'portfolio/websites',
   'portfolio/websites/$records',
 ]);
@@ -102,7 +107,8 @@ export async function scan(root: Folder, signal: AbortSignal) {
         /^spec\/ideas\/((archived|seeds)\/)?[^/]+\.md$/.test(path) &&
         child.name !== 'README.md';
       const record =
-        relative === 'portfolio/websites/$records/' &&
+        relative.startsWith('portfolio/') &&
+        relative.endsWith('/$records/') &&
         child.name.endsWith('.yaml');
       if (!files.has(path) && !idea && !record) continue;
       if (++reads > 10000) {
@@ -124,7 +130,7 @@ export async function scan(root: Folder, signal: AbortSignal) {
         const text = await file.text();
         signal.throwIfAborted();
         const digest =
-          idea || record
+          idea || path === 'portfolio/focus.yaml' || record
             ? Array.from(
                 new Uint8Array(
                   await crypto.subtle.digest(

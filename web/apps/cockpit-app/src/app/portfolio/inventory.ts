@@ -1,4 +1,5 @@
 import {
+  focusItems,
   Action,
   Intent,
   SiteDecision,
@@ -42,6 +43,14 @@ export interface Item {
     decision?: SiteDecision;
   };
   ambiguous?: boolean;
+  unlinked?: boolean;
+  repositoryKey?: string;
+  catalog?: {
+    root: string;
+    ref: string;
+    projects?: string[];
+    websites?: string[];
+  };
 }
 
 export type Role = 'Unconfirmed' | 'Owned' | 'Managed' | 'Excluded';
@@ -103,16 +112,70 @@ function list(value: unknown) {
   return Array.isArray(value) ? value.map(label).filter(Boolean) : [];
 }
 
+export type FocusFile = {
+  items: string[];
+  digest: string | null;
+  invalid?: boolean;
+};
 export class Inventory {
+  readonly focus = new Map<string, FocusFile>();
   private readonly rows = new Map<string, Item>();
   private readonly sites = new Map<string, Set<string>>();
   skipped = 0;
   partial = false;
 
   items() {
-    return [...this.rows.values()].sort(
-      (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
-    );
+    const definitions = new Map<string, Item | null>();
+    const curated = new Map<string, Item | null>();
+    for (const row of this.rows.values()) {
+      if (!row.repositoryKey) continue;
+      const map = row.catalog ? curated : definitions;
+      map.set(row.repositoryKey, map.has(row.repositoryKey) ? null : row);
+    }
+    const links = new Set<string>();
+    for (const { kind, catalog } of this.rows.values()) {
+      if (!catalog || kind !== 'Product') continue;
+      for (const key of catalog.projects ?? [])
+        links.add(
+          catalog.root + '/portfolio/projects/$records/' + key + '.yaml',
+        );
+      for (const key of catalog.websites ?? [])
+        links.add(
+          catalog.root + '/portfolio/websites/$records/' + key + '.yaml',
+        );
+    }
+    return [...this.rows.values()]
+      .filter(
+        (i) =>
+          !i.repositoryKey ||
+          i.catalog ||
+          !curated.get(i.repositoryKey) ||
+          !definitions.get(i.repositoryKey),
+      )
+      .map((item) => {
+        if (
+          item.catalog &&
+          item.repositoryKey &&
+          curated.get(item.repositoryKey)
+        ) {
+          const config = definitions.get(item.repositoryKey);
+          if (config)
+            item = {
+              ...item,
+              context: [config.name, config.source, item.context].join(' · '),
+            };
+        }
+        const source =
+          item.kind === 'Project' && item.catalog
+            ? item.source
+            : item.kind === 'Website'
+              ? item.record?.path
+              : undefined;
+        return source && !links.has(source)
+          ? { ...item, unlinked: true }
+          : item;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
   private add(item: Omit<Item, 'id'>, key = item.source) {
     const id = item.kind + '|' + key;
@@ -188,13 +251,63 @@ export class Inventory {
   }
 
   private parse(path: string, text: string, digest: string) {
+    if (path.endsWith('/portfolio/focus.yaml')) {
+      const root = path.slice(0, -'/portfolio/focus.yaml'.length);
+      this.focus.set(root, { items: [], digest, invalid: true });
+      const items = focusItems(yaml(text));
+      this.focus.set(root, { items, digest });
+      return;
+    }
+    const match =
+      /^(.+)\/portfolio\/(products|projects)\/\$records\/([a-z0-9][a-z0-9._-]{0,249})\.yaml$/.exec(
+        path,
+      );
+    if (match) {
+      const [, root, collection, key] = match;
+      const data = yaml(text);
+      const product = collection === 'products';
+      const name = label(product ? data['name'] : data['repository']);
+      if (!name || (!product && data['path'] !== 'specscore.yaml'))
+        throw Error('Missing product or project identity');
+      const websites = Array.isArray(data['websites'])
+        ? data['websites'].map((x) => label(object(x)['id']))
+        : [];
+      const projects = list(data['projects']);
+      const ref = (product ? 'product/' : 'project/') + key;
+      this.add({
+        kind: product ? 'Product' : 'Project',
+        name,
+        phase: 'Other',
+        status: 'Portfolio',
+        source: path,
+        repositoryKey: product ? undefined : name.toLowerCase(),
+        catalog: { root, ref, websites, projects },
+        context: [...websites, ...projects].join(' · ') || ref,
+      });
+      if (!this.focus.has(root))
+        this.focus.set(root, { items: [], digest: null });
+      return;
+    }
     if (path.endsWith('/specscore.yaml')) {
       const project = object(yaml(text)['project']);
+      const org = label(project['org']),
+        repo = label(project['repo']);
+      const repositoryKey =
+        project['host'] === 'github.com' &&
+        org &&
+        repo &&
+        !org.includes('/') &&
+        !repo.includes('/') &&
+        path.split('/').slice(-3, -1).join('/').toLowerCase() ===
+          (org + '/' + repo).toLowerCase()
+          ? (org + '/' + repo).toLowerCase()
+          : undefined;
       this.add({
         kind: 'Project',
         name: label(project['title']) || path.split('/').at(-2) || path,
         source: path,
         phase: 'Other',
+        repositoryKey,
         status: 'SpecsCore',
       });
     } else if (/\/spec\/ideas\/((archived|seeds)\/)?[^/]+\.md$/.test(path)) {

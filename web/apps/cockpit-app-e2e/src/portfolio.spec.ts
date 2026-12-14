@@ -130,3 +130,89 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
   await expect(button(/Review drafts/)).toHaveCount(0);
   expect(outbound.join(' ')).not.toMatch(/privatefixturezebra|renewon\.app/i);
 });
+
+test('reorders the shared focus list by dragging and using buttons, then exports only that order', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const f = (name: string, text: string) => ({
+      name,
+      kind: 'file',
+      getFile: async () => new File([text], name),
+    });
+    const d = (name: string, ...entries: unknown[]) => ({
+      name,
+      kind: 'directory',
+      async *values() {
+        yield* entries;
+      },
+    });
+    Object.assign(window, {
+      showDirectoryPicker: async () =>
+        d(
+          'sample',
+          d('.git'),
+          d(
+            'portfolio',
+            f('focus.yaml', 'items: [product/alpha, product/beta]'),
+            d(
+              'products',
+              d(
+                '$records',
+                f('alpha.yaml', 'name: Alpha'),
+                f('beta.yaml', 'name: Beta'),
+              ),
+            ),
+            d(
+              'projects',
+              d(
+                '$records',
+                f('docs.yaml', 'repository: org/docs\npath: specscore.yaml'),
+              ),
+            ),
+          ),
+        ),
+    });
+  });
+  await page.goto('/portfolio');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await button('Choose folder').click();
+  const handles = page.locator('ion-reorder');
+  await expect(handles).toHaveCount(2);
+  await expect(handles.first()).toBeVisible();
+  const a = (await handles.first().boundingBox())!,
+    b = (await handles.last().boundingBox())!;
+  await page.mouse.move(a.x + 10, a.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 10, b.y + b.height - 3, { steps: 18 });
+  await page.mouse.up();
+  const names = page.locator('.focus-name');
+  await expect(names.first()).toContainText('Beta');
+  await button('Move Alpha up').click();
+  await expect(names.first()).toContainText('Alpha');
+  await expect(button('Review order')).toHaveCount(0);
+  await page
+    .getByLabel('Add product or project')
+    .selectOption({ value: 'project/docs' });
+  await button('Add to focus').click();
+  await button('Remove Beta from focus').click();
+  await button('Review order').click();
+  await page.getByLabel('Portfolio repository').fill('org/sample');
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    button('Download order for Git review').click(),
+  ]);
+  expect(JSON.parse(await readFile(await file.path(), 'utf8'))).toEqual({
+    kind: 'Focus',
+    githubId: '583231',
+    key: 'focus',
+    repository: 'org/sample',
+    items: ['product/alpha', 'project/docs'],
+    expected: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
+  await button('Undo changes').click();
+  await expect(names.last()).toContainText('Beta');
+  await button('Clear session').click();
+  await expect(handles).toHaveCount(0);
+});

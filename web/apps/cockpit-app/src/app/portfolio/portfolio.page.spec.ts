@@ -2,12 +2,13 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
+import { Inventory } from './inventory';
 import { PortfolioPage } from './portfolio.page';
 import { Renewals, renewalItem } from './renewals';
 
 function setup(guest = false) {
   const status = signal(guest ? 'notAuthenticated' : 'authenticated');
-  const user = signal({ uid: 'alice' });
+  const user = signal<{ uid: string; githubId?: string }>({ uid: 'alice' });
   const read = vi.fn();
   TestBed.configureTestingModule({
     imports: [PortfolioPage],
@@ -39,6 +40,41 @@ function setup(guest = false) {
   click('Renewals');
   return { fixture, el, click, user, read };
 }
+describe('shared focus session', () => {
+  it.each([
+    { uid: 'bob', githubId: '73' },
+    { uid: 'alice', githubId: '73' },
+    { uid: 'alice' },
+  ])(
+    'preserves the first link and clears rankings on identity change to %o',
+    (next) => {
+      const { fixture, click, user } = setup();
+      click('Discover');
+      const db = new Inventory();
+      db.read('sample/portfolio/products/$records/alpha.yaml', 'name: Alpha');
+      const page = fixture.componentInstance;
+      page['items'].set(db.items());
+      const focus = page['focus'];
+      focus.load(db);
+      focus.adding.set('product/alpha');
+      focus.add();
+      focus.reviewing.set(true);
+      focus.destination.set('org/sample');
+      fixture.detectChanges();
+      expect(focus.proposal().change).toBeUndefined();
+      user.set({ uid: 'alice', githubId: '42' });
+      fixture.detectChanges();
+      expect(focus.proposal().change?.githubId).toBe('42');
+      user.set(next);
+      fixture.detectChanges();
+      expect(focus.dirty()).toBe(false);
+      expect(focus.order()).toEqual([]);
+      expect(focus.sources().size).toBe(0);
+      expect(focus.proposal().change).toBeUndefined();
+      expect(page['items']()).toEqual([]);
+    },
+  );
+});
 describe('Personal RenewOn snapshot', () => {
   const item = renewalItem('id', {
     title: 'Shared hosting',

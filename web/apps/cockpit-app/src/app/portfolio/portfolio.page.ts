@@ -9,6 +9,9 @@ import {
   untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { IonReorder } from '@ionic/angular/ion-reorder';
+import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
+import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
 import { RouterLink } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
@@ -34,6 +37,7 @@ const filters = [
   'Dormant',
   'Ended',
   'Archived',
+  'Unlinked',
   'SEO drafts',
   'Drafts',
 ] as const;
@@ -41,7 +45,7 @@ type Filter = (typeof filters)[number];
 
 @Component({
   selector: 'cockpit-portfolio',
-  imports: [IonContent, FormsModule, RouterLink],
+  imports: [IonReorder, IonReorderGroup, IonContent, FormsModule, RouterLink],
   providers: [Renewals],
   templateUrl: './portfolio.page.html',
   styleUrl: './portfolio.page.scss',
@@ -87,9 +91,15 @@ export class PortfolioPage {
       return { error: e instanceof Error ? e.message : 'Check this decision.' };
     }
   });
-  protected download() {
-    const change = this.proposal().change;
-    if (!change || !this.report() || change.githubId !== this.githubId())
+  protected download(focus = false) {
+    const change = focus
+      ? this.focus.proposal().change
+      : this.proposal().change;
+    if (
+      !change ||
+      (!focus && !this.report()) ||
+      change.githubId !== this.githubId()
+    )
       return;
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(change, null, 2)], { type: 'application/json' }),
@@ -106,6 +116,7 @@ export class PortfolioPage {
   protected readonly kinds = kinds;
   protected readonly actions = actions;
   protected readonly items = signal<Item[]>([]);
+  protected readonly focus = new PortfolioFocus(this.items, this.githubId);
   protected readonly services = signal<Item[]>([]);
   protected readonly reviews = signal(new Map<string, Review>());
   protected readonly view = signal<View>('Discover');
@@ -130,16 +141,18 @@ export class PortfolioPage {
   protected readonly snapshotDate = signal('');
   protected readonly fromDate = signal('');
   protected readonly signingIn = signal(false);
-  private readonly identity = computed(() =>
-    this.signedIn()
-      ? JSON.stringify([this.auth.user()?.uid, this.auth.user()?.githubId])
-      : undefined,
-  );
   constructor() {
-    let previous: string | undefined;
+    let previous: { uid: string; githubId?: string } | null = null;
     effect(() => {
-      const current = this.identity();
-      if (previous && current !== previous) untracked(() => this.clear());
+      const current = this.signedIn() ? this.auth.user() : null;
+      // The first GitHub link can arrive after this user started a scan.
+      if (
+        previous &&
+        (previous.uid !== current?.uid ||
+          (previous.githubId !== undefined &&
+            previous.githubId !== current?.githubId))
+      )
+        untracked(() => this.clear());
       previous = current;
     });
     inject(DestroyRef).onDestroy(() => this.clear());
@@ -225,6 +238,8 @@ export class PortfolioPage {
       result.sort((a, b) =>
         (a.date || a.expiry || 'z').localeCompare(b.date || b.expiry || 'z'),
       );
+    if (view !== 'Renewals' && this.focus.order().length)
+      result.sort((a, b) => this.focus.sortIndex(a) - this.focus.sortIndex(b));
     return result;
   });
   protected matches(i: Item, filter: Filter) {
@@ -236,6 +251,8 @@ export class PortfolioPage {
         return !!r;
       case 'Archived':
         return i.archived;
+      case 'Unlinked':
+        return i.unlinked;
       case 'SEO drafts':
         return r?.decision?.action === 'Keep for SEO';
       default:
@@ -325,6 +342,7 @@ export class PortfolioPage {
     this.active = undefined;
     this.busy.set(false);
     this.disconnect();
+    this.focus.load();
     this.items.set([]);
     this.reviews.set(new Map());
     this.notice.set('');
@@ -343,11 +361,12 @@ export class PortfolioPage {
       if (controller.signal.aborted) return;
       this.snapshotDate.set(new Date().toISOString().slice(0, 10));
       this.items.set(inventory.items());
+      this.focus.load(inventory);
       this.notice.set(
         [
           root.name + ' · ' + this.items().length + ' local candidates',
           this.items().length
-            ? 'Local preview only. Checkouts up to two levels deep, root configs and standard Idea folders. Nested modules and remote-only items may be missing.'
+            ? 'Local scan · Up to two levels deep. Nested modules and remote-only items may be missing.'
             : 'No recognized metadata here. Choose a checkout or its parent workspace.',
           inventory.partial ? 'Scan limit reached. Try a smaller folder.' : '',
           inventory.skipped

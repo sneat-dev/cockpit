@@ -109,7 +109,10 @@ export async function review(p, confirm, execute = shell, log = console.log) {
   const task = 'portfolio-' + sha(JSON.stringify(p)).slice(0, 20);
   const branch = 'integration/' + task;
   const destination = p.repository + ' ' + base.visibility;
-  const title = 'Review ' + p.kind.toLowerCase() + ' lifecycle decision';
+  const title =
+    p.kind === 'Focus'
+      ? 'Review portfolio priority order'
+      : 'Review ' + p.kind.toLowerCase() + ' lifecycle decision';
   const owner = p.repository.split('/')[0];
   const previous = (expectedHead) => {
     const rows = api(
@@ -155,6 +158,7 @@ export async function review(p, confirm, execute = shell, log = console.log) {
         branch + ' → ' + base.branch + ' @ ' + base.head,
         audience,
         target(p),
+        p.items?.join(' → '),
         p.action,
         p.reason,
         p.renewalIntent,
@@ -285,7 +289,9 @@ export async function review(p, confirm, execute = shell, log = console.log) {
       '--title',
       title,
       '--body',
-      'Review this lifecycle decision. No provider settings are changed.',
+      p.kind === 'Focus'
+        ? 'Review this shared priority order.'
+        : 'Review this lifecycle decision. No provider settings are changed.',
     );
   } catch {
     if (previous(head)) return;

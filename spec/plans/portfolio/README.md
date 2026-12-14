@@ -20,6 +20,8 @@ I can review everything I own or manage. I can end an Idea while retaining a use
 
 I sign in with GitHub, choose my repository and prepare one decision locally. I see who will read it and review the exact diff. I can stop there. If I submit, I see a pending request. After merge I update the checkout and scan it again. The saved decision appears even after leaving Cockpit. My registrar settings stay unchanged.
 
+I open my portfolio and see my current priorities first. I can drag a product to the top, add a project or undo a change. The new order appears immediately. After a reviewed merge and a fresh local scan I see the same order. My renewal dates and project files stay unchanged.
+
 ## Approach
 
 Use isolated providers and a test repository with a second reviewer. Check view state, the Git tree and outbound requests. Each capability requires a validated provider contract and appropriate Git authorization before rollout.
@@ -145,6 +147,15 @@ Exercise a dated inventory and a simulated personal RenewOn response. Check date
 **Status:** in_progress
 
 Use the existing GitHub sign-in, WB isolated checkout and draft PR, and native SpecsCore lifecycle commands. Rehearse a retained SEO site and a separately rejected Idea. Verify the selected download omits unrelated data. Exercise the local diff and native lint with disposable Git fixtures. Simulate stale sources, permission loss, cancellation and uncertain submission. Verify same-account GitHub submission, merge and fresh scan separately in an authorized pilot. Keep this task open until that journey passes. Hosted writes and repository grants are separate decisions.
+
+### Task 14: Order the shared portfolio
+
+**Id:** focus-order
+**Verifies:** portfolio#ac:focus-order, portfolio#ac:focus-boundaries
+**Depends-On:** 13
+**Status:** in_progress
+
+Verify the reader on a single checkout and a workspace with colliding keys. Exercise drag and keyboard moves, membership changes and undo in the browser. Confirm guest gating and the exact download. Reject stale or malformed proposals, missing targets and extra writes. Prove persistence by scanning the merged list. Repeat an interactive reorder through an authorized user PR before closing the live pilot.
 
 ## Open Questions
 

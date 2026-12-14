@@ -16,7 +16,8 @@ export interface SiteDecision {
 export interface Proposal extends SiteDecision {
   repository: string;
   githubId: string;
-  kind: 'Idea' | 'Website';
+  kind: 'Idea' | 'Website' | 'Focus';
+  items?: string[];
   key: string;
   host?: string;
   expected: string | null;
@@ -25,7 +26,26 @@ export const recordDir = 'portfolio/websites/$records/';
 export function fingerprintText(text: string) {
   return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 }
+export function focusItems(data: unknown): string[] {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    Object.keys(data).length !== 1 ||
+    !('items' in data) ||
+    !Array.isArray(data.items) ||
+    data.items.length > 100 ||
+    new Set(data.items).size !== data.items.length ||
+    data.items.some(
+      (x) =>
+        typeof x !== 'string' ||
+        !/^(product|project)\/[a-z0-9][a-z0-9._-]{0,249}$/.test(x),
+    )
+  )
+    throw Error('Use up to 100 unique product or project keys.');
+  return [...data.items];
+}
 export function target(p: Proposal) {
+  if (p.kind === 'Focus') return 'portfolio/focus.yaml';
   return p.kind === 'Idea'
     ? 'spec/ideas/' + p.key + '.md'
     : recordDir + p.key + '.yaml';
@@ -75,6 +95,7 @@ export function checkProposal(p: Proposal) {
           'kind',
           'key',
           'expected',
+          'items',
           'host',
           'action',
           'reason',
@@ -92,6 +113,20 @@ export function checkProposal(p: Proposal) {
       (typeof p.expected !== 'string' || !/^[a-f0-9]{64}$/.test(p.expected)))
   )
     throw Error('Check the GitHub account, owner/repository and source file.');
+  if (p.kind === 'Focus') {
+    if (
+      p.key !== 'focus' ||
+      p.host !== undefined ||
+      p.action !== undefined ||
+      p.reason !== undefined ||
+      p.renewalIntent !== undefined
+    )
+      throw Error('Unexpected fields in focus list.');
+    focusItems({ items: p.items });
+    return;
+  }
+  if (p.items !== undefined)
+    throw Error('Items are only valid for a focus list.');
   const { action, reason, renewalIntent } = p;
   decisionFields({ action, reason, renewalIntent });
   if (p.kind === 'Website') {

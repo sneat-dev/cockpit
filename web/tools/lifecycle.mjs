@@ -14,6 +14,7 @@ import {
   hostName,
   target,
   fingerprintText,
+  focusItems,
 } from '../apps/cockpit-app/src/app/portfolio/decision.ts';
 
 export const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -141,7 +142,27 @@ export function stageDecision(root, p, run) {
       'Source changed or already exists. Keep the request, compare with the current checkout and scan again.',
     );
   const allowed = [file];
-  if (p.kind === 'Website') {
+  if (p.kind === 'Focus') {
+    const doc = parseDocument(before ?? 'items: []\n', { schema: 'core' });
+    if (doc.errors.length || doc.warnings.length || !isMap(doc.contents))
+      throw Error('Invalid focus file.');
+    const current = focusItems(doc.toJS({ maxAliasCount: 0 }));
+    if (JSON.stringify(current) === JSON.stringify(p.items))
+      throw Error('This order is already saved.');
+    const paths = p.items.map((ref) => {
+      const [kind, key] = ref.split('/');
+      const name = 'portfolio/' + kind + 's/$records/' + key + '.yaml';
+      if (!existsSync(checked(root, name)))
+        throw Error('Missing focus target. Refresh the portfolio.');
+      return name;
+    });
+    if (paths.length) run('git', 'ls-files', '--error-unmatch', '--', ...paths);
+    doc.set('items', p.items);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, doc.toString({ lineWidth: 0 }), {
+      flag: before === null ? 'wx' : 'w',
+    });
+  } else if (p.kind === 'Website') {
     const def = checked(root, definition);
     const next = site(before, p);
     const update = definitionChange(def);
