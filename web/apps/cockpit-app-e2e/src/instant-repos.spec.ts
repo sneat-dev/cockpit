@@ -188,9 +188,9 @@ test('keeps an App-only owner and audit across refresh and a branch error', asyn
     '**/v0/cockpit/github/repos/tools/internal/branches*',
     (route) => route.fulfill({ status: 404, json: {} }),
   );
-  await page.goto('/repositories');
+  await page.goto('/repositories?org=Tools');
   const owner = page.getByRole('button', { name: /^tools\b/ });
-  await owner.click();
+  await expect(owner).toHaveAttribute('aria-pressed', 'true');
   const box = page.getByRole('checkbox', { name: /Remember private/ });
   await box.check();
   await page

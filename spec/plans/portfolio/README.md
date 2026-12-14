@@ -190,7 +190,7 @@ Verify the reader on a single checkout and a workspace with colliding keys. Exer
 
 1. In a browser test, delay GitHub responses on a return visit. Render saved public pages, allow owner selection and update owners independently. Test cold loads with one slow organization.
 2. On a trusted device, opt in after live access succeeds. Reload with GitHub App access pending, then verify the exact record, read-only rendering, opt-out, access loss, expiry, sign-out, account changes and unavailable storage.
-3. Review the change and run the web suite. After deployment, verify the live route separately. Browser fixtures cover signed-in behavior. Real-account acceptance is separate.
+3. Review the implementation and run the web suite. Use browser fixtures for signed-in behavior. Deployment and real-account acceptance are outside this implementation task.
 
 ## Open Questions
 

@@ -299,8 +299,11 @@ export class GitHubAuditPageComponent {
   protected readonly hideForks = signal(false);
   protected readonly branchCounts = signal<Record<string, number>>({});
 
+  // A deep link can use different casing from the verified GitHub login.
+  private readonly ownerKey = computed(() => this.selectedOrg().toLowerCase());
+
   protected readonly repoPage = linkedSignal(() => {
-    this.selectedOrg();
+    this.ownerKey();
     return 1;
   });
 
@@ -493,7 +496,7 @@ export class GitHubAuditPageComponent {
   protected readonly repo = linkedSignal<GitHubRepo | undefined>(() => {
     this.userUid();
     this.githubId();
-    this.selectedOrg();
+    this.ownerKey();
     this.repoPage();
     return undefined;
   });
@@ -606,6 +609,8 @@ export class GitHubAuditPageComponent {
   constructor() {
     this.watchPublicPages();
     effect(() => {
+      // GitHubAuditService only returns public rows. Every private row must
+      // still be present in the verified App response after a refresh.
       const active = this.repo();
       if (!active?.private || this.checkingOwners()) return;
       const verified = this.installedRows().get(
