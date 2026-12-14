@@ -1,3 +1,12 @@
+import {
+  Action,
+  Intent,
+  SiteDecision,
+  websiteActions,
+  decisionFields,
+  hostName as host,
+} from './decision';
+export type { Intent } from './decision';
 import { parseDocument } from 'yaml';
 
 export const kinds = [
@@ -26,14 +35,16 @@ export interface Item {
   context?: string;
   expiry?: string;
   autoRenew?: boolean;
+  record?: { path: string; digest: string; decision?: SiteDecision };
+  ambiguous?: boolean;
 }
 
 export type Role = 'Unconfirmed' | 'Owned' | 'Managed' | 'Excluded';
 export interface Decision {
-  action: 'Park' | 'End' | 'Revisit' | 'Keep' | 'Keep for SEO';
+  action: Action;
   reason: string;
 }
-export type Intent = 'Review later' | 'Let expire' | 'Keep renewing';
+
 export interface Review {
   role: Role;
   decision?: Decision;
@@ -41,8 +52,7 @@ export interface Review {
 }
 export function actions(item: Item): Decision['action'][] {
   if (item.kind === 'Renewal') return [];
-  if (item.kind === 'Website')
-    return ['Keep for SEO', 'Park', 'End', 'Revisit', 'Keep'];
+  if (item.kind === 'Website') return [...websiteActions];
   if (item.kind === 'Repository') return ['Keep', 'Revisit'];
   return ['Park', 'End', 'Revisit', 'Keep'];
 }
@@ -87,13 +97,6 @@ function label(value: unknown) {
 function list(value: unknown) {
   return Array.isArray(value) ? value.map(label).filter(Boolean) : [];
 }
-function host(value: string) {
-  const name = value.toLowerCase().trim().replace(/\.$/, '');
-  return name.length <= 253 &&
-    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]+$/.test(name)
-    ? name
-    : '';
-}
 
 export class Inventory {
   private readonly rows = new Map<string, Item>();
@@ -123,7 +126,14 @@ export class Inventory {
       status: 'Local checkout',
     });
   }
-  site(value: string, source: string, state = '', context = '', expiry = '') {
+  site(
+    value: string,
+    source: string,
+    state = '',
+    context = '',
+    expiry = '',
+    record?: Item['record'],
+  ) {
     const name = host(value);
     if (!name) return;
     const sources = this.sites.get(name) ?? new Set<string>();
@@ -145,6 +155,8 @@ export class Inventory {
     const status = conflict
       ? 'Conflicting states'
       : state || previous?.status || 'Unverified';
+    const ambiguous = previous?.ambiguous || !!(previous?.record && record);
+    const saved = ambiguous ? undefined : (record ?? previous?.record);
     const phase = phaseFor(status);
     this.add(
       {
@@ -154,20 +166,23 @@ export class Inventory {
         phase,
         source: [...sources].join('\n'),
         expiry: expiry || previous?.expiry,
+        ambiguous,
+        record: saved,
+        reason: saved?.decision?.reason,
       },
       name,
     );
   }
 
-  read(path: string, text: string) {
+  read(path: string, text: string, digest = '') {
     try {
-      this.parse(path, text);
+      this.parse(path, text, digest);
     } catch {
       this.skipped++;
     }
   }
 
-  private parse(path: string, text: string) {
+  private parse(path: string, text: string, digest: string) {
     if (path.endsWith('/specscore.yaml')) {
       const project = object(yaml(text)['project']);
       this.add({
@@ -221,6 +236,7 @@ export class Inventory {
         kind: 'Idea',
         name,
         source: path,
+        record: { path, digest },
         status: parked ? 'Parked · ' + status : status,
         phase,
         archived,
@@ -230,6 +246,10 @@ export class Inventory {
           field('Parked Reason'),
           field('Archive Note'),
           field('Rejection Reason'),
+          /^## Resolution\r?\n([\s\S]*?)(?=^## |^---|\s*$(?![\s\S]))/m
+            .exec(text)?.[1]
+            ?.trim()
+            .slice(-1500),
         ]
           .filter(Boolean)
           .join(' · '),
@@ -311,7 +331,14 @@ export class Inventory {
       const data = yaml(text);
       const site = label(data['domain']) || label(data['host']);
       if (!host(site)) throw new Error('Missing host');
-      this.site(site, path, label(data['state']));
+      this.site(site, path, label(data['state']), '', '', {
+        path,
+        digest,
+        decision:
+          data['decision'] === undefined
+            ? undefined
+            : decisionFields(data['decision']),
+      });
     }
   }
 }

@@ -22,6 +22,8 @@ import {
   Review,
   Role,
 } from './inventory';
+import { prepare } from './proposal';
+import { target } from './decision';
 import { picker, scan } from './local-scan';
 import { Renewals } from './renewals';
 
@@ -51,6 +53,51 @@ export class PortfolioPage {
   protected readonly signedIn = computed(
     () => this.auth.status() === 'authenticated',
   );
+  protected readonly githubId = computed(() =>
+    this.signedIn() ? this.auth.user()?.githubId : undefined,
+  );
+  protected readonly destination = signal('');
+  protected readonly chosen = signal('');
+  protected readonly target = target;
+  protected readonly eligible = computed(() =>
+    this.items().filter((i) => {
+      const r = this.reviews().get(i.id);
+      return (
+        (i.kind === 'Idea' || i.kind === 'Website') &&
+        (r?.decision || r?.intent)
+      );
+    }),
+  );
+  protected readonly proposal = computed(() => {
+    const item = this.eligible().find((i) => i.id === this.chosen());
+    const githubId = this.githubId();
+    if (!item || !githubId) return {};
+    try {
+      return {
+        change: prepare(
+          item,
+          this.reviews().get(item.id)!,
+          githubId,
+          this.destination(),
+        ),
+      };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Check this decision.' };
+    }
+  });
+  protected download() {
+    const change = this.proposal().change;
+    if (!change || !this.report() || change.githubId !== this.githubId())
+      return;
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(change, null, 2)], { type: 'application/json' }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'portfolio-review.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   protected readonly supportsPicker = !!picker();
   protected readonly views = views;
   protected readonly filters = filters;
@@ -82,7 +129,9 @@ export class PortfolioPage {
   protected readonly fromDate = signal('');
   protected readonly signingIn = signal(false);
   private readonly identity = computed(() =>
-    this.signedIn() ? this.auth.user()?.uid : undefined,
+    this.signedIn()
+      ? JSON.stringify([this.auth.user()?.uid, this.auth.user()?.githubId])
+      : undefined,
   );
   constructor() {
     let previous: string | undefined;
@@ -145,6 +194,7 @@ export class PortfolioPage {
         view === 'Flow' &&
         !r?.decision &&
         !r?.intent &&
+        !i.record?.decision &&
         i.phase === 'Other' &&
         !i.archived
       )
@@ -159,6 +209,8 @@ export class PortfolioPage {
           i.source,
           i.status,
           i.reason,
+          i.record?.decision?.action,
+          i.record?.decision?.renewalIntent,
           r?.decision?.reason,
           r?.intent,
         ]
@@ -228,6 +280,8 @@ export class PortfolioPage {
     this.resetSelection();
   }
   protected resetSelection() {
+    this.chosen.set('');
+    this.destination.set('');
     this.selected.set(null);
     this.report.set(false);
     this.count.set(50);

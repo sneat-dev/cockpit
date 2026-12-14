@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 test('ending an Idea leaves SEO and domain expiry decisions independent', async ({
@@ -89,6 +90,40 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
   await expect(page.getByLabel('Private draft decisions')).toHaveValue(
     /No demand[\s\S]*Keep for SEO[\s\S]*Let expire/i,
   );
+  const choice = page.getByLabel('Decision to save');
+  await choice.selectOption({ index: 1 });
+  await page.getByLabel('GitHub repository').fill('acme/other');
+  await expect(page.getByRole('alert')).toContainText('original record');
+  await page.getByLabel('GitHub repository').fill('acme/sample');
+  const download = async () => {
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      button(/Download for Git review/).click(),
+    ]);
+    return JSON.parse(await readFile(await file.path(), 'utf8'));
+  };
+  expect(await download()).toEqual({
+    kind: 'Idea',
+    repository: 'acme/sample',
+    key: 'alpha',
+    expected: expect.stringMatching(/^[0-9a-f]{64}$/),
+    githubId: '583231',
+    action: 'End',
+    reason: 'No demand',
+  });
+  await choice.selectOption({ index: 2 });
+  await page.getByLabel('GitHub repository').fill('my-org/portfolio');
+  expect(await download()).toEqual({
+    kind: 'Website',
+    repository: 'my-org/portfolio',
+    key: 'privatefixturezebra.test',
+    host: 'privatefixturezebra.test',
+    expected: null,
+    githubId: '583231',
+    action: 'Keep for SEO',
+    reason: 'Useful tutorial',
+    renewalIntent: 'Let expire',
+  });
   await page.getByRole('link', { name: 'Machines', exact: true }).click();
   await page.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await expect(button(/Choose folder/)).toBeVisible();

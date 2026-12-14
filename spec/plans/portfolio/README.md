@@ -18,6 +18,8 @@ As a developer I can prepare a standup and finish it in Sneat Work. My team can 
 
 I can review everything I own or manage. I can end an Idea while retaining a useful site, then choose whether to let the domain expire and review other services in RenewOn.
 
+I sign in with GitHub, choose my repository and prepare one decision locally. I see who will read it and review the exact diff. I can stop there. If I submit, I see a pending request. After merge I update the checkout and scan it again. The saved decision appears even after leaving Cockpit. My registrar settings stay unchanged.
+
 ## Approach
 
 Use isolated providers and a test repository with a second reviewer. Check view state, the Git tree and outbound requests. Each capability requires a validated provider contract and appropriate Git authorization before rollout.
@@ -134,6 +136,15 @@ Open a retired direction with a useful website. Compare a parked Idea, a rejecte
 **Evidence:** https://github.com/sneat-dev/cockpit/pull/32
 
 Exercise a dated inventory and a simulated personal RenewOn response. Check date validation, opt-in, a full page, missing or ambiguous Space, denied access, account changes, cancellation and timeout. Try both renewal choices for an SEO site and a shared service. Verify no provider action, background refresh or local metadata transfer. Confirm a live authorized read separately before claiming end-to-end account acceptance.
+
+### Task 13: Save a reviewed lifecycle decision
+
+**Id:** decision-save
+**Verifies:** portfolio#ac:decision-save, portfolio#ac:decision-conflict
+**Depends-On:** 11, 12
+**Status:** in_progress
+
+Use the existing GitHub sign-in, WB isolated checkout and draft PR, and native SpecsCore lifecycle commands. Rehearse a retained SEO site and a separately rejected Idea. Verify the selected download omits unrelated data. Exercise the local diff and native lint with disposable Git fixtures. Simulate stale sources, permission loss, cancellation and uncertain submission. Verify same-account GitHub submission, merge and fresh scan separately in an authorized pilot. Keep this task open until that journey passes. Hosted writes and repository grants are separate decisions.
 
 ## Open Questions
 

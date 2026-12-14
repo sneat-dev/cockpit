@@ -32,6 +32,16 @@ Users MUST be able to find dormant and ended work directly, see source, date and
 
 An Idea, product, website and renewal each have independent decisions. A website may stay online for search traffic after an Idea ends. Support **Keep for SEO** with a reason and flag the need to check old claims and shared uses. A draft MUST show its source and proposed action separately. Stage changes in memory only, allow undo, and discard them on exit, sign-out or switching authenticated users. Keep local drafts on initial in-page sign-in. Label proposed actions separately from recorded lifecycle counts. Any durable change requires the authoritative owner workflow and separate approval for new storage.
 
+#### REQ: local-review
+
+Sign in with GitHub before preparing a local Git change. Select one owned or managed draft and one GitHub repository. The download MUST contain only the selected change, account ID, destination, key and source digest where applicable. Exclude service records, other drafts, local paths and credentials. Warn that the downloaded file survives session clearing. Browsing remains local and anonymous. The selected repository defines the audience. A local GitHub CLI identity check and live repository write permission are required independently of the browser session. No shared Space or hosted write is authorized.
+
+Use the current GitHub default branch and an isolated WB worktree. Compare the selected source digest or require a new key to be absent. Preserve existing keys and unrelated fields. A website uses `portfolio/websites/$records/<key>.yaml` with its normalized host as the new key. Embed one bounded `decision` with optional action and reason together and independent optional renewalIntent. Use Git history for prior decisions. Keep existing renewal intent on purpose edits and vice versa. Park and End set the website state to parked and retired respectively. Keep, Revisit and Keep for SEO express intent without claiming availability. Omit unknown state. A website edit never changes service settings.
+
+For a root SpecsCore Idea use the existing repository. Park uses the native reason and date. Revisit unparks eligible work with new evidence. Keep can unpark work. End requests Rejected through the native transition. Preserve evidence in the native Resolution section, validate the index and refuse illegal transitions. Archives and terminal rejections need separate follow-up. Other kinds remain session drafts.
+
+Show repository, audience, base revision, branch and exact staged diff before explicit confirmation. Recheck permissions, identity, audience, base and reviewed tree before publication. Open only a draft pull request through WB. On uncertain submission look up the operation branch first. Preserve local changes on conflict. Never overwrite another request. A pending change has no effect on the default branch. The next local scan of the updated checkout shows the merged or reverted decision. Hosted synchronization remains separate.
+
 #### REQ: renewon
 
 Keep website purpose separate from renewal preference. Offer **Review later**, **Let expire** and **Keep renewing** for a domain or service, including hosting or other shared tools. Show reported expiry, renewal date and auto-renewal separately when known. A stale date is a reason to check. Never claim a service has expired from a date alone. Warn when auto-renewal conflicts with intent or is unknown. A website can remain useful until the current term ends.
@@ -192,6 +202,18 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** a late response, an unavailable provider or a change of account
 **When** I cancel, leave the page or lose my session
 **Then** private results and drafts are cleared on leaving or account change, stale responses cannot repopulate them and a provider failure preserves local work.
+
+### AC: decision-save (verifies REQ:local-review)
+
+**Given** a parked Idea and a useful website
+**When** I sign in with GitHub, choose repositories and confirm each change separately
+**Then** the reviewed diffs preserve independent history, a draft PR is distinguishable from a merge and scanning the updated checkout restores both decisions without any provider operation.
+
+### AC: decision-conflict (verifies REQ:local Git review and a pending proposal)
+
+**Given** identity, permission, audience, source or base changes or the response is lost
+**When** the workflow stops on a mismatch and checks for the existing request before retrying
+**Then** undefined.
 
 ## Open Questions
 

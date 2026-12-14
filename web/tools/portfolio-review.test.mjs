@@ -1,0 +1,255 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  realpathSync,
+  symlinkSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { parse, stringify } from 'yaml';
+import { shell, review } from './portfolio-review.mjs';
+import { sha, stageDecision } from './lifecycle.mjs';
+import {
+  target,
+  checkProposal,
+} from '../apps/cockpit-app/src/app/portfolio/decision.ts';
+
+const site = {
+  githubId: '42',
+  repository: 'acme/demo',
+  kind: 'Website',
+  key: 'example.test',
+  host: 'example.test',
+  expected: null,
+  action: 'Keep for SEO',
+  reason: 'Useful tutorial',
+  renewalIntent: 'Let expire',
+};
+function fixture(t) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'portfolio-test-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const run = shell(root);
+  const git = (...args) => run('git', ...args);
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', 'https://github.com/acme/demo.git');
+  git('config', 'user.name', 'Local test');
+  git('config', 'user.email', 'fixture@example.test');
+  writeFileSync(join(root, '.gitignore'), '.worktree.md\n');
+  git('add', '.gitignore');
+  git('commit', '-qm', 'Initial');
+  return {
+    root,
+    run,
+    git,
+    read: (p) => readFileSync(join(root, target(p)), 'utf8'),
+  };
+}
+test('uses native SpecsCore transitions, preserves history and updates indexes', (t) => {
+  const { root, run, git, read } = fixture(t);
+  run('specscore', 'init', '--no-telemetry');
+  run(
+    'specscore',
+    'idea',
+    'new',
+    'demo',
+    '--title',
+    'Demo',
+    '--owner',
+    'example',
+    '--no-telemetry',
+  );
+  git('add', '.');
+  git('commit', '-qm', 'Idea');
+  const p = {
+    githubId: '42',
+    repository: 'acme/demo',
+    kind: 'Idea',
+    key: 'demo',
+    reason: 'Useful feedback',
+  };
+  for (const action of ['Park', 'Revisit', 'End']) {
+    const request = { ...p, action, expected: sha(read(p)) };
+    stageDecision(root, request, run);
+    assert.match(
+      read(p),
+      action === 'Park'
+        ? /Parked Reason:\*\* Useful feedback/
+        : new RegExp(action + ' — Useful feedback'),
+    );
+    assert.throws(() => stageDecision(root, request, run), /Source changed/);
+    git('commit', '-qm', action);
+  }
+  assert.match(read(p), /Revisit — Useful feedback/);
+  assert.match(read(p), /Status:\*\* Rejected/);
+  assert.match(
+    readFileSync(join(root, 'spec/ideas/README.md'), 'utf8'),
+    /Rejected/,
+  );
+  assert.throws(
+    () =>
+      stageDecision(
+        root,
+        { ...p, action: 'Revisit', expected: sha(read(p)) },
+        run,
+      ),
+    /transition/,
+  );
+});
+test('keeps state, purpose and renewal independent, preserves existing records', (t) => {
+  const { root, run, git, read } = fixture(t);
+  stageDecision(root, site, run);
+  assert.deepEqual(parse(read(site)), {
+    host: site.host,
+    decision: {
+      action: site.action,
+      reason: site.reason,
+      renewalIntent: site.renewalIntent,
+    },
+  });
+  git('commit', '-qm', 'Site');
+  writeFileSync(
+    join(root, target(site)),
+    read(site) + 'state: live\naliases: [www.example.test]\n',
+  );
+  git('commit', '-qam', 'Live');
+  stageDecision(
+    root,
+    {
+      ...site,
+      expected: sha(read(site)),
+      action: undefined,
+      reason: undefined,
+      renewalIntent: 'Keep renewing',
+    },
+    run,
+  );
+  const updated = parse(read(site));
+  assert.equal(updated.state, 'live');
+  assert.equal(updated.decision.action, site.action);
+  assert.equal(updated.decision.renewalIntent, 'Keep renewing');
+  assert.deepEqual(updated.aliases, ['www.example.test']);
+  assert.throws(() => stageDecision(root, site, run), /Source changed/);
+});
+test('rejects injected data, unsafe paths and symlink targets', (t) => {
+  const { root, run } = fixture(t);
+  for (const bad of [
+    { repository: '../repo' },
+    { githubId: null },
+    { key: '../../dir' },
+    { kind: 'Renewal' },
+    { reason: 'note\n# heading' },
+    { action: 'Publish' },
+    { expiry: 'provider data' },
+  ])
+    assert.throws(() => checkProposal({ ...site, ...bad }));
+  symlinkSync(root, join(root, 'portfolio'));
+  assert.throws(() => stageDecision(root, site, run), /ordinary/);
+});
+function mock(t) {
+  const { root, run, git } = fixture(t);
+  const s = {
+    id: 42,
+    head: git('rev-parse', 'HEAD'),
+    visibility: 'private',
+    write: true,
+    prs: [],
+    pushes: 0,
+    log: [],
+  };
+  const api = (path) => {
+    if (path === 'user') return { id: s.id, login: 'alice' };
+    if (path.includes('/pulls?')) return s.prs;
+    if (path.includes('/git/matching-refs/')) return [];
+    if (path.includes('/branches/')) return { commit: { sha: s.head } };
+    return {
+      full_name: site.repository,
+      id: 9,
+      permissions: { push: s.write },
+      visibility: s.visibility,
+      default_branch: 'main',
+    };
+  };
+  const execute =
+    () =>
+    (cmd, ...args) => {
+      if (cmd === 'gh') return JSON.stringify(api(args.at(-1)));
+      if (cmd === 'git' && args[1] === '--git-common-dir')
+        return 'fixture-main';
+      if (cmd !== 'wb') return run(cmd, ...args);
+      if (args[0] === 'worktree') {
+        s.branch = args[args.indexOf('--branch') + 1];
+        git('switch', '-qc', s.branch);
+        writeFileSync(
+          join(root, '.worktree.md'),
+          '---\n' +
+            stringify({
+              kind: 'worktree',
+              writable: true,
+              repository: site.repository,
+              checkout_path: root,
+            }) +
+            '---\n',
+        );
+        return JSON.stringify([{ worktree_dir: root }]);
+      }
+      if (args[0] === 'git') return git(...args.slice(1));
+      assert.equal(args[0], 'pr');
+      assert.ok(args.includes('--draft'));
+      assert.ok(!args.includes('--land'));
+      s.pushes++;
+      s.prs.push({
+        head: { ref: s.branch, repo: { id: 9 }, sha: git('rev-parse', 'HEAD') },
+        number: 8,
+        state: 'open',
+      });
+      throw Error('lost response');
+    };
+  return Object.assign(s, {
+    go: (confirm) => review(site, confirm, execute, (line) => s.log.push(line)),
+    root,
+  });
+}
+test('requires a matching GitHub login and permission, stops on drift and cancellation', async (t) => {
+  for (const change of [
+    { id: 9 },
+    { write: false },
+    { head: 'a'.repeat(40) },
+    { visibility: 'public' },
+  ]) {
+    const s = mock(t);
+    await assert.rejects(
+      s.go(async (_, word) => {
+        if (word !== 'prepare') Object.assign(s, change);
+        return true;
+      }),
+    );
+    assert.equal(s.pushes, 0);
+  }
+  const s = mock(t);
+  await s.go(async (_, word) => word === 'prepare');
+  assert.equal(s.pushes, 0);
+  assert.match(s.log.join('\n'), /\+.*Let expire/);
+});
+test('fails closed if the reviewed tree changes', async (t) => {
+  const s = mock(t);
+  await assert.rejects(
+    s.go(async (_, word) => {
+      if (word !== 'prepare')
+        writeFileSync(join(s.root, target(site)), 'changed');
+      return true;
+    }),
+    /reviewed files/,
+  );
+  assert.equal(s.pushes, 0);
+});
+test('recovers the exact pending request without resubmitting after a lost response', async (t) => {
+  const s = mock(t);
+  await s.go(async () => true);
+  await s.go(async () => assert.fail('duplicate confirmation'));
+  assert.equal(s.pushes, 1);
+  assert.match(s.log.at(-1), /open.*acme\/demo\/pull\/8/);
+});
