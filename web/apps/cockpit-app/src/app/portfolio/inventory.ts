@@ -44,6 +44,7 @@ export interface Item {
   };
   ambiguous?: boolean;
   unlinked?: boolean;
+  repositoryKey?: string;
   catalog?: {
     root: string;
     ref: string;
@@ -124,6 +125,13 @@ export class Inventory {
   partial = false;
 
   items() {
+    const definitions = new Map<string, Item | null>();
+    const curated = new Map<string, Item | null>();
+    for (const row of this.rows.values()) {
+      if (!row.repositoryKey) continue;
+      const map = row.catalog ? curated : definitions;
+      map.set(row.repositoryKey, map.has(row.repositoryKey) ? null : row);
+    }
     const links = new Set<string>();
     for (const { kind, catalog } of this.rows.values()) {
       if (!catalog || kind !== 'Product') continue;
@@ -137,7 +145,26 @@ export class Inventory {
         );
     }
     return [...this.rows.values()]
+      .filter(
+        (i) =>
+          !i.repositoryKey ||
+          i.catalog ||
+          !curated.get(i.repositoryKey) ||
+          !definitions.get(i.repositoryKey),
+      )
       .map((item) => {
+        if (
+          item.catalog &&
+          item.repositoryKey &&
+          curated.get(item.repositoryKey)
+        ) {
+          const config = definitions.get(item.repositoryKey);
+          if (config)
+            item = {
+              ...item,
+              context: [config.name, config.source, item.context].join(' · '),
+            };
+        }
         const source =
           item.kind === 'Project' && item.catalog
             ? item.source
@@ -253,6 +280,7 @@ export class Inventory {
         phase: 'Other',
         status: 'Portfolio',
         source: path,
+        repositoryKey: product ? undefined : name.toLowerCase(),
         catalog: { root, ref, websites, projects },
         context: [...websites, ...projects].join(' · ') || ref,
       });
@@ -262,11 +290,22 @@ export class Inventory {
     }
     if (path.endsWith('/specscore.yaml')) {
       const project = object(yaml(text)['project']);
+      const org = label(project['org']),
+        repo = label(project['repo']);
+      const repositoryKey =
+        project['host'] === 'github.com' &&
+        org &&
+        repo &&
+        !org.includes('/') &&
+        !repo.includes('/')
+          ? (org + '/' + repo).toLowerCase()
+          : undefined;
       this.add({
         kind: 'Project',
         name: label(project['title']) || path.split('/').at(-2) || path,
         source: path,
         phase: 'Other',
+        repositoryKey,
         status: 'SpecsCore',
       });
     } else if (/\/spec\/ideas\/((archived|seeds)\/)?[^/]+\.md$/.test(path)) {

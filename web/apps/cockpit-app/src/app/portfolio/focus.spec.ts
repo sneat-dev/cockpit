@@ -61,6 +61,30 @@ describe('In focus', () => {
     expect(f.order()).toEqual([]);
     expect(f.proposal().change).toBeUndefined();
   });
+  it('joins only unambiguous GitHub config identities to curated projects', () => {
+    const db = new Inventory();
+    db.read(
+      'pilot/portfolio/projects/$records/docs.yaml',
+      'repository: org/docs\npath: specscore.yaml',
+    );
+    db.read(
+      'other/docs/specscore.yaml',
+      'project: {title: Docs, host: github.com, org: other, repo: docs}',
+    );
+    db.read(
+      'org/docs/specscore.yaml',
+      'project: {title: Docs, host: github.com, org: org, repo: docs}',
+    );
+    expect(db.items()).toHaveLength(2);
+    expect(db.items().find((i) => i.catalog)?.context).toContain(
+      'org/docs/specscore.yaml',
+    );
+    db.read(
+      'second/portfolio/projects/$records/docs.yaml',
+      'repository: org/docs\npath: specscore.yaml',
+    );
+    expect(db.items()).toHaveLength(4);
+  });
   it('keeps invalid orders read-only, protects incomplete references and caps the list', () => {
     const db = new Inventory();
     db.read('repo/portfolio/focus.yaml', 'items: [product/a, product/a]');

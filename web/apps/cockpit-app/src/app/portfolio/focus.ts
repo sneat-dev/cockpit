@@ -72,7 +72,10 @@ export class PortfolioFocus {
       )
         return { mismatch: true };
       if (this.rows().some((row) => !row.item))
-        return { error: 'Resolve missing references before saving.' };
+        return {
+          error:
+            'Check missing references in the original checkout before saving. A partial scan may omit valid entries.',
+        };
       return { change: p };
     });
   }
