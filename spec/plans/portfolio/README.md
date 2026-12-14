@@ -70,6 +70,7 @@ Run the full browser journey with and without a linked project. Start with an un
 **Id:** sponsorship
 **Verifies:** portfolio#ac:sponsorship
 **Depends-On:** 2
+**Status:** planning
 
 Check the repository overview and the product Grow action separately. Use public, private, archived, unknown and changed-visibility cases. Confirm both configured destinations, keyboard dismissal, absence of prefetched content, referrer suppression and no README mutation. Disable the destinations and verify the actions disappear.
 
