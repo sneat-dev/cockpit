@@ -13,12 +13,12 @@ const ExtensionID coretypes.ExtID = "cockpit"
 
 // Host, route, and URL constants.
 const (
-	KnownHost             = "cockpit.sneat.dev"
-	APIHost               = "api.sneat.cloud"
-	VerificationURI       = "https://" + KnownHost + "/connect"
-	RoutePrefix           = "/v0/cockpit"
-	PathConnectGrant      = "/v0/cockpit/connect/grant"
-	PathConnectDecide     = "/v0/cockpit/connect/decide"
+	KnownHost                   = "cockpit.sneat.dev"
+	APIHost                     = "api.sneat.cloud"
+	VerificationURI             = "https://" + KnownHost + "/connect"
+	RoutePrefix                 = "/v0/cockpit"
+	PathConnectGrant            = "/v0/cockpit/connect/grant"
+	PathConnectDecide           = "/v0/cockpit/connect/decide"
 	PathPortfolio               = "/v0/cockpit/portfolio"
 	PathSavedRepositories       = "/v0/cockpit/preferences/repositories"
 	PathThemePreference         = "/v0/cockpit/preferences/theme"
@@ -96,17 +96,17 @@ const (
 
 // Rate limit constants (cockpit-ingest#req:rate-limits).
 const (
-	SnapshotRateLimitPerHour     = 12
-	SnapshotRateLimitBurst       = 3
-	HeartbeatRateLimitPerMinute  = 4
-	ConnectStartRateLimitPerHour = 10
-	ApprovalUserRateLimitPerHour = 30
-	ApprovalIPRateLimitPerHour   = 60
-	PortfolioRequestsPerMinute = 12
-	PortfolioRequestBurst = 6
+	SnapshotRateLimitPerHour       = 12
+	SnapshotRateLimitBurst         = 3
+	HeartbeatRateLimitPerMinute    = 4
+	ConnectStartRateLimitPerHour   = 10
+	ApprovalUserRateLimitPerHour   = 30
+	ApprovalIPRateLimitPerHour     = 60
+	PortfolioRequestsPerMinute     = 12
+	PortfolioRequestBurst          = 6
 	PortfolioInstallationPerMinute = 36
-	PortfolioInstallationBurst = 18
-	FleetReadRateLimitPerMinute  = 120
-	FleetReadRateLimitBurst      = 20
-	MaxLimiterEntries            = 100_000
+	PortfolioInstallationBurst     = 18
+	FleetReadRateLimitPerMinute    = 120
+	FleetReadRateLimitBurst        = 20
+	MaxLimiterEntries              = 100_000
 )

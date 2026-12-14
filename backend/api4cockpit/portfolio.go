@@ -44,6 +44,9 @@ func (h *Handler) writePortfolio(w http.ResponseWriter, meta *requestMeta, resul
 	switch {
 	case err == nil:
 		writeJSON(w, meta, 200, result)
+	case errors.Is(err, facade4cockpit.ErrPortfolioRate):
+		w.Header().Set("Retry-After", "60")
+		writeError(w, meta, http.StatusTooManyRequests, "rate_limited")
 	case errors.Is(err, facade4cockpit.ErrPortfolioChanged):
 		writeError(w, meta, 409, "portfolio_changed")
 	case errors.Is(err, facade4cockpit.ErrPayloadTooLarge):

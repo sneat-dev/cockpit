@@ -101,6 +101,9 @@ func (s *Service) Portfolio(ctx context.Context, v ViewerInfo, in PortfolioReque
 		if err == nil {
 			result.Revision, result.Files, err = reader.files(ctx)
 		}
+		if errors.Is(err, ErrPortfolioRate) {
+			return empty, err
+		}
 		if !edit {
 			if check := s.portfolioAccess(ctx, v.UserID, sid, false); check != nil {
 				return empty, check

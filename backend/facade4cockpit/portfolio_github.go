@@ -28,7 +28,18 @@ type portfolioReader struct {
 	token, fullName, id, viewerID, login string
 }
 
+var ErrPortfolioRate = errors.New("portfolio rate limited")
+
+func gitAppDenied(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") != "0" && resp.Header.Get("Retry-After") == ""
+}
+func gitAppLimited(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && !gitAppDenied(resp))
+}
 func portfolioGitError(err error) error {
+	if errors.Is(err, ErrPortfolioRate) {
+		return ErrPortfolioRate
+	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, errAppAccess) {
 		return ErrForbidden
 	}
@@ -58,9 +69,6 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	if install.ID <= 0 || install.SuspendedAt != nil {
 		return nil, ErrForbidden
 	}
-	if ok, _, err := s.limiter.Allow(ctx, LimitInstallation, strconv.FormatInt(install.ID, 10)); err != nil || !ok {
-		return nil, ErrGitHubUpstream
-	}
 	token, err := s.getInstallationToken(ctx, install.ID)
 	if err != nil {
 		return nil, err
@@ -81,6 +89,14 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	}
 	if err = reader.authorize(ctx, viewerID, user.Login); err != nil {
 		return nil, err
+	}
+	// Only a confirmed reader can consume the installation's content budget.
+	allowed, _, err := s.limiter.Allow(ctx, LimitInstallation, strconv.FormatInt(install.ID, 10))
+	if err != nil {
+		return nil, ErrGitHubUpstream
+	}
+	if !allowed {
+		return nil, ErrPortfolioRate
 	}
 	return reader, nil
 }
@@ -124,7 +140,10 @@ func (r *portfolioReader) query(ctx context.Context, fields string) (map[string]
 		return nil, ErrGitHubUpstream
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode == 401 || (res.StatusCode == 403 && res.Header.Get("X-RateLimit-Remaining") != "0" && res.Header.Get("Retry-After") == "") {
+	if gitAppLimited(res) {
+		return nil, ErrPortfolioRate
+	}
+	if gitAppDenied(res) {
 		return nil, ErrForbidden
 	}
 	if res.StatusCode != http.StatusOK {

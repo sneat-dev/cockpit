@@ -39,11 +39,21 @@ func TestPortfolioSpace(t *testing.T) {
 		"reader": {{SpaceID: "group", Role: "spectator", SpaceType: "team"}},
 	}}}
 	var denied, oversize, replace, broken, symlink atomic.Bool
+	var failure atomic.Int32
+	var graph atomic.Bool
 	rev := strings.Repeat("a", 40)
 	blob := strings.Repeat("b", 40)
 	text := "items: []"
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		respond := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+		if code := failure.Load(); code != 0 && ((graph.Load() && r.URL.Path == "/graphql") || (!graph.Load() && r.URL.Path == "/repos/org/site/installation")) {
+			if code == 429 {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				code = 403
+			}
+			w.WriteHeader(int(code))
+			return
+		}
 		switch r.URL.Path {
 		case "/repos/org/site/installation":
 			if broken.Load() {
@@ -125,6 +135,19 @@ func TestPortfolioSpace(t *testing.T) {
 	unlinked.GitHubID = ""
 	check(unlinked, set, f.ErrForbidden)
 	check(reader, set, f.ErrForbidden)
+	for _, useGraph := range []bool{false, true} {
+		graph.Store(useGraph)
+		for status, want := range map[int32]error{401: f.ErrGitHubUpstream, 403: f.ErrForbidden, 429: f.ErrPortfolioRate} {
+			failure.Store(status)
+			check(admin, set, want)
+		}
+		failure.Store(0)
+	}
+	denied.Store(true)
+	for range 20 {
+		check(admin, set, f.ErrForbidden)
+	}
+	denied.Store(false)
 	spaces.demoted = true
 	check(admin, set, f.ErrForbidden)
 	spaces.demoted = false

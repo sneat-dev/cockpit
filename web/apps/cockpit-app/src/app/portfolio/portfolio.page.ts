@@ -287,15 +287,17 @@ export class PortfolioPage {
       if (signal.aborted) return;
       const status = (error as { status?: number })?.status;
       this.problem.set(
-        status === 409
-          ? 'Another admin changed the repository. Reload before editing.'
-          : status === 413
-            ? 'Portfolio exceeds the online limit. Open a local checkout.'
-            : status === 422
-              ? 'Check the Space and repository. It must contain portfolio records or SpecsCore Ideas.'
-              : status === 403
-                ? 'Check Space permissions, repository access and the GitHub App.'
-                : 'Could not load the GitHub portfolio. Retry to check the current setting.',
+        status === 429
+          ? 'Too many portfolio requests. Wait a minute before retrying.'
+          : status === 409
+            ? 'Another admin changed the repository. Reload before editing.'
+            : status === 413
+              ? 'Portfolio exceeds the online limit. Open a local checkout.'
+              : status === 422
+                ? 'Check the Space and repository. It must contain portfolio records or SpecsCore Ideas.'
+                : status === 403
+                  ? 'Check Space permissions, repository access and the GitHub App.'
+                  : 'Could not load the GitHub portfolio. Retry to check the current setting.',
       );
       if (action === 'select') {
         this.repo.set(input);
