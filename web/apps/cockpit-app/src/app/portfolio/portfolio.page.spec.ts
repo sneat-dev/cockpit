@@ -103,8 +103,8 @@ describe('Personal RenewOn snapshot', () => {
     fixture.componentInstance['fromDate'].set('2026-01-01');
     click('Load personal renewals');
     expect(read.mock.calls[0][1]).toBe('2026-01-01');
-    click('Cancel');
     expect(fixture.componentInstance['fromDate']()).toBe('');
+    click('Cancel');
     finish(snapshot);
     await fixture.whenStable();
     fixture.detectChanges();
