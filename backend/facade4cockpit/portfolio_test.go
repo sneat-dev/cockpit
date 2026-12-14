@@ -1,0 +1,163 @@
+package facade4cockpit_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-dev/cockpit/backend/dal4cockpit"
+	"github.com/sneat-dev/cockpit/backend/dbo4cockpit"
+	f "github.com/sneat-dev/cockpit/backend/facade4cockpit"
+)
+
+type portfolioSpaces struct {
+	*fakeSpaces
+	demoted bool
+}
+
+func (p *portfolioSpaces) PortfolioMemberTx(ctx context.Context, _ dal.ReadwriteTransaction, uid, sid string) (f.SpaceMemberInfo, error) {
+	if p.demoted {
+		return f.SpaceMemberInfo{}, nil
+	}
+	return p.SpaceMember(ctx, uid, sid)
+}
+
+func TestPortfolioSpace(t *testing.T) {
+	_, _, key := generateTestRSAKeys(t)
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	ctx := t.Context()
+	spaces := &portfolioSpaces{fakeSpaces: &fakeSpaces{spaces: map[string][]f.SpaceSummary{
+		"admin":  {{SpaceID: "group", Role: "admin", SpaceType: "team"}},
+		"reader": {{SpaceID: "group", Role: "spectator", SpaceType: "team"}},
+	}}}
+	var denied, oversize, replace atomic.Bool
+	rev := strings.Repeat("a", 40)
+	blob := strings.Repeat("b", 40)
+	text := "items: []"
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		respond := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+		switch r.URL.Path {
+		case "/repos/org/site/installation":
+			respond(map[string]any{"id": 777})
+		case "/app/installations/777/access_tokens":
+			respond(map[string]any{"token": "fixture", "expires_at": time.Now().Add(time.Hour)})
+		case "/user/42":
+			respond(map[string]any{"id": 42, "login": "member"})
+		case "/repositories/81/collaborators/member/permission":
+			if denied.Load() {
+				w.WriteHeader(404)
+				return
+			}
+			respond(map[string]any{"permission": "read", "user": map[string]int{"id": 42}})
+		case "/graphql":
+			var q struct{ Query string }
+			if json.NewDecoder(r.Body).Decode(&q) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			m := map[string]any{"databaseId": 81, "nameWithOwner": "org/site"}
+			if replace.Load() {
+				m["databaseId"] = 82
+			}
+			switch {
+			case strings.Contains(q.Query, "defaultBranchRef"):
+				m["defaultBranchRef"] = map[string]any{"target": map[string]string{"oid": rev}}
+			case strings.Contains(q.Query, "d0:"):
+				if !strings.Contains(q.Query, rev+":portfolio") {
+					t.Error("not pinned")
+				}
+				n := len(text)
+				if oversize.Load() {
+					n = 1 << 21
+				}
+				m["d0"] = map[string]any{"entries": []any{map[string]any{"name": "focus.yaml", "type": "blob", "oid": blob, "mode": 33188, "size": n}, map[string]any{"name": "notes.txt"}}}
+				for _, k := range []string{"d1", "d2", "d3", "d4", "d5", "d6"} {
+					m[k] = nil
+				}
+			case strings.Contains(q.Query, "f0:"):
+				m["f0"] = map[string]any{"oid": blob, "text": text}
+			}
+			respond(map[string]any{"data": map[string]any{"repository": m}})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer mock.Close()
+	svc, err := f.NewService(f.Config{DB: db, Pepper: make([]byte, 32), Spaces: spaces, GitHubApp: f.GitHubAppConfig{PrivateKeyPEM: key, APIBaseURL: mock.URL, HTTPClient: mock.Client()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := dbo4cockpit.DefaultSpaceModule("team", time.Now())
+	mod.RequireShareConfirmation = true
+	if err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return dal4cockpit.SetSpaceModule(ctx, tx, "group", mod)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	admin := f.ViewerInfo{UserID: "admin", Authenticated: true, GitHubID: "42"}
+	reader := admin
+	reader.UserID = "reader"
+	blank, id := "", "81"
+	set := f.PortfolioRequest{Action: "select", SpaceID: "group", Org: "Org", Repo: "Site", ExpectedID: &blank}
+	open := f.PortfolioRequest{Action: "open", SpaceID: "group"}
+	forget := f.PortfolioRequest{Action: "forget", SpaceID: "group", ExpectedID: &id}
+	check := func(v f.ViewerInfo, req f.PortfolioRequest, want error) f.PortfolioSnapshot {
+		t.Helper()
+		got, err := svc.Portfolio(ctx, v, req)
+		if !errors.Is(err, want) || (err != nil && got.Files != nil) {
+			t.Fatalf("%v %v, want %v", req, err, want)
+		}
+		return got
+	}
+	check(reader, set, f.ErrForbidden)
+	spaces.demoted = true
+	check(admin, set, f.ErrForbidden)
+	spaces.demoted = false
+	if got := check(admin, set, nil); got.Revision != rev || len(got.Files) != 1 {
+		t.Fatal(got)
+	}
+	check(admin, set, f.ErrPortfolioChanged)
+	if got := check(reader, open, nil); got.Files["portfolio/focus.yaml"] != text {
+		t.Fatal(got)
+	}
+	check(reader, forget, f.ErrForbidden)
+	denied.Store(true)
+	if got := check(reader, open, nil); got.Problem == "" || len(got.Files) > 0 {
+		t.Fatal(got)
+	}
+	denied.Store(false)
+	oversize.Store(true)
+	if got := check(admin, open, nil); got.Problem != "limit" || len(got.Files) > 0 {
+		t.Fatal(got)
+	}
+	oversize.Store(false)
+	replace.Store(true)
+	if got := check(admin, open, nil); got.Problem == "" || len(got.Files) > 0 {
+		t.Fatal(got)
+	}
+	replace.Store(false)
+	personal := set
+	personal.SpaceID = ""
+	p := check(admin, personal, nil)
+	if p.SpaceID != "personal_admin" {
+		t.Fatal(p)
+	}
+	check(reader, f.PortfolioRequest{Action: "open", SpaceID: p.SpaceID}, f.ErrForbidden)
+	denied.Store(true)
+	check(admin, forget, nil)
+	if got := check(reader, open, nil); got.Source != nil {
+		t.Fatal(got)
+	}
+	saved, _, err := dal4cockpit.GetSpaceModule(ctx, db, "group")
+	if err != nil || !saved.RequireShareConfirmation || saved.Portfolio != nil {
+		t.Fatal(saved, err)
+	}
+}

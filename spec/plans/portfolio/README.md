@@ -12,6 +12,8 @@ status: Draft
 
 ## Summary
 
+I sign in, choose my portfolio repository once and see my priorities on a second device. When I switch to our team Space I see its own portfolio. A teammate with access can open it without configuring anything. I can still inspect an uncommitted local folder without changing the shared source.
+
 I start without a repository, inspect a public result, save an Idea and see the reviewed revision appear automatically. As an existing maintainer I can return after release and choose to do nothing.
 
 As a developer I can prepare a standup and finish it in Sneat Work. My team can review a request, plan the work and return to it after release. I can use Cockpit independently at every step.
@@ -156,6 +158,17 @@ Use the existing GitHub sign-in, WB isolated checkout and draft PR, and native S
 **Status:** in_progress
 
 Verify the reader on a single checkout and a workspace with colliding keys. Exercise drag and keyboard moves, membership changes and undo in the browser. Confirm guest gating and the exact download. Reject stale or malformed proposals, missing targets and extra writes. Prove persistence by scanning the merged list. Repeat an interactive reorder through an authorized user PR before closing the live pilot.
+
+### Task 15: Open the GitHub portfolio for the selected Space
+
+**Id:** space-default
+**Verifies:** portfolio#ac:space-default, portfolio#ac:space-access
+**Depends-On:** 14
+**Status:** in_progress
+
+1. Verify the approved Space setting survives other settings changes. Check personal ownership, team roles, stale edits and independent GitHub access before returning content.
+2. Open Discover with no local files. Verify a second browser receives the same default-branch revision, a different Space has an independent choice and a late response cannot restore old data. Confirm local scanning and review downloads still work.
+3. Deploy the Cockpit extension through the host and verify the web app. Exercise the private selection on two authorized devices before closing live acceptance. Keep repository contents and user tokens out of persistent storage.
 
 ## Open Questions
 

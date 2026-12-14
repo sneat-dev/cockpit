@@ -14,9 +14,6 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
-	"github.com/sneat-dev/cockpit/backend/dal4cockpit"
-	"github.com/sneat-dev/cockpit/backend/dbo4cockpit"
-	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 	"github.com/sneat-co/sneat-core-modules/auth/contract4authority"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
@@ -27,6 +24,9 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/sneat-dev/cockpit/backend/dal4cockpit"
+	"github.com/sneat-dev/cockpit/backend/dbo4cockpit"
+	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 )
 
 // ErrPersonalSpaceRequiresAuthorityAdmission is returned when a user enrolled
@@ -385,6 +385,11 @@ func (a *Adapter) SpaceMember(ctx context.Context, userID, spaceID string) (faca
 		}
 	}
 	return info, nil
+}
+
+// PortfolioMemberTx includes the sole-owner check for personal Spaces without a contact.
+func (a *Adapter) PortfolioMemberTx(ctx context.Context, tx dal.ReadwriteTransaction, uid, sid string) (facade4cockpit.SpaceMemberInfo, error) {
+	return resolveAuthoritativeMembership(ctx, tx, uid, sid)
 }
 
 // MemberRoleTx re-reads the user's authoritative membership role and space type

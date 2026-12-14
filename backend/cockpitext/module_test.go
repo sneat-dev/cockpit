@@ -18,11 +18,11 @@ import (
 	"firebase.google.com/go/v4/auth"
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/sneat-go-core/extension"
+	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/cockpit/backend/api4cockpit"
 	"github.com/sneat-dev/cockpit/backend/const4cockpit"
 	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
-	"github.com/sneat-co/sneat-go-core/extension"
-	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/wb/api/cockpit"
 	"google.golang.org/api/option"
 )
@@ -195,7 +195,7 @@ func TestFirebaseViewerResolver(t *testing.T) {
 			if err != nil || !checkRevoked || tok != "good-id-token" {
 				return nil, errors.New("bad token")
 			}
-			return &auth.Token{UID: "user-42"}, nil
+			return &auth.Token{UID: "user-42", Firebase: auth.FirebaseInfo{Identities: map[string]any{"github.com": []any{"42"}}}}, nil
 		},
 	}
 
@@ -208,7 +208,7 @@ func TestFirebaseViewerResolver(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/v0/cockpit/connect/grant", nil)
 	req.Header.Set("Authorization", "Bearer good-id-token")
 	info, err = okResolver.Viewer(req)
-	if err != nil || !info.Authenticated || info.UserID != "user-42" {
+	if err != nil || !info.Authenticated || info.UserID != "user-42" || info.GitHubID != "42" {
 		t.Fatalf("valid bearer: info=%+v err=%v", info, err)
 	}
 

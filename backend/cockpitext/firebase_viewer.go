@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"firebase.google.com/go/v4/auth"
-	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
+	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 )
 
 // ErrViewerAuthentication is returned on any Firebase viewer authentication failure
@@ -48,7 +48,11 @@ func (r FirebaseViewerResolver) Viewer(request *http.Request) (facade4cockpit.Vi
 	if err != nil || token == nil || strings.TrimSpace(token.UID) == "" {
 		return facade4cockpit.ViewerInfo{}, ErrViewerAuthentication
 	}
-	return facade4cockpit.ViewerInfo{Authenticated: true, UserID: token.UID}, nil
+	viewer := facade4cockpit.ViewerInfo{Authenticated: true, UserID: token.UID}
+	if ids, ok := token.Firebase.Identities["github.com"].([]any); ok && len(ids) == 1 {
+		viewer.GitHubID, _ = ids[0].(string)
+	}
+	return viewer, nil
 }
 
 func requestBearer(request *http.Request) (bearer string, present bool, err error) {

@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { Inventory } from './inventory';
+import { SpacePortfolio } from './space-portfolio';
 import { PortfolioPage } from './portfolio.page';
 import { Renewals, renewalItem } from './renewals';
 
@@ -14,6 +15,7 @@ function setup(guest = false) {
     imports: [PortfolioPage],
     providers: [
       provideRouter([]),
+      { provide: SpacePortfolio, useValue: { spaces: async () => [] } },
       {
         provide: CockpitAuthService,
         useValue: {

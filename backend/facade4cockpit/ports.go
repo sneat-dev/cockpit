@@ -26,6 +26,7 @@ func (RealClock) Now() time.Time { return time.Now().UTC() }
 
 // ViewerInfo identifies the signed-in Sneat user for approval routes.
 type ViewerInfo struct {
+	GitHubID      string `json:"-"` // Verified provider identity. Never supplied by a client field.
 	Authenticated bool
 	UserID        string
 }

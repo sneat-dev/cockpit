@@ -2,7 +2,13 @@
   <main>
     <header>
       <div>
-        <span class="eyebrow">PERSONAL WORKSPACE</span>
+        <span class="eyebrow">{{
+          local()
+            ? 'LOCAL WORKSPACE'
+            : space()?.personal === false
+              ? space()?.title || 'SHARED SPACE'
+              : 'PERSONAL WORKSPACE'
+        }}</span>
         <h1>Portfolio</h1>
       </div>
       <div class="row">
@@ -320,43 +326,53 @@
       @if (view() === 'Renewals') {
         <section>
           <h2>Domains &amp; services</h2>
-          <p>
-            Website expiry dates come from local files and may be outdated. Load
-            up to 100 dated personal RenewOn entries, earliest first, including
-            completed and cancelled services. Undated entries are omitted. No
-            local files are sent.
-          </p>
-          <div class="row">
-            @if (signedIn()) {
-              @if (loading() || services().length) {
-                <button type="button" (click)="disconnect()">
-                  {{ loading() ? 'Cancel' : 'Clear RenewOn data & drafts' }}
-                </button>
+          @if (space()?.personal === false) {
+            <p>
+              Personal RenewOn entries are available in your Personal Space.
+            </p>
+          } @else {
+            <p>
+              Website expiry dates come from portfolio files and may be
+              outdated. Load up to 100 dated personal RenewOn entries, earliest
+              first, including completed and cancelled services. Undated entries
+              are omitted. No local files are sent.
+            </p>
+            <div class="row">
+              @if (signedIn()) {
+                @if (loading() || services().length) {
+                  <button type="button" (click)="disconnect()">
+                    {{ loading() ? 'Cancel' : 'Clear RenewOn data & drafts' }}
+                  </button>
+                } @else {
+                  <label
+                    >Renewals from (optional, applies to this load only)
+                    <input type="date" [(ngModel)]="fromDate" />
+                  </label>
+                  <button type="button" class="primary" (click)="load()">
+                    Load personal renewals
+                  </button>
+                }
               } @else {
-                <label
-                  >Renewals from (optional, applies to this load only)
-                  <input type="date" [(ngModel)]="fromDate" />
-                </label>
-                <button type="button" class="primary" (click)="load()">
-                  Load personal renewals
+                <button
+                  type="button"
+                  (click)="signIn()"
+                  [disabled]="signingIn()"
+                >
+                  Sign in with GitHub to load renewals
                 </button>
               }
-            } @else {
-              <button type="button" (click)="signIn()" [disabled]="signingIn()">
-                Sign in with GitHub to load renewals
-              </button>
-            }
-            <a
-              href="https://renewon.app/login"
-              target="_blank"
-              rel="noopener noreferrer"
-              referrerpolicy="no-referrer"
-              >Open RenewOn ↗</a
-            >
-          </div>
-          <p role="status">
-            {{ loading() ? 'Checking RenewOn…' : renewalNotice() }}
-          </p>
+              <a
+                href="https://renewon.app/login"
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerpolicy="no-referrer"
+                >Open RenewOn ↗</a
+              >
+            </div>
+            <p role="status">
+              {{ loading() ? 'Checking RenewOn…' : renewalNotice() }}
+            </p>
+          }
         </section>
       } @else if (view() === 'Flow') {
         <p>
@@ -370,39 +386,157 @@
         </p>
       } @else if (view() === 'Develop') {
         <p>
-          Find local projects and repositories.
+          Find projects and repositories.
           <a routerLink="/repositories">Browse repositories</a>
         </p>
       }
-      @if (!items().length) {
-        <section>
-          <h2>Explore your local portfolio</h2>
-          <p>
-            Choose a Git checkout or a workspace organized by owner and
-            repository. Cockpit gets read access to that folder. It looks for
-            project definitions, Ideas, graveyard entries, product maps and
-            website inventories.
-          </p>
-          <p>
-            Local candidates stay in this tab. Confirm what you own or manage.
-            Leaving this page discards the session.
-          </p>
-          @if (supportsPicker) {
-            <button
-              type="button"
-              class="primary"
-              (click)="choose()"
-              [disabled]="busy()"
-            >
-              {{ busy() ? 'Scanning…' : 'Choose folder' }}
-            </button>
-          } @else {
-            <p>
-              To read local folders, open Cockpit in a desktop browser with
-              directory access, such as Chrome or Edge.
-            </p>
-          }
-        </section>
+      @if (view() === 'Discover') {
+        @if (local()) {
+          <div class="row">
+            <strong>Local folder</strong
+            ><small>Read only · Your Space setting is unchanged.</small>
+            @if (githubId()) {
+              <button type="button" (click)="reloadCloud()">
+                Return to GitHub
+              </button>
+            }
+          </div>
+        } @else {
+          <section class="cloud" aria-label="GitHub portfolio">
+            <div class="row">
+              <h2>GitHub portfolio</h2>
+              @if (space(); as activeSpace) {
+                <label
+                  >Space
+                  <select
+                    [value]="activeSpace.id"
+                    (change)="changeSpace($event)"
+                    [disabled]="syncing()"
+                  >
+                    @for (s of spaces(); track s.id) {
+                      <option
+                        [value]="s.id"
+                        [selected]="s.id === activeSpace.id"
+                      >
+                        {{ s.personal ? 'Personal' : s.title || s.id }}
+                      </option>
+                    }
+                  </select></label
+                >
+              }
+              @if (source() && !syncing()) {
+                <button type="button" (click)="reloadCloud()">Refresh</button>
+                @if (canEdit()) {
+                  <button
+                    type="button"
+                    (click)="editing.set(!editing()); repo.set('')"
+                  >
+                    {{ editing() ? 'Cancel' : 'Change repository' }}
+                  </button>
+                  <button type="button" (click)="modify('forget')">
+                    Disconnect
+                  </button>
+                }
+              }
+            </div>
+            @if (!signedIn()) {
+              <p>
+                Choose a repository once. Open your Space on any device to see
+                the latest committed priorities, projects and Ideas.
+              </p>
+              <button
+                type="button"
+                class="primary"
+                (click)="signIn()"
+                [disabled]="signingIn()"
+              >
+                Sign in with GitHub
+              </button>
+              @if (renewalNotice()) {
+                <p role="alert">{{ renewalNotice() }}</p>
+              }
+            } @else if (!githubId()) {
+              <a routerLink="/profile">Connect GitHub in your profile</a>
+            } @else if (syncing()) {
+              <p role="status">Opening your portfolio…</p>
+            } @else {
+              @if (problem()) {
+                <p role="alert">{{ problem() }}</p>
+              }
+              @if (!space() || problem()) {
+                <button type="button" (click)="reloadCloud()">
+                  {{ problem() ? 'Retry' : 'Open GitHub portfolio' }}
+                </button>
+              }
+              @if (space() && (!source() || editing())) {
+                @if (canEdit()) {
+                  <p>
+                    Use a repository containing portfolio records or SpecsCore
+                    Ideas. The repository name is visible to Space settings
+                    readers. Each member needs GitHub read access.
+                  </p>
+                  <div class="row">
+                    <label
+                      >Repository name or URL
+                      <input
+                        [(ngModel)]="repo"
+                        placeholder="owner/repository"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="primary"
+                      (click)="modify('select')"
+                      [disabled]="!validRepo()"
+                    >
+                      {{
+                        space()?.id
+                          ? 'Use for this Space'
+                          : 'Create Personal Space and connect'
+                      }}
+                    </button>
+                  </div>
+                } @else if (!problem()) {
+                  <p>
+                    Ask a Space owner or admin to choose the portfolio
+                    repository.
+                  </p>
+                }
+              }
+              @if (!source() || editing() || problem()) {
+                <p>
+                  <a
+                    href="https://github.com/apps/sneat-dev/installations/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Manage GitHub App access ↗</a
+                  >
+                  · The app needs read access to repository contents.
+                </p>
+              }
+            }
+          </section>
+        }
+        @if (!local() || !items().length) {
+          <div class="row local-option">
+            @if (supportsPicker) {
+              <button type="button" (click)="choose()" [disabled]="busy()">
+                {{ busy() ? 'Scanning…' : 'Choose folder' }}
+              </button>
+              <small
+                >Inspect a local Git checkout or workspace in this tab
+                only.</small
+              >
+            } @else {
+              <small
+                >Local folder access requires a compatible browser such as
+                desktop Chrome or Edge.</small
+              >
+            }
+          </div>
+        }
       }
       <p role="status">{{ notice() }}</p>
       @if (view() === 'Discover' && focus.sources().size) {

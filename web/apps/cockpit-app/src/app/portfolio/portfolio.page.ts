@@ -11,6 +11,14 @@ import {
 import { FormsModule } from '@angular/forms';
 import { IonReorder } from '@ionic/angular/ion-reorder';
 import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
+import {
+  SpacePortfolio,
+  PortfolioSpace,
+  Source,
+  Operation,
+  readSnapshot,
+  repoInput,
+} from './space-portfolio';
 import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
 import { RouterLink } from '@angular/router';
@@ -141,10 +149,163 @@ export class PortfolioPage {
   protected readonly snapshotDate = signal('');
   protected readonly fromDate = signal('');
   protected readonly signingIn = signal(false);
+  protected readonly spaces = signal<PortfolioSpace[]>([]);
+  protected readonly space = signal<PortfolioSpace | undefined>(undefined);
+  protected readonly source = signal<Source | undefined>(undefined);
+  protected readonly repo = signal('');
+  protected readonly editing = signal(false);
+  protected readonly local = signal(false);
+  protected readonly syncing = signal(false);
+  protected readonly problem = signal('');
+  protected readonly canEdit = computed(() =>
+    ['owner', 'admin'].includes(this.space()?.role ?? ''),
+  );
+  protected readonly validRepo = computed(() => !!repoInput(this.repo()));
+  private readonly visible = signal(true);
+  private readonly cloud = inject(SpacePortfolio);
+  private pendingCloud?: AbortController;
+
+  private cancelCloud() {
+    this.pendingCloud?.abort();
+    this.pendingCloud = undefined;
+    this.syncing.set(false);
+    this.problem.set('');
+    this.editing.set(false);
+    this.repo.set('');
+  }
+  private resetCloud() {
+    this.cancelCloud();
+    this.spaces.set([]);
+    this.space.set(undefined);
+    this.source.set(undefined);
+    this.local.set(false);
+  }
+  private discard() {
+    return (
+      !(this.focus.dirty() || this.reviews().size) ||
+      window.confirm('Discard unsaved portfolio changes?')
+    );
+  }
+  protected changeSpace(event: Event) {
+    const el = event.target as HTMLSelectElement;
+    const next = this.spaces().find((s) => s.id === el.value);
+    el.value = this.space()?.id ?? '';
+    if (next && this.discard()) void this.openCloud(next);
+  }
+  protected reloadCloud() {
+    if (this.discard()) void this.openCloud(this.space());
+  }
+  protected modify(action: 'select' | 'forget') {
+    const space = this.space();
+    if (
+      !space ||
+      !this.canEdit() ||
+      this.syncing() ||
+      (action === 'select' && !this.validRepo())
+    )
+      return;
+    if (
+      action === 'forget' &&
+      !window.confirm(
+        'Disconnect this repository for everyone in this Space? Git files will stay unchanged.',
+      )
+    )
+      return;
+    if (this.discard()) void this.openCloud(space, action);
+  }
+  private async openCloud(
+    selected?: PortfolioSpace,
+    action: Operation = 'open',
+  ) {
+    const input = this.repo();
+    const current = selected === this.space() ? this.source() : undefined;
+    this.clearInventory();
+    this.cancelCloud();
+    this.local.set(false);
+    this.space.set(selected);
+    this.source.set(current);
+    const request = new AbortController();
+    this.pendingCloud = request;
+    const signal = request.signal;
+    this.syncing.set(true);
+    try {
+      let space = selected;
+      if (!space) {
+        const choices = await this.cloud.spaces(signal);
+        signal.throwIfAborted();
+        this.spaces.set(choices);
+        space = choices.find((s) => s.personal);
+        this.space.set(space);
+      }
+      if (!space || (!space.id && action === 'open')) return;
+      const result = await this.cloud.request(
+        space,
+        action,
+        current,
+        input,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!space.id) {
+        const created = { ...space, id: result.spaceId };
+        this.spaces.update((options) =>
+          options.map((s) => (s === space ? created : s)),
+        );
+        this.space.set(created);
+      }
+      this.source.set(result.source);
+      if (result.problem) {
+        this.problem.set(
+          result.problem === 'limit'
+            ? 'Portfolio exceeds the online limit. Open a local checkout.'
+            : 'Check your GitHub read access and the app installation, then retry.',
+        );
+        return;
+      }
+      if (!result.source) return;
+      const db = await readSnapshot(result, signal);
+      signal.throwIfAborted();
+      const items = db.items();
+      this.items.set(items);
+      this.focus.load(db);
+      const name = result.source.org + '/' + result.source.repo;
+      this.focus.destination.set(name);
+      this.notice.set(
+        name +
+          ' · ' +
+          result.revision?.slice(0, 12) +
+          ' · ' +
+          items.length +
+          ' items' +
+          (db.skipped ? ' · ' + db.skipped + ' unreadable files' : ''),
+      );
+    } catch (error) {
+      if (signal.aborted) return;
+      const status = (error as { status?: number })?.status;
+      this.problem.set(
+        status === 409
+          ? 'Another admin changed the repository. Reload before editing.'
+          : status === 413
+            ? 'Portfolio exceeds the online limit. Open a local checkout.'
+            : status === 422
+              ? 'Check the Space and repository. It must contain portfolio records or SpecsCore Ideas.'
+              : status === 403
+                ? 'Check Space permissions, repository access and the GitHub App.'
+                : 'Could not load the GitHub portfolio. Retry to check the current setting.',
+      );
+      if (action === 'select') {
+        this.repo.set(input);
+        this.editing.set(true);
+      }
+    } finally {
+      if (!signal.aborted) this.syncing.set(false);
+    }
+  }
   constructor() {
     let previous: { uid: string; githubId?: string } | null = null;
     effect(() => {
-      const current = this.signedIn() ? this.auth.user() : null;
+      const current =
+        this.signedIn() && this.visible() ? this.auth.user() : null;
       // The first GitHub link can arrive after this user started a scan.
       if (
         previous &&
@@ -153,6 +314,22 @@ export class PortfolioPage {
             previous.githubId !== current?.githubId))
       )
         untracked(() => this.clear());
+      if (
+        current?.githubId &&
+        (previous?.githubId !== current.githubId ||
+          previous.uid !== current.uid)
+      ) {
+        untracked(() => {
+          if (
+            !this.local() &&
+            !this.busy() &&
+            !this.items().length &&
+            !this.reviews().size &&
+            !this.services().length
+          )
+            void this.openCloud();
+        });
+      }
       previous = current;
     });
     inject(DestroyRef).onDestroy(() => this.clear());
@@ -171,7 +348,11 @@ export class PortfolioPage {
       this.signingIn.set(false);
     }
   }
+  ionViewWillEnter() {
+    this.visible.set(true);
+  }
   ionViewWillLeave() {
+    this.visible.set(false);
     this.clear();
   }
   protected readonly all = computed(() => [
@@ -338,6 +519,10 @@ export class PortfolioPage {
     this.resetSelection();
   }
   protected clear() {
+    this.resetCloud();
+    this.clearInventory();
+  }
+  private clearInventory() {
     this.active?.abort();
     this.active = undefined;
     this.busy.set(false);
@@ -350,7 +535,9 @@ export class PortfolioPage {
   }
   protected async choose() {
     const open = picker();
-    if (!open || this.busy() || this.items().length) return;
+    if (!open || this.busy() || !this.discard()) return;
+    this.clear();
+    this.local.set(true);
     const controller = new AbortController();
     this.active = controller;
     this.busy.set(true);
@@ -404,7 +591,8 @@ export class PortfolioPage {
     if (this.view() === 'Renewals') this.search.set('');
   }
   protected async load() {
-    if (!this.signedIn() || this.loading()) return;
+    if (!this.signedIn() || this.loading() || this.space()?.personal === false)
+      return;
     const fromDate = this.fromDate();
     this.disconnect();
     const c = new AbortController();
