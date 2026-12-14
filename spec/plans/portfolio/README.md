@@ -14,6 +14,8 @@ status: Draft
 
 I start without a repository, inspect a public result, save an Idea and see the reviewed revision appear automatically. As an existing maintainer I can return after release and choose to do nothing.
 
+As a developer I can prepare a standup and finish it in Sneat Work. My team can review a request, plan the work and return to it after release. I can use Cockpit independently at every step.
+
 ## Approach
 
 Use isolated providers and a test repository with a second reviewer. Check view state, the Git tree and outbound requests. Each capability requires a validated provider contract and appropriate Git authorization before rollout.
@@ -73,6 +75,33 @@ Run the full browser journey with and without a linked project. Start with an un
 **Status:** planning
 
 Check the repository overview and the product Grow action separately. Use public, private, archived, unknown and changed-visibility cases. Confirm both configured destinations, keyboard dismissal, absence of prefetched content, referrer suppression and no README mutation. Disable the destinations and verify the actions disappear.
+
+### Task 7: Prepare a standup from selected activity
+
+**Id:** draft
+**Verifies:** portfolio#ac:draft
+**Depends-On:** —
+**Status:** planning
+
+Confirm source access and test audience first. Use a public fixture, an unselected task and a private blocker. Verify the exact reviewed clipboard text, correct team, manual fallback, cancellation, malicious input and changed permissions. Verify zero automatic requests to Work or an AI processor. Disable export if audience checks fail.
+
+### Task 8: Compare Flow views with Sneat Work
+
+**Id:** flow
+**Verifies:** portfolio#ac:flow
+**Depends-On:** 2
+**Status:** planning
+
+Use two Spaces and a shared fixture for list, board and initiative progress. Compare visible identities and counts under matching permissions. Exercise presets, dependencies, added scope, pending moves and late responses. After Task 3, exercise accepted requests and duplicate linking through review. Gate durable triage, saved views and edits on separate approval. Disable each unsupported action independently.
+
+### Task 9: Return from a team decision
+
+**Id:** team-return
+**Verifies:** portfolio#ac:team-return
+**Depends-On:** 5, 8
+**Status:** planning
+
+Propose a sanitized improvement through the existing review. Test wrong-product, confirmed and withdrawn releases with a permitted coordinator. Revoke consent before export and inspect requests for private context or automatic messages. Disconnect and repeat ordinary development without Work.
 
 ## Open Questions
 

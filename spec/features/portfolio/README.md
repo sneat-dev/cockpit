@@ -34,6 +34,24 @@ A visitor MUST be able to inspect a small attributed example when available, wit
 
 The client MUST show the destination and exact outbound context before an explicit handoff. Offer a public repository hint only after confirming public visibility. Allow only known destinations and validated public identifiers. Omit private context from URLs, referrers and analytics. Do not forward credentials. Keep the original view accessible. Allow a manual return with the user's own summary and permitted links. Switching context invalidates pending responses. External pages cannot select the user's write target.
 
+### Work with a team
+
+#### REQ: team-draft
+
+A developer MAY choose **Prepare standup** from their own authorized activity. Show the selected window, evidence and intended Sneat Work team. Draft Yesterday, Today and Blockers from explicit selections. Label merges separately from releases. Leave unknowns blank. Allow editing and cancellation. Optional AI requires an approved processor, permission and confirmation of the exact inputs. Always offer manual entry.
+
+For the initial trial, verify the audience and recheck source and destination permissions before copying approved text on request. Limit export to permitted public facts and reviewed user wording. Keep evidence links private. Explain clipboard permanence and require the user to paste and submit in Work. If the audience cannot be verified offer only a blank editor. No automatic transfer or posting.
+
+#### REQ: flow
+
+Offer shared Flow views inside the existing portfolio journey. In Discover, compare selected requests, issues and research by provenance. Let a reviewer accept for review, decline, snooze or link a visible duplicate. A portfolio Idea can precede a project. Require explicit selection and the existing Git review for any save. In Develop show a filtered list or board, blocked tasks, project modules, cycles, dependencies and a roadmap of initiatives spanning projects. Count distinct visible task identities once per scope. Show planned and added scope separately. Display owner, freshness, unknown states and pending changes. A move requires confirmation through the authoritative workflow.
+
+Use built-in filters first. Enable lasting decisions, saved private or team views and planning edits only with an approved owner and persistence contract. Label temporary selections. Reauthorize source, Space, repository where applicable and destination on every read and action. Never disclose hidden filter values, rows or counts. Clear drafts, results and pending actions on account, Space or grant changes. Reject late responses. Team features MUST remain optional. Allow declining a connection without leaving the current view.
+
+#### REQ: team-return
+
+Offer Work for a team retrospective and let users inspect authorized delivery progress from Work in Cockpit. Use the same handoff protections as discovery. Keep meeting contents, personal data and voting in Work. A user can propose a sanitized improvement for review. In Grow, only current release evidence for the selected product and current contact permission may enable review of a customer response in the owning channel. Recheck both before export. Never send or subscribe automatically.
+
 ### Repository sponsorship
 
 #### REQ: sponsorship
@@ -91,6 +109,24 @@ With a confirmed product and a reviewed Git link between the Idea, release and c
 **Given** an unverified release followed by a verified one
 **When** the owner inspects both and skips follow-up
 **Then** only the verified one offers a release-specific response, no communication occurs and normal development actions remain available.
+
+### AC: draft (verifies REQ:team-draft)
+
+**Given** a merge, a private blocker and a verified team
+**When** I review a manual draft, cancel, then retry after access expires
+**Then** cancellation and expiry leave the clipboard untouched and no submission occurs.
+
+### AC: flow (verifies REQ:flow)
+
+**Given** two projects sharing one task and a restricted source
+**When** I inspect an initiative, filter the board and switch Space during refresh
+**Then** visible counts agree with the authorized Work view, the shared task counts once and no old results appear.
+
+### AC: team-return (verifies REQ:team-return)
+
+**Given** an agreed improvement and a release for a different product
+**When** I return from Work and decline further action
+**Then** I can inspect permitted progress without seeing meeting data, a customer reply is unavailable and no transfer occurs.
 
 ## Open Questions
 
