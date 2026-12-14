@@ -75,7 +75,7 @@ type cachedInstallationToken struct {
 }
 
 type githubAppClient struct {
-	clock Clock
+	clock         Clock
 	appID         string
 	privateKey    *rsa.PrivateKey
 	webhookSecret []byte
@@ -107,7 +107,7 @@ func newGitHubAppClient(cfg GitHubAppConfig, clock Clock) *githubAppClient {
 		}
 	}
 	return &githubAppClient{
-		clock: clock,
+		clock:         clock,
 		appID:         appID,
 		privateKey:    parsedKey,
 		webhookSecret: []byte(strings.TrimSpace(cfg.WebhookSecret)),
