@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -40,6 +41,7 @@ func TestPortfolioSpace(t *testing.T) {
 	}}}
 	var denied, oversize, replace, broken, symlink atomic.Bool
 	var failure atomic.Int32
+	var resetAt atomic.Int64
 	var graph atomic.Bool
 	var installations, lookups atomic.Int32
 	rev := strings.Repeat("a", 40)
@@ -54,6 +56,7 @@ func TestPortfolioSpace(t *testing.T) {
 			}
 			if code == 431 {
 				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(resetAt.Load(), 10))
 				code = 403
 			}
 			w.WriteHeader(int(code))
@@ -69,9 +72,10 @@ func TestPortfolioSpace(t *testing.T) {
 			respond(map[string]any{"id": 777})
 		case "/app/installations/777/access_tokens":
 			respond(map[string]any{"token": "fixture", "expires_at": time.Now().Add(time.Hour)})
-		case "/user/42", "/user/81":
+		case "/user/42", "/user/43", "/user/44", "/user/81":
 			lookups.Add(1)
-			respond(map[string]any{"id": 42, "login": "member"})
+			id, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/user/"))
+			respond(map[string]any{"id": id, "login": "member"})
 		case "/repositories/81/collaborators/member/permission":
 			if denied.Load() {
 				w.WriteHeader(404)
@@ -175,12 +179,36 @@ func TestPortfolioSpace(t *testing.T) {
 		spaces.spaceMemberFn = nil
 	}
 	checkRevoked(set)
+	failure.Store(431)
+	for delta, expected := range map[int64]int64{100: 101, 7200: 3600} {
+		clock.now = clock.now.Add(61 * time.Second)
+		resetAt.Store(clock.now.Unix() + delta)
+		_, err := svc.Portfolio(ctx, admin, set)
+		var backoff *f.PortfolioBackoff
+		if !errors.As(err, &backoff) || backoff.Seconds != expected {
+			t.Fatalf("expected backoff %d, got %+v", expected, backoff)
+		}
+	}
+	failure.Store(0)
 	denied.Store(true)
 	beforeLookups := lookups.Load()
 	clock.now = clock.now.Add(61 * time.Second)
-	for range 6 {
-		if _, err := svc.Portfolio(ctx, admin, set); !errors.Is(err, f.ErrForbidden) {
-			t.Fatal(err)
+	for _, githubID := range []string{"42", "43", "44"} {
+		v := admin
+		v.GitHubID = githubID
+		req := set
+		if githubID != "42" {
+			v.UserID = "guest" + githubID
+			req.SpaceID = ""
+		}
+		for range 2 {
+			if _, err := svc.Portfolio(ctx, v, req); !errors.Is(err, f.ErrForbidden) {
+				t.Fatal(err)
+			}
+		}
+		before := installations.Load()
+		if _, err := svc.Portfolio(ctx, v, req); !errors.Is(err, f.ErrPortfolioRate) || installations.Load() != before {
+			t.Fatal("viewer cap did not stop setup before GitHub", err)
 		}
 	}
 	// A different viewer and Personal Space still share the installation's setup cap.
@@ -256,6 +284,18 @@ func TestPortfolioSpace(t *testing.T) {
 			initial.RequireShareConfirmation != (first.SpaceType == "company") || initial.RequestedLevel != "repositories" ||
 			initial.SnapshotHistoryDays != 30 || initial.UpdatedAt.IsZero() {
 			t.Fatal("first-use settings", first.SpaceID, initial, err)
+		}
+	}
+	// Two connected Spaces on the same installation can each serve seven
+	// opens in a burst without drawing on the setup budget. Exercise the
+	// service directly, independently of the per-viewer HTTP allowance.
+	clock.now = clock.now.Add(61 * time.Second)
+	for range 7 {
+		for _, sid := range []string{"newteam", "newcompany"} {
+			got, err := svc.Portfolio(ctx, admin, f.PortfolioRequest{Action: "open", SpaceID: sid})
+			if err != nil || len(got.Files) != 1 {
+				t.Fatal("shared open", sid, err, got.Problem)
+			}
 		}
 	}
 	personal := set

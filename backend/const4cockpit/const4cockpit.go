@@ -102,6 +102,8 @@ const (
 	ConnectStartRateLimitPerHour   = 10
 	ApprovalUserRateLimitPerHour   = 30
 	ApprovalIPRateLimitPerHour     = 60
+	PortfolioSetupPerMinute        = 4
+	PortfolioSetupBurst            = 2
 	PortfolioRequestsPerMinute     = 12
 	PortfolioRequestBurst          = 6
 	PortfolioInstallationPerMinute = 36

@@ -88,6 +88,12 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	if app == nil || !app.isAppConfigured() {
 		return nil, ErrGitHubAppNotConfigured
 	}
+	// One viewer can use only a fraction of the setup budget, even across Spaces.
+	if selecting {
+		if err := s.portfolioQuota(ctx, LimitSetup, viewerID); err != nil {
+			return nil, err
+		}
+	}
 	jwt, err := SignGitHubAppJWT(app.appID, app.privateKey, s.clock.Now())
 	if err != nil {
 		return nil, ErrGitHubAppNotConfigured
@@ -102,9 +108,10 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 	}
 	// Bound setup across all Spaces for this installation, independently of
 	// existing connections. Like the per-viewer HTTP limit, these are per instance.
-	key := fmt.Sprintf("lookup:%t:%d", selecting, install.ID)
-	if err := s.portfolioQuota(ctx, LimitPortfolio, key); err != nil {
-		return nil, err
+	if selecting {
+		if err := s.portfolioQuota(ctx, LimitPortfolio, fmt.Sprintf("setup:%d", install.ID)); err != nil {
+			return nil, err
+		}
 	}
 	token, err := s.getInstallationToken(ctx, install.ID)
 	if err != nil {
