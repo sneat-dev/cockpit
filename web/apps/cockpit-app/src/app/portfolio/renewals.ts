@@ -8,6 +8,7 @@ import type {
 import {
   Firestore,
   orderBy,
+  startAt,
   getDocsFromServer,
   limit,
   query,
@@ -65,11 +66,12 @@ class RenewalCollection extends ModuleSpaceItemService<
   IRenewalBrief,
   IRenewalDbo
 > {
-  snapshot(id: string) {
+  snapshot(id: string, fromDate: string) {
     return getDocsFromServer(
       query(
         this.collectionRef<IRenewalDbo>(id),
         orderBy('renewalDate'),
+        ...(fromDate ? [startAt(fromDate)] : []),
         limit(101),
       ),
     );
@@ -82,7 +84,8 @@ export class Renewals {
   private readonly auth = inject(CockpitAuthService);
   private readonly api = inject(SneatApiService);
   private readonly db = inject(Firestore, { optional: true });
-  async read(signal: AbortSignal) {
+  async read(signal: AbortSignal, fromDate = '') {
+    if (fromDate && !validDate(fromDate)) throw new Error('Invalid date');
     const uid = this.auth.user()?.uid;
     if (!this.db || !uid || this.auth.status() !== 'authenticated')
       throw new Error('Unavailable');
@@ -111,7 +114,10 @@ export class Renewals {
       this.api,
     );
     const snapshot = await firstValueFrom(
-      from(source.snapshot(id)).pipe(timeout(15000), takeUntil(cancel)),
+      from(source.snapshot(id, fromDate)).pipe(
+        timeout(15000),
+        takeUntil(cancel),
+      ),
     );
     check();
     if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)

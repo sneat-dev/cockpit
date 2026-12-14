@@ -33,7 +33,7 @@ const filters = [
   'Ended',
   'Archived',
   'SEO drafts',
-  'Reviewed',
+  'Drafts',
 ] as const;
 type Filter = (typeof filters)[number];
 
@@ -78,6 +78,8 @@ export class PortfolioPage {
   private active?: AbortController;
   private renewalRead?: AbortController;
   private expiry?: ReturnType<typeof setTimeout>;
+  protected readonly today = new Date().toISOString().slice(0, 10);
+  protected readonly fromDate = signal('');
   protected readonly signingIn = signal(false);
   private readonly identity = computed(() =>
     this.signedIn() ? this.auth.user()?.uid : undefined,
@@ -135,14 +137,17 @@ export class PortfolioPage {
       )
         return false;
       if (kind !== 'All' && i.kind !== kind) return false;
-      if (
-        view === 'Develop' &&
-        !['Project', 'Repository', 'Product'].includes(i.kind)
-      )
+      if (view === 'Develop' && !['Project', 'Repository'].includes(i.kind))
         return false;
       if (view === 'Grow' && !['Website', 'Product'].includes(i.kind))
         return false;
-      if (view === 'Flow' && !r && i.phase === 'Other' && !i.archived)
+      if (
+        view === 'Flow' &&
+        !r?.decision &&
+        !r?.intent &&
+        i.phase === 'Other' &&
+        !i.archived
+      )
         return false;
       if (view === 'Renewals' && i.kind !== 'Renewal' && i.kind !== 'Website')
         return false;
@@ -173,7 +178,7 @@ export class PortfolioPage {
     switch (filter) {
       case 'All':
         return true;
-      case 'Reviewed':
+      case 'Drafts':
         return !!r;
       case 'Archived':
         return i.archived;
@@ -263,6 +268,7 @@ export class PortfolioPage {
     this.active = undefined;
     this.busy.set(false);
     this.disconnect();
+    this.fromDate.set('');
     this.items.set([]);
     this.reviews.set(new Map());
     this.notice.set('');
@@ -327,7 +333,7 @@ export class PortfolioPage {
     this.renewalRead = c;
     this.loading.set(true);
     try {
-      const result = await this.renewals.read(c.signal);
+      const result = await this.renewals.read(c.signal, this.fromDate());
       if (c.signal.aborted) return;
       this.services.set(result.items);
       this.renewalNotice.set(

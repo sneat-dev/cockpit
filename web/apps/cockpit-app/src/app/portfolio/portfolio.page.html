@@ -193,8 +193,9 @@
           <h2>Domains &amp; services</h2>
           <p>
             Website expiry dates come from local files and may be outdated. Load
-            up to 100 personal RenewOn entries separately to check service dates
-            and auto-renewal. No local data is sent.
+            up to 100 dated personal RenewOn entries, earliest first, including
+            completed and cancelled services. Undated entries are omitted. No
+            local files are sent.
           </p>
           <div class="row">
             @if (signedIn()) {
@@ -203,6 +204,10 @@
                   {{ loading() ? 'Cancel' : 'Clear RenewOn data & drafts' }}
                 </button>
               } @else {
+                <label
+                  >Renewals from (optional)
+                  <input type="date" [(ngModel)]="fromDate" />
+                </label>
                 <button type="button" class="primary" (click)="load()">
                   Load personal renewals
                 </button>
@@ -355,7 +360,10 @@
                 <small>Renewal · {{ item.date }}</small>
               }
               @if (item.expiry) {
-                <small>Expiry · {{ item.expiry }}</small>
+                <small
+                  >{{ item.expiry <= today ? 'Check expiry' : 'Expiry' }} ·
+                  {{ item.expiry }}</small
+                >
               }
               @if (reviews().get(item.id); as r) {
                 @if (r.decision || r.intent) {

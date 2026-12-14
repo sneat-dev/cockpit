@@ -253,6 +253,7 @@ export class Inventory {
           status: state.trim(),
           source: path + ' · ' + ref,
           date: date.trim(),
+          dateLabel: 'Parked',
           reason: reason.trim(),
           phase,
         });

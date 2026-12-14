@@ -69,6 +69,19 @@ describe('personal portfolio', () => {
       { kind: 'Seed' },
     ]);
   });
+  it('only treats explicit lifecycle data as a decision', () => {
+    const db = new Inventory();
+    db.read(
+      'a/data/domains.json',
+      '{"domains":{"name.test":{"status":"parked"}}}',
+    );
+    expect(db.items()[0].phase).toBe('Other');
+    db.read(
+      'a/portfolio/websites/$records/name.yaml',
+      'host: name.test\nstate: parked',
+    );
+    expect(db.items()[0].phase).toBe('Dormant');
+  });
   it('preserves contradictory sources without treating them as proof', () => {
     const db = new Inventory();
     db.read(
