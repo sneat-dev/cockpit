@@ -16,6 +16,8 @@ I start without a repository, inspect a public result, save an Idea and see the 
 
 As a developer I can prepare a standup and finish it in Sneat Work. My team can review a request, plan the work and return to it after release. I can use Cockpit independently at every step.
 
+I can review everything I own or manage. I can end an Idea while retaining a useful site, then choose whether to let the domain expire and review other services in RenewOn.
+
 ## Approach
 
 Use isolated providers and a test repository with a second reviewer. Check view state, the Git tree and outbound requests. Each capability requires a validated provider contract and appropriate Git authorization before rollout.
@@ -102,6 +104,36 @@ Verify the [public progress contract](../../features/portfolio/README.md#shared-
 **Status:** planning
 
 Propose a sanitized improvement through the existing review. Test wrong-product, confirmed and withdrawn releases with a permitted coordinator. Revoke consent before export and inspect requests for private context or automatic messages. Disconnect and repeat ordinary development without Work.
+
+### Task 10: Inventory the full personal portfolio
+
+**Id:** personal-scope
+**Verifies:** portfolio#ac:inventory
+**Depends-On:** —
+**Status:** in_progress
+**Evidence:** https://github.com/sneat-dev/cockpit/pull/32
+
+Start with a local preview using synthetic and owner-selected sources. Test a single repository and an owner/repository workspace. Compare against source counts and investigate missing sources. Check cancellations, large files, malformed metadata, no private outbound traffic and per-row and bulk classification. Distinguish incomplete coverage from an empty portfolio. Keep this rehearsal independent of hosted writes.
+
+### Task 11: Review dormant and ended work
+
+**Id:** lifecycle
+**Verifies:** portfolio#ac:lifecycle, portfolio#ac:retain
+**Depends-On:** 10
+**Status:** in_progress
+**Evidence:** https://github.com/sneat-dev/cockpit/pull/32
+
+Open a retired direction with a useful website. Compare a parked Idea, a rejected Idea and an archive. Stage independent decisions, inspect reasons, undo and clear. Test narrow screens and account changes. For later durable changes show the exact diff, storage costs, readers and conflict tests for owner approval first. Use native SpecsCore commands for Idea transitions.
+
+### Task 12: Review domains and service renewals
+
+**Id:** renewon
+**Verifies:** portfolio#ac:renewal, portfolio#ac:limits
+**Depends-On:** 10
+**Status:** in_progress
+**Evidence:** https://github.com/sneat-dev/cockpit/pull/32
+
+Exercise a dated inventory and a simulated personal RenewOn response. Check date validation, opt-in, a full page, missing or ambiguous Space, denied access, account changes, cancellation and timeout. Try both renewal choices for an SEO site and a shared service. Verify no provider action, background refresh or local metadata transfer. Confirm a live authorized read separately before claiming end-to-end account acceptance.
 
 ## Open Questions
 

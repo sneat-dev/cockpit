@@ -36,6 +36,11 @@ export const appRoutes: Route[] = [
     title: 'Sneat Cockpit',
   },
   {
+    path: 'portfolio',
+    loadComponent: () => import('./portfolio/portfolio.page').then((m) => m.PortfolioPage),
+    title: 'Portfolio · Sneat Cockpit',
+  },
+  {
     path: 'explore',
     canActivate: [redirectNamedExplore],
     runGuardsAndResolvers: 'paramsOrQueryParamsChange',

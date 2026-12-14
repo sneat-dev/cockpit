@@ -17,6 +17,7 @@ test('the signed-in shell keeps the same account trigger and supports returning 
   });
   await expect(navigation.getByRole('link')).toHaveText([
     'Overview',
+    'Portfolio',
     'Repositories',
     'Machines',
   ]);
