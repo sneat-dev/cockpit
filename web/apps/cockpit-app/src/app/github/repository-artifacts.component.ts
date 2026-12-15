@@ -52,7 +52,7 @@ import {
       select {
         font: inherit;
         padding: 0.45rem 0.65rem;
-        border: 1px solid currentColor;
+        border: 0;
         border-radius: 0.35rem;
         color: inherit;
         background: var(--ion-background-color, Canvas);

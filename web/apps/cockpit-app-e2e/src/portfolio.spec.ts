@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
@@ -94,7 +95,13 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
   await choice.selectOption({ index: 1 });
   await page.getByLabel('GitHub repository').fill('acme/other');
   await expect(page.getByRole('alert')).toContainText('original record');
+  const verification = page.getByRole('checkbox', {
+    name: /I verified that this differently named folder/,
+  });
+  await verification.check();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByLabel('GitHub repository').fill('acme/sample');
+  await expect(verification).toHaveCount(0);
   const download = async () => {
     const [file] = await Promise.all([
       page.waitForEvent('download'),
@@ -181,8 +188,9 @@ test('reorders the shared focus list by dragging and using buttons, then exports
   const handles = page.locator('ion-reorder');
   await expect(handles).toHaveCount(2);
   await expect(handles.first()).toBeVisible();
-  const a = (await handles.first().boundingBox())!,
-    b = (await handles.last().boundingBox())!;
+  const a = await handles.first().boundingBox(),
+    b = await handles.last().boundingBox();
+  ok(a && b, 'Missing drag handles');
   await page.mouse.move(a.x + 10, a.y + 12);
   await page.mouse.down();
   await page.mouse.move(b.x + 10, b.y + b.height - 3, { steps: 18 });

@@ -22,18 +22,32 @@
 @include meta.load-css('@sneat/components/src/sneat-styles.scss');
 @include meta.load-css('./app/shared/cockpit-workspace.scss');
 
+@include meta.load-css('@fontsource-variable/bricolage-grotesque/index.css');
+@include meta.load-css('@fontsource-variable/inter/index.css');
+
 :root {
   --cockpit-content-max-width: 720px;
-  --cockpit-shell-max-width: 88rem;
-  --cockpit-shell-gutter: clamp(1rem, 3vw, 2.5rem);
+  --cockpit-shell-max-width: 94rem;
+  --cockpit-shell-gutter: clamp(1rem, 4vw, 4rem);
+  --body: 'Inter Variable', system-ui, sans-serif;
+  --heading: 'Bricolage Grotesque Variable', var(--body);
+  --ion-font-family: var(--body);
+  --cockpit-surface: #fffcf8;
+  --cockpit-surface-raised: #f5f1f7;
+  --cockpit-text: #2a1639;
+  --cockpit-text-muted: #65576f;
+  --cockpit-border: #e4dfe7;
+  --cockpit-link: #583bc1;
+  --cockpit-focus: #6141d5;
+  --brand: #98205f;
+  --good: #146848;
+  --risk: #914905;
+  --error: #ac2f19;
+  --selected: #f0ebff;
+  --action: #321740;
+  --on-action: white;
+  --wash: linear-gradient(108deg, #ffebd5, #ffe2ea 51%, #e9e4ff);
   color-scheme: light;
-  --cockpit-surface: #f4f7f8;
-  --cockpit-surface-raised: #fff;
-  --cockpit-text: #192b34;
-  --cockpit-text-muted: #465e68;
-  --cockpit-border: #b7c8ce;
-  --cockpit-link: #134d87;
-  --cockpit-focus: #235d82;
   --paper: var(--cockpit-surface);
   --surface: var(--cockpit-surface-raised);
   --ink: var(--cockpit-text);
@@ -42,18 +56,54 @@
   --line: var(--cockpit-border);
   --field-line: var(--cockpit-text-muted);
 }
-
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --cockpit-surface: #111f26;
-  --cockpit-surface-raised: #192b32;
-  --cockpit-text: #edf5f5;
-  --cockpit-text-muted: #b6cbce;
-  --cockpit-border: #526c74;
-  --cockpit-link: #9dc9ff;
-  --cockpit-focus: #a0e3d5;
+  --cockpit-surface: #19161f;
+  --cockpit-surface-raised: #231f2b;
+  --cockpit-text: #fcf6f1;
+  --cockpit-text-muted: #c0b7cb;
+  --cockpit-border: #42394e;
+  --cockpit-link: #c4aeff;
+  --cockpit-focus: #cdb9ff;
+  --brand: #ff9ccd;
+  --good: #86dfb5;
+  --risk: #ffc17e;
+  --error: #ff9786;
+  --selected: #352d4a;
+  --action: #ffbd9c;
+  --on-action: #30162c;
+  --wash: linear-gradient(108deg, #3e2630, #322039 51%, #27213e);
 }
-
+html body ion-app {
+  --ion-background-color: var(--paper);
+  --ion-text-color: var(--ink);
+  --ion-color-primary: var(--accent);
+  --ion-card-background: var(--surface);
+  --ion-item-background: transparent;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+}
+ion-app :is(h1, h2, h3, ion-card-title, ion-title) {
+  font-family: var(--heading);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+ion-app :focus-visible {
+  outline: 3px solid var(--cockpit-focus);
+  outline-offset: 2px;
+}
+ion-app ion-card {
+  box-shadow: none;
+  border: 0;
+  border-radius: 12px;
+}
+ion-app :is(input, textarea, select) {
+  accent-color: var(--accent);
+}
+[hidden] {
+  display: none !important;
+}
 .cockpit-page-container {
   max-width: var(--cockpit-content-max-width);
   margin: 0 auto;

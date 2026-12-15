@@ -8,6 +8,8 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
   baseURL,
 }) => {
   let saved = false;
+  const selections: unknown[] = [];
+  const forgotten: unknown[] = [];
   let blocked = '';
   const actions: string[] = [];
   async function mock(p: Page) {
@@ -44,17 +46,11 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
         });
       const team = req.spaceId === 'dev';
       if (req.action === 'select') {
-        expect(req).toEqual({
-          spaceId: 'mine',
-          action: 'select',
-          org: 'acme',
-          repo: 'pilot',
-          expectedRepositoryId: '',
-        });
+        selections.push(req);
         saved = true;
       }
       if (req.action === 'forget') {
-        expect(req.expectedRepositoryId).toBe('41');
+        forgotten.push(req.expectedRepositoryId);
         saved = false;
       }
       const source = {
@@ -193,11 +189,23 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
   } finally {
     await mobile.close();
   }
-  page.on('dialog', (d) => d.accept());
+
   await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('button', { name: 'Confirm disconnect' }).click();
   await expect(page.getByLabel('Repository name or URL')).toBeVisible();
+  expect(selections).toEqual([
+    {
+      spaceId: 'mine',
+      action: 'select',
+      org: 'acme',
+      repo: 'pilot',
+      expectedRepositoryId: '',
+    },
+  ]);
+  expect(forgotten).toEqual(['41']);
   expect(saved).toBeFalsy();
 });
+
 test('a late GitHub result cannot replace a local selection', async ({
   page,
 }) => {

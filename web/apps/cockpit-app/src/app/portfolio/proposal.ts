@@ -35,8 +35,7 @@ export function prepare(
     );
   const key = record
     ? record.path
-        .split('/')
-        .pop()!
+        .slice(record.path.lastIndexOf('/') + 1)
         .replace(/\.(md|yaml)$/, '')
     : item.name;
   const p: Proposal = {

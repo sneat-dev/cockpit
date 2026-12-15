@@ -88,10 +88,11 @@ test('signed-in users store the canonical repository identity through their acco
   await stubPublicRepository(page);
   let entries: Array<typeof savedIdentity> = [];
   let writes = 0;
+  const bodies: unknown[] = [];
   await page.route('**/v0/cockpit/preferences/repositories', async (route) => {
     expect(await route.request().headerValue('authorization')).toBeTruthy();
     if (route.request().method() === 'PUT') {
-      expect(route.request().postDataJSON()).toEqual(savedIdentity);
+      bodies.push(route.request().postDataJSON());
       entries = [savedIdentity];
       writes++;
     }
@@ -100,6 +101,7 @@ test('signed-in users store the canonical repository identity through their acco
   await page.goto(canonical);
   await page.getByRole('button', { name: 'Add to repositories' }).click();
   await expect.poll(() => writes).toBe(1);
+  expect(bodies).toEqual([savedIdentity]);
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Remove from repositories' }),

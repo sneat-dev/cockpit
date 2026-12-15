@@ -11,7 +11,6 @@ import {
   CockpitAuthService,
   clearFreshSignIn,
 } from '../auth/cockpit-auth.service';
-import { GitHubAppInstallCardComponent } from '../github/github-app-install-card.component';
 import {
   GitHubAppInstallation,
   GitHubAppService,
@@ -26,7 +25,7 @@ import {
 @Component({
   selector: 'cockpit-profile-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, GitHubConnectComponent, GitHubAppInstallCardComponent],
+  imports: [RouterLink, GitHubConnectComponent],
   template: `
     <main class="profile page-width">
       <header class="profile-header">
@@ -96,8 +95,9 @@ import {
                       track inst.installation_id;
                       let last = $last
                     ) {
-                      <strong>{{ inst.account_login }}</strong
-                      >{{ last ? '' : ', ' }}
+                      <strong>{{ inst.account_login }}</strong>{{
+                        last ? '' : ', '
+                      }}
                     }
                   </p>
                 } @else {
@@ -120,9 +120,6 @@ import {
                 }}
               </a>
             </div>
-            @if (linkedInstallations().length === 0) {
-              <cockpit-github-app-install-card [compact]="true" />
-            }
           </section>
 
           <section class="panel" aria-labelledby="appearance-heading">
@@ -182,7 +179,7 @@ import {
       overflow-y: auto;
       background: var(--cockpit-surface);
       color: var(--cockpit-text);
-      font: 1rem/1.5 system-ui, sans-serif;
+      font: 1rem/1.5 var(--body);
     }
     .profile {
       box-sizing: border-box;
@@ -193,33 +190,110 @@ import {
       display: grid;
       gap: 1.25rem;
     }
-    h1, h2, h3, p, dl { margin: 0; }
-    .profile-header h1 { font-size: clamp(1.7rem, 3vw, 2.2rem); letter-spacing: -.03em; font-weight: 720; }
-    .profile-subtitle, .muted { color: var(--cockpit-text-muted); font-size: .9rem; margin-top: .25rem; }
-    .profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
-    .panel {
-      background: var(--cockpit-surface-raised); border: 1px solid var(--cockpit-border);
-      border-radius: .85rem; padding: 1.25rem; display: grid; gap: .85rem;
+    h1,
+    h2,
+    h3,
+    p,
+    dl {
+      margin: 0;
     }
-    .panel h2 { font-size: 1.1rem; font-weight: 680; }
-    .detail-list { display: grid; gap: .7rem; }
-    .detail-list dt { font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--cockpit-text-muted); }
-    .detail-list dd { margin: .15rem 0 0; font-size: .95rem; overflow-wrap: anywhere; }
-    .provider-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-    .provider-row h3 { font-size: .98rem; font-weight: 650; }
-    .provider-divider { border: 0; border-top: 1px solid var(--cockpit-border); margin: .25rem 0; }
-    .theme-options, .session-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
-    .theme-option, .secondary-action {
-      display: inline-flex; align-items: center; gap: .45rem; min-height: 2.25rem;
-      padding: .4rem .85rem; border-radius: .5rem; border: 1px solid var(--cockpit-border);
-      background: var(--cockpit-surface); color: var(--cockpit-text); font: inherit;
-      font-size: .88rem; font-weight: 600; text-decoration: none; cursor: pointer;
+    .profile-header h1 {
+      font-size: clamp(1.7rem, 3vw, 2.2rem);
+      letter-spacing: -0.03em;
+      font-weight: 720;
+    }
+    .profile-subtitle,
+    .muted {
+      color: var(--cockpit-text-muted);
+      font-size: 0.9rem;
+      margin-top: 0.25rem;
+    }
+    .profile-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+      align-items: start;
+    }
+    .panel {
+      background: var(--cockpit-surface-raised);
+      border: none;
+      border-radius: 0.85rem;
+      padding: 1.25rem;
+      display: grid;
+      gap: 0.85rem;
+    }
+    .panel h2 {
+      font-size: 1.1rem;
+      font-weight: 680;
+    }
+    .detail-list {
+      display: grid;
+      gap: 0.7rem;
+    }
+    .detail-list dt {
+      font-size: 0.78rem;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--cockpit-text-muted);
+    }
+    .detail-list dd {
+      margin: 0.15rem 0 0;
+      font-size: 0.95rem;
+      overflow-wrap: anywhere;
+    }
+    .provider-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .provider-row h3 {
+      font-size: 0.98rem;
+      font-weight: 650;
+    }
+    .provider-divider {
+      border: 0;
+      border-top: 1px solid var(--cockpit-border);
+      margin: 0.25rem 0;
+    }
+    .theme-options,
+    .session-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
+    .theme-option,
+    .secondary-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      min-height: 2.25rem;
+      padding: 0.4rem 0.85rem;
+      border-radius: 0.5rem;
+      border: none;
+      background: var(--cockpit-surface);
+      color: var(--cockpit-text);
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
     }
     .theme-option[aria-pressed='true'] {
-      background: var(--cockpit-text); color: var(--cockpit-surface-raised); border-color: var(--cockpit-text);
+      background: var(--cockpit-text);
+      color: var(--cockpit-surface-raised);
     }
-    .danger-btn:hover { border-color: #c93b2b; color: #c93b2b; }
-    @media (max-width: 760px) { .profile-grid { grid-template-columns: 1fr; } }
+    .danger-btn:hover {
+      background: color-mix(in srgb, var(--error) 10%, var(--paper));
+      color: var(--error);
+    }
+    @media (max-width: 760px) {
+      .profile-grid {
+        grid-template-columns: 1fr;
+      }
+    }
   `,
 })
 export class ProfilePageComponent {

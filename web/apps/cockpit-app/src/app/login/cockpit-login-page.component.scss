@@ -2,38 +2,38 @@
 // the same surfaces, including when the system theme changes mid-session.
 cockpit-login-page {
   color-scheme: light;
-  --ion-background-color: #f3f5f8;
-  --ion-text-color: #182b3d;
-  --ion-text-color-rgb: 24, 43, 61;
-  --ion-card-background: #fff;
+  --ion-background-color: var(--paper);
+  --ion-text-color: var(--ink);
+  --ion-text-color-rgb: 42, 22, 57;
+  --ion-card-background: var(--surface);
   --ion-item-background: var(--ion-card-background);
   --ion-card-color: var(--ion-text-color);
   --ion-item-border-color: #c3ced8;
-  --ion-color-light: #edf1f6;
+  --ion-color-light: var(--surface);
   --ion-color-light-contrast: var(--ion-text-color);
   --ion-color-dark: var(--ion-text-color);
-  --ion-color-medium: #46596c;
-  --ion-color-primary: #164e95;
-  --ion-color-primary-rgb: 22, 78, 149;
+  --ion-color-medium: var(--muted);
+  --ion-color-primary: var(--accent);
+  --ion-color-primary-rgb: 88, 59, 193;
   --ion-color-primary-contrast: #fff;
-  --ion-color-secondary: #006081;
-  --ion-color-tertiary: #544097;
+  --ion-color-secondary: var(--accent);
+  --ion-color-tertiary: var(--brand);
   --ion-color-danger: #a4243c;
 
   html[data-theme='dark'] & {
     color-scheme: dark;
-    --ion-background-color: #1b2532;
-    --ion-text-color: #edf3fa;
-    --ion-text-color-rgb: 237, 243, 250;
-    --ion-card-background: #253242;
+    --ion-background-color: var(--paper);
+    --ion-text-color: var(--ink);
+    --ion-text-color-rgb: 252, 246, 241;
+    --ion-card-background: var(--surface);
     --ion-item-border-color: #586b80;
-    --ion-color-light: #304054;
-    --ion-color-medium: #bdcbdc;
-    --ion-color-primary: #a3caff;
-    --ion-color-primary-rgb: 163, 202, 255;
+    --ion-color-light: var(--surface);
+    --ion-color-medium: var(--muted);
+    --ion-color-primary: var(--accent);
+    --ion-color-primary-rgb: 196, 174, 255;
     --ion-color-primary-contrast: #122335;
-    --ion-color-secondary: #8edbf5;
-    --ion-color-tertiary: #c6baff;
+    --ion-color-secondary: var(--accent);
+    --ion-color-tertiary: var(--brand);
     --ion-color-danger: #ffb6c4;
   }
 

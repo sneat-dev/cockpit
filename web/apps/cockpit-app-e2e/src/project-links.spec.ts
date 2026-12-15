@@ -15,23 +15,25 @@ const files = {
   'portfolio/projects/$records/api.yaml':
     'repository: acme/api\npath: specscore.yaml\nrepositories: [ALEX/demo]',
 };
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/v0/cockpit/spaces', (route) =>
     route.fulfill({ json: { spaces } }),
   );
 });
+
 test('all views can choose and initialize a repository and stay on the selected view', async ({
   page,
 }) => {
   let connected = false;
+  const selections: unknown[] = [];
   await page.route('**/v0/cockpit/github/repositories', (r) =>
     r.fulfill({ json: { repositories: [{ full_name: 'acme/pilot' }] } }),
   );
   await page.route('**/v0/cockpit/portfolio', (route) => {
     const req = route.request().postDataJSON();
     if (req.action === 'select') {
-      expect(req.org).toBe('acme');
-      expect(req.repo).toBe('pilot');
+      selections.push({ org: req.org, repo: req.repo });
       connected = true;
     }
     return route.fulfill({
@@ -68,6 +70,7 @@ test('all views can choose and initialize a repository and stay on the selected 
   await expect(
     page.getByText('acme/docs', { exact: true }).first(),
   ).toBeVisible();
+  expect(selections).toEqual([{ org: 'acme', repo: 'pilot' }]);
   await button('Change repository').click();
   await expect(button('Create new repository')).toBeVisible();
   await page
@@ -76,6 +79,7 @@ test('all views can choose and initialize a repository and stay on the selected 
   await expect(button('Change repository')).toHaveCount(0);
   await expect(button('Develop')).toHaveAttribute('aria-pressed', 'true');
 });
+
 test('directory and owner views show project links, propose a reviewed link and reload after merge', async ({
   page,
 }) => {
@@ -131,13 +135,14 @@ test('directory and owner views show project links, propose a reviewed link and 
   await expect(row.locator('.project-label')).toHaveCount(2);
   expect(reads).toEqual(['mine']);
   await row.getByRole('button', { name: /Repository actions/ }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByText('Assign to a project').click();
-  await expect(dialog.getByRole('radio', { name: /acme\/api/ })).toBeDisabled();
-  await dialog.getByRole('radio', { name: /acme\/docs/ }).check();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const pane = page.getByRole('complementary', { name: 'Repository actions' });
+  await pane.getByText('Assign to a project').click();
+  await expect(pane.getByRole('radio', { name: /acme\/api/ })).toBeDisabled();
+  await pane.getByRole('radio', { name: /acme\/docs/ }).check();
   const [file] = await Promise.all([
     page.waitForEvent('download'),
-    dialog.getByText('Download assignment for Git review').click(),
+    pane.getByText('Download assignment for Git review').click(),
   ]);
   expect(JSON.parse(await readFile(await file.path(), 'utf8'))).toEqual({
     kind: 'Project',
@@ -148,7 +153,7 @@ test('directory and owner views show project links, propose a reviewed link and 
     linkedRepository: 'alex/demo',
     expected: createHash('sha256').update(config).digest('hex'),
   });
-  await expect(dialog.getByText(/takes effect after merge/)).toBeVisible();
+  await expect(pane.getByText(/takes effect after merge/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(row.locator('.project-label')).toHaveCount(2);
   merged = true;
@@ -158,13 +163,11 @@ test('directory and owner views show project links, propose a reviewed link and 
   await expect(row.locator('.project-label')).toHaveCount(3);
   await page.setViewportSize({ width: 390, height: 840 });
   await row.click({ button: 'right' });
-  await expect(dialog.getByText('Assign to a project')).toBeVisible();
-  await dialog.getByText('Assign to a project').click();
-  await expect(
-    dialog.getByRole('radio', { name: /acme\/docs/ }),
-  ).toBeDisabled();
+  await expect(pane.getByText('Assign to a project')).toBeVisible();
+  await pane.getByText('Assign to a project').click();
+  await expect(pane.getByRole('radio', { name: /acme\/docs/ })).toBeDisabled();
   expect(
-    await dialog.evaluate((el) => el.clientWidth >= el.scrollWidth),
+    await pane.evaluate((el) => el.clientWidth >= el.scrollWidth),
   ).toBeTruthy();
   await page.keyboard.press('Escape');
   await page.getByLabel('Portfolio Space').selectOption('team');

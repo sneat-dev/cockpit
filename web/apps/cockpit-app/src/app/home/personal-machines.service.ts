@@ -4,11 +4,25 @@ import { map, of, switchMap } from 'rxjs';
 
 type ViewerSpaces = { spaces: { id: string; personal: boolean }[] };
 type FleetMachine = {
+  wb_version?: string;
+  last_heartbeat_at?: string;
+  snapshot_at?: string;
+  level_note?: string;
+  summary?: {
+    repositories: number;
+    open_pull_requests: number;
+    failing_checks: number;
+    agents_by_state: Record<string, number>;
+  };
+  fleet?: {
+    agents?: { id: string; state: string; kind: string; task?: string }[];
+  };
   machine_id: string;
   name: string;
   os: string;
   arch: string;
   cockpit_state: string;
+  cockpit_error?: string;
   owner: { user_id: string };
 };
 type SpaceFleet = { space: { id: string }; machines: FleetMachine[] };
@@ -59,11 +73,46 @@ export class PersonalMachinesService {
                 platform: [machine.os, machine.arch]
                   .filter(Boolean)
                   .join(' / '),
-                state: machine.cockpit_state,
+                state: machine.cockpit_state || 'unknown',
+                error: machine.cockpit_error,
+                version: machine.wb_version,
+                heartbeat: timestamp(machine.last_heartbeat_at),
+                snapshot: timestamp(machine.snapshot_at),
+                ...snapshotDetails(machine),
               }));
             }),
           );
       }),
     );
   }
+}
+
+function timestamp(value?: string) {
+  return value && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function snapshotDetails(machine: FleetMachine) {
+  const summary = machine.summary;
+  if (
+    !timestamp(machine.snapshot_at) ||
+    machine.level_note === 'snapshot_unreadable' ||
+    !summary ||
+    ![
+      summary.repositories,
+      summary.open_pull_requests,
+      summary.failing_checks,
+    ].every((count) => Number.isSafeInteger(count) && count >= 0)
+  ) {
+    return { summary: undefined, agents: [], states: [] };
+  }
+  const agents = machine.fleet?.agents;
+  return {
+    summary,
+    agents: Array.isArray(agents)
+      ? agents.filter((agent) => agent?.id && agent.state)
+      : [],
+    states: Object.entries(summary.agents_by_state ?? {})
+      .filter(([, n]) => Number.isSafeInteger(n) && n >= 0)
+      .map(([name, count]) => ({ name, count })),
+  };
 }

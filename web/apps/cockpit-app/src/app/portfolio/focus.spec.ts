@@ -36,11 +36,13 @@ describe('In focus', () => {
     f.load(db);
     expect(f.root()).toBe('');
     f.select('work/org/a');
-    const website = items.find((i) => i.kind === 'Website')!;
+    const website = items.find((i) => i.kind === 'Website');
+    const docs = f.options().get('project/docs');
+    if (!website || !docs) throw new Error('Missing focus fixture');
     expect(website.unlinked).toBeFalsy();
     expect(f.options().get('project/other')?.unlinked).toBe(true);
     expect(f.linkedPriority(website)).toBe(1);
-    expect(f.linkedPriority(f.options().get('project/docs')!)).toBe(1);
+    expect(f.linkedPriority(docs)).toBe(1);
     f.move(1, 0);
     expect(f.linkedPriority(website)).toBe(2);
     expect(f.dirty()).toBe(true);

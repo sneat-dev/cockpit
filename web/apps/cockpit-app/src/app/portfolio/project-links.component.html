@@ -31,7 +31,7 @@
     Refresh projects
   </button>
 </div>
-<dialog #actions aria-labelledby="project-title" (cancel)="reset()">
+<ng-template #actions>
   <div class="top">
     <strong id="project-title">{{ repo() }}</strong>
     <button
@@ -165,4 +165,4 @@
       <a routerLink="/portfolio" (click)="close()">Open Portfolio</a>
     }
   }
-</dialog>
+</ng-template>

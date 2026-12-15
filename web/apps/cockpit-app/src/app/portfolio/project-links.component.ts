@@ -5,7 +5,7 @@ import {
   resource,
   signal,
   viewChild,
-  ElementRef,
+  TemplateRef,
   ChangeDetectionStrategy,
   effect,
 } from '@angular/core';
@@ -123,9 +123,8 @@ export class ProjectLinksComponent {
   protected readonly failed = computed(
     () => !!this.spaces.error() || !!this.portfolio.error(),
   );
-  protected readonly dialog =
-    viewChild.required<ElementRef<HTMLDialogElement>>('actions');
-  protected readonly repo = signal('');
+  readonly actions = viewChild.required<TemplateRef<unknown>>('actions');
+  readonly repo = signal('');
   protected readonly assigning = signal(false);
   protected readonly selected = signal('');
   protected readonly query = signal('');
@@ -191,7 +190,6 @@ export class ProjectLinksComponent {
     } catch {
       return;
     }
-    this.dialog().nativeElement.showModal();
   }
   protected reset() {
     this.repo.set('');
@@ -200,8 +198,7 @@ export class ProjectLinksComponent {
     this.query.set('');
     this.downloaded.set(false);
   }
-  protected close() {
-    this.dialog().nativeElement.close();
+  close() {
     this.reset();
   }
   protected refresh() {
