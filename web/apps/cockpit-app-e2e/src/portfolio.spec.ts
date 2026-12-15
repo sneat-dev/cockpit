@@ -94,7 +94,13 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
   await choice.selectOption({ index: 1 });
   await page.getByLabel('GitHub repository').fill('acme/other');
   await expect(page.getByRole('alert')).toContainText('original record');
+  const verification = page.getByRole('checkbox', {
+    name: /I verified that this differently named folder/,
+  });
+  await verification.check();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByLabel('GitHub repository').fill('acme/sample');
+  await expect(verification).toHaveCount(0);
   const download = async () => {
     const [file] = await Promise.all([
       page.waitForEvent('download'),

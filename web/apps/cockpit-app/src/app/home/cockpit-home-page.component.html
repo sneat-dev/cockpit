@@ -10,7 +10,7 @@
             {{ rows().length }}
             {{ rows().length === 1 ? 'machine' : 'machines' }} ·
             @if (reportedCount()) {
-              {{ reportedCount() }} reported
+              {{ reportedCount() }} last reported
               {{ reportedCount() === 1 ? 'agent' : 'agents' }}
             } @else {
               No agent reports
@@ -113,13 +113,25 @@
                         >{{ m.name
                         }}<small
                           >{{ m.state }} ·
-                          {{
-                            m.summary
-                              ? m.summary.failing_checks +
-                                ' failing checks at last snapshot'
-                              : 'Snapshot unavailable'
-                          }}</small
-                        ></span
+                          @if (m.error) {
+                            {{ m.error }}
+                          } @else if (!m.summary) {
+                            Snapshot unavailable
+                          } @else if (m.summary.failing_checks > 0) {
+                            {{ m.summary.failing_checks }} failing
+                            {{
+                              m.summary.failing_checks === 1
+                                ? 'check'
+                                : 'checks'
+                            }}
+                            at last snapshot
+                          } @else if (m.state === 'revoked') {
+                            Connection revoked
+                          } @else {
+                            Last heartbeat
+                            {{ (m.heartbeat | date: 'short') || 'unavailable' }}
+                          }
+                        </small></span
                       ><span>›</span>
                     </button>
                   } @empty {
@@ -209,7 +221,11 @@
                           >{{ a.machine.name }} · {{ a.machine.state }} ·
                           {{ a.machine.snapshot | date: 'short' }}</small
                         ></span
-                      ><small>{{ a.state }}</small>
+                      ><small>{{
+                        a.machine.state === 'online'
+                          ? a.state
+                          : 'Last seen ' + a.state
+                      }}</small>
                     </button>
                   } @empty {
                     <p>
@@ -351,7 +367,7 @@
         </div>
         @switch (detail()) {
           @case ('new-session') {
-            <h2>New session</h2>
+            <h2>New session note</h2>
             <p>
               Visible to anyone using this browser profile. Agent dispatch is
               coming soon.
@@ -503,6 +519,9 @@
                 Last heartbeat ·
                 {{ (m.heartbeat | date: 'medium') || 'Unavailable' }}
               </p>
+              @if (m.error) {
+                <p class="risk">{{ m.error }}</p>
+              }
               @if (m.state !== 'online') {
                 <p class="risk">
                   Current activity is unknown. Check the connection on this
@@ -536,7 +555,8 @@
                 @for (a of agents(); track a.key) {
                   @if (a.machine === m) {
                     <button class="entry" (click)="show(a.key)">
-                      {{ a.task || a.kind }} <small>{{ a.state }} ›</small>
+                      {{ a.task || a.kind || a.id }}
+                      <small>{{ a.state }} ›</small>
                     </button>
                   }
                 }
@@ -554,9 +574,14 @@
                 ><a routerLink="/repositories">Browse repositories →</a>
               </div>
             } @else if (agent(); as a) {
-              <h2>{{ a.task || a.kind }}</h2>
+              <h2>{{ a.task || a.kind || a.id }}</h2>
+              @if (a.machine.state !== 'online') {
+                <p class="risk">
+                  Current activity is unknown. This is the last reported state.
+                </p>
+              }
               <p>
-                {{ a.kind }} · {{ a.state }} at
+                {{ a.kind || 'Agent' }} · {{ a.state }} at
                 {{ a.machine.snapshot | date: 'medium' }}
               </p>
               <button (click)="show('machine-' + a.machine.id)">

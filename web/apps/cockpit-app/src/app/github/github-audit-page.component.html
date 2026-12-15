@@ -655,6 +655,7 @@
             <aside
               class="inspector"
               cockpitDetail
+              [paneKey]="links.repo()"
               aria-label="Repository actions"
               (dismiss)="links.close()"
             >
@@ -664,6 +665,7 @@
             <aside
               class="inspector"
               cockpitDetail
+              [paneKey]="repoKey(r)"
               aria-label="Repository branches"
               (dismiss)="repo.set(undefined)"
             >

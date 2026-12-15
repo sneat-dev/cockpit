@@ -239,9 +239,12 @@ export class CockpitHomePageComponent {
   protected readonly counts = computed<Record<string, string | number>>(() => ({
     'Needs attention': this.machines.hasValue()
       ? this.alerts().length + this.attentionItems().length
-      : '—',
+      : this.attentionItems().length || '—',
     Blockers: 'Coming soon',
-    Sessions: this.reportedCount() || '—',
+    Sessions:
+      this.machines.hasValue() && this.rows().every((m) => m.summary)
+        ? this.reportedCount()
+        : this.reportedCount() || '—',
     'My machines': this.machineCount() ?? '—',
     Repositories: this.orgCount() ?? 'GitHub',
     Efforts: this.activeEffortsCount(),
@@ -298,15 +301,16 @@ export class CockpitHomePageComponent {
       0,
     ),
   );
-  private entered = false;
+  private returning = false;
   ionViewWillEnter() {
-    if (this.entered) {
+    if (this.returning) {
       this.machines.reload();
       this.appInstallations.reload();
     }
-    this.entered = true;
+    this.returning = false;
   }
   ionViewWillLeave() {
+    this.returning = true;
     this.detail.set('');
   }
 

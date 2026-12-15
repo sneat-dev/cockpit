@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { CockpitHomePageComponent } from './cockpit-home-page.component';
@@ -33,5 +38,12 @@ import { CockpitHomePageComponent } from './cockpit-home-page.component';
   styleUrl: './machines-page.component.scss',
 })
 export class MachinesPageComponent {
+  private readonly workspace = viewChild(CockpitHomePageComponent);
+  ionViewWillEnter() {
+    this.workspace()?.ionViewWillEnter();
+  }
+  ionViewWillLeave() {
+    this.workspace()?.ionViewWillLeave();
+  }
   protected readonly status = inject(CockpitAuthService).status;
 }

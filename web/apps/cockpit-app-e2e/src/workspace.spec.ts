@@ -54,6 +54,8 @@ test('summaries and details reflect the available fleet snapshot', async ({
   await expect(list).toBeVisible();
   await expect(pane.getByText(/Current activity is unknown/)).toBeVisible();
   await expect(pane.getByText('Failing checks')).toContainText('2');
+  await pane.getByRole('button', { name: /Review changes 1/ }).click();
+  await expect(pane.getByText(/Current activity is unknown/)).toBeVisible();
   await list.getByRole('button', { name: /Laptop/ }).click();
   await expect(pane.getByText(/Snapshot unavailable/)).toBeVisible();
   await expect(pane.getByText('Failing checks')).toHaveCount(0);
@@ -106,4 +108,16 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
       .getByRole('region', { name: 'History' })
       .getByText('Update documentation'),
   ).toBeVisible();
+});
+
+test('Machines refreshes after returning from Connect', async ({ page }) => {
+  await page.goto('/machines');
+  await expect(page.getByRole('button', { name: /Studio/ })).toBeVisible();
+  await page.getByTestId('home-connect-link').click();
+  await expect(page).toHaveURL(/\/connect$/);
+  await page.route('**/v0/cockpit/spaces/me/fleet', (route) =>
+    route.fulfill({ json: { space: { id: 'me' }, machines: [] } }),
+  );
+  await page.goBack();
+  await expect(page.getByText('No machines connected yet.')).toBeVisible();
 });

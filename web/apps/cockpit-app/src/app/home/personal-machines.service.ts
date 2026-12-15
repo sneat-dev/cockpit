@@ -22,6 +22,7 @@ type FleetMachine = {
   os: string;
   arch: string;
   cockpit_state: string;
+  cockpit_error?: string;
   owner: { user_id: string };
 };
 type SpaceFleet = { space: { id: string }; machines: FleetMachine[] };
@@ -73,6 +74,7 @@ export class PersonalMachinesService {
                   .filter(Boolean)
                   .join(' / '),
                 state: machine.cockpit_state || 'unknown',
+                error: machine.cockpit_error,
                 version: machine.wb_version,
                 heartbeat: timestamp(machine.last_heartbeat_at),
                 snapshot: timestamp(machine.snapshot_at),

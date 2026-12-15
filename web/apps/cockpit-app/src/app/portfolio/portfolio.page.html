@@ -122,8 +122,7 @@
                       {{
                         listing()
                           ? 'Loading repositories…'
-                          : 'Choose existing
-              repository'
+                          : 'Choose existing repository'
                       }}
                     </button>
                     <button
@@ -219,8 +218,7 @@
                       {{
                         space()?.id
                           ? 'Use for this Space'
-                          : 'Create Personal Space and
-              connect'
+                          : 'Create Personal Space and connect'
                       }}
                     </button>
                   </div>
@@ -715,11 +713,15 @@
         <aside
           class="inspector"
           cockpitDetail
+          [paneKey]="selected()?.id || report()"
           (dismiss)="resetSelection()"
           aria-label="Portfolio details"
         >
           @if (report()) {
             <section>
+              <button type="button" (click)="resetSelection()">
+                ← Back to list
+              </button>
               <h2>Draft decisions</h2>
               <p>
                 Private working notes. Copy only what the recipient may see.
@@ -783,10 +785,7 @@
                   }
                   @if (
                     confirmedCheckout() ||
-                    proposal().error?.includes(
-                      'custom
-          checkout'
-                    )
+                    proposal().error?.includes('custom checkout')
                   ) {
                     <label
                       ><input
@@ -843,9 +842,6 @@
                   }
                 }
               }
-              <button type="button" (click)="resetSelection()">
-                Back to list
-              </button>
             </section>
           } @else if (selected(); as item) {
             <section>
@@ -966,8 +962,7 @@
                   <label
                     >{{
                       action() === 'Revisit'
-                        ? 'What new evidence changes the
-            decision?'
+                        ? 'What new evidence changes the decision?'
                         : 'Reason for this decision'
                     }}
                     <textarea
@@ -1022,8 +1017,7 @@
                       ? 'Remove draft'
                       : responsibility() === 'Excluded'
                         ? 'Exclude for session'
-                        : 'Stage
-              decision'
+                        : 'Stage decision'
                   }}
                 </button>
                 <button type="button" (click)="resetSelection()">Cancel</button>

@@ -36,7 +36,8 @@ import { reviewSpecs, type ReviewChoice } from './github-spec-review';
         max-width: 100%;
         padding: 0.45rem;
         color: inherit;
-        background: var(--ion-background-color, Canvas);
+        background: var(--surface);
+        box-shadow: inset 0 -2px var(--accent);
         border: 0;
         border-radius: 0.35rem;
       }

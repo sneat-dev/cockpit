@@ -3,6 +3,8 @@ import {
   ElementRef,
   OnDestroy,
   inject,
+  input,
+  effect,
   output,
 } from '@angular/core';
 import { Router, NavigationStart } from '@angular/router';
@@ -20,6 +22,7 @@ export class DetailPaneDirective implements OnDestroy {
     inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly router = inject(Router);
   private readonly previous = document.activeElement;
+  readonly paneKey = input<unknown>();
   private readonly mobile = matchMedia('(max-width: 899px)');
   private readonly key = crypto.randomUUID();
   private readonly url = location.href;
@@ -66,6 +69,10 @@ export class DetailPaneDirective implements OnDestroy {
     }
   };
   constructor() {
+    effect(() => {
+      this.paneKey();
+      this.element.scrollTop = 0;
+    });
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       if (
         event instanceof NavigationStart &&

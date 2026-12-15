@@ -284,10 +284,9 @@ import {
     .theme-option[aria-pressed='true'] {
       background: var(--cockpit-text);
       color: var(--cockpit-surface-raised);
-      border-color: var(--cockpit-text);
     }
     .danger-btn:hover {
-      border-color: var(--error);
+      background: color-mix(in srgb, var(--error) 10%, var(--paper));
       color: var(--error);
     }
     @media (max-width: 760px) {

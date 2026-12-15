@@ -106,13 +106,12 @@ cockpit-github-audit-page {
   .org-pill:hover,
   .branches-btn:hover,
   .secondary-btn:hover {
-    border-color: var(--accent);
     color: var(--accent);
   }
   .org-pill[aria-pressed='true'] {
     background: var(--ink);
     color: var(--surface);
-    border-color: var(--ink);
+
     font-weight: 650;
   }
   .tab-count,
@@ -139,7 +138,7 @@ cockpit-github-audit-page {
     color: #192b34;
   }
   .org-pager {
-    border-style: dashed;
+    color: var(--accent);
   }
   .search-field {
     flex: 1 1 16rem;
@@ -171,7 +170,6 @@ cockpit-github-audit-page {
   .toggle-btn[aria-pressed='true'],
   .branches-btn[aria-pressed='true'],
   .secondary-btn[aria-pressed='true'] {
-    border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 12%, var(--surface));
     color: var(--ink);
     font-weight: 660;
@@ -200,8 +198,8 @@ cockpit-github-audit-page {
     color: var(--muted);
   }
   .inline-error {
-    border-color: color-mix(in srgb, #c93b2b 50%, var(--line));
-    color: var(--ink);
+    color: var(--error);
+    background: color-mix(in srgb, var(--error) 8%, var(--paper));
   }
   .org-group,
   .panel,
