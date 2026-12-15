@@ -1,492 +1,690 @@
 <main class="overview page-width">
   <header class="overview-header">
-    <div class="overview-title-group">
-      <h1 id="home-title">Overview</h1>
-      <p class="overview-summary" aria-label="Workspace summary">
-        <span [class.summary-alert]="attentionCount() > 0">
-          {{ attentionCount() }} needs attention
-        </span>
-        <span aria-hidden="true">·</span>
-        <span>{{ activeEffortsCount() }} active efforts</span>
-        <span aria-hidden="true">·</span>
-        <span>{{ activeSessionsCount() }} active sessions</span>
-        <span aria-hidden="true">·</span>
-        <span>
-          @if (machineCount(); as count) {
-            {{ count }} {{ count === 1 ? 'machine' : 'machines' }}
-          } @else if (machineCount() === 0) {
-            0 machines
+    <div>
+      <h1>{{ machinesOnly() ? 'Machines' : 'Overview' }}</h1>
+      <p class="meta">
+        @if (machines.hasValue()) {
+          @if (!rows().length) {
+            Connect a machine to start monitoring your workspace.
           } @else {
-            machines…
+            {{ rows().length }}
+            {{ rows().length === 1 ? 'machine' : 'machines' }} ·
+            @if (reportedCount()) {
+              {{ reportedCount() }} reported
+              {{ reportedCount() === 1 ? 'agent' : 'agents' }}
+            } @else {
+              No agent reports
+            }
           }
-        </span>
-        @if (orgCount(); as count) {
-          <span aria-hidden="true">·</span>
-          <span>{{ count }} {{ count === 1 ? 'org' : 'orgs' }}</span>
+        } @else {
+          {{
+            machines.error()
+              ? 'Machine status unavailable'
+              : 'Checking machines…'
+          }}
         }
       </p>
     </div>
+    <div class="tools">
+      <button (click)="show('chat')">AI chat <small>Coming soon</small></button>
+      @if (machinesOnly() || machineCount() === 0) {
+        <a
+          class="primary-action"
+          data-testid="home-connect-link"
+          aria-label="Connect machine"
+          routerLink="/connect"
+          >+ Connect machine</a
+        >
+      } @else {
+        <button class="primary-action" (click)="openNewSession()">
+          + New session note
+        </button>
+      }
+    </div>
   </header>
-
-  <div class="dashboard-grid">
-    <div class="primary-column">
-      <section class="panel" aria-labelledby="attention-heading">
-        <header class="panel-header">
-          <div>
-            <h2 id="attention-heading">Needs attention</h2>
-            <p class="panel-subtitle">
-              Setup gaps, blockers, and items waiting on your input.
-            </p>
-          </div>
-          <span
-            class="count-badge"
-            [class.count-badge-alert]="attentionCount() > 0"
+  @if (localError()) {
+    <p role="alert">
+      Browser storage unavailable. Changes will be lost on reload.
+    </p>
+  }
+  <div class="split">
+    <div class="queue">
+      <div class="toolbar">
+        <div class="modes" role="group" aria-label="List display">
+          <button
+            [attr.aria-pressed]="!one() && !folded().length"
+            (click)="mode(false)"
           >
-            {{ attentionCount() }}
-          </span>
-        </header>
-
-        @if (attentionItems().length) {
-          <ul class="attention-list">
-            @for (item of attentionItems(); track item.id) {
-              <li class="attention-item">
-                <span
-                  class="severity-dot"
-                  [class.severity-action]="item.severity === 'action'"
-                  aria-hidden="true"
-                ></span>
-                <div class="attention-body">
-                  <h3>{{ item.title }}</h3>
-                  <p>{{ item.description }}</p>
-                </div>
-                @if (item.external) {
-                  <a
-                    class="secondary-action"
-                    [href]="item.ctaLink"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {{ item.ctaLabel }}
-                  </a>
-                } @else {
-                  <a class="secondary-action" [routerLink]="item.ctaLink">
-                    {{ item.ctaLabel }}
-                  </a>
-                }
-              </li>
-            }
-          </ul>
-        } @else {
-          <div class="all-clear" role="status">
-            <span class="clear-dot" aria-hidden="true"></span>
-            <p>All clear — nothing needs your attention right now.</p>
-          </div>
-        }
-      </section>
-
-      <section class="panel" aria-labelledby="sessions-heading">
-        <header class="panel-header">
-          <div>
-            <h2 id="sessions-heading">Active sessions</h2>
-            <p class="panel-subtitle">
-              Running agent and workstation sessions discovered by
-              <code>wb</code>.
-            </p>
-          </div>
-          <div class="panel-header-actions">
-            <span class="count-badge">{{ activeSessionsCount() }}</span>
+            Expand all
+          </button>
+          <button [attr.aria-pressed]="one()" (click)="mode(true)">
+            One at a time
+          </button>
+        </div>
+        <button class="mobile-summary" (click)="show('summary')">
+          Summary
+        </button>
+      </div>
+      @for (group of groups(); track group) {
+        <section [attr.aria-label]="group">
+          <h2 [attr.aria-label]="group">
             <button
-              type="button"
-              class="card-add-btn"
-              data-testid="new-session-button"
-              (click)="openNewSession()"
+              class="group"
+              [attr.aria-expanded]="expanded(group)"
+              [attr.aria-label]="group"
+              (click)="toggleGroup(group)"
             >
-              <span aria-hidden="true">+</span> New session
+              <svg
+                class="caret"
+                width="16"
+                height="16"
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+              >
+                <path
+                  d="M6 3.5 10.5 8 6 12.5"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  fill="none"
+                /></svg
+              >{{ group }}
+              <small>{{ counts()[group] }}</small>
             </button>
-          </div>
-        </header>
-
-        @if (creatingSession()) {
-          <form class="effort-form" (submit)="startSession($event)">
-            <label class="effort-field">
-              <span>Session goal</span>
-              <input
-                #sessionGoalInput
-                type="text"
-                required
-                placeholder="e.g. Audit open PRs on sneat-dev/cockpit"
-                [value]="draftSessionGoal()"
-                (input)="onDraftSessionGoal($event)"
-              />
-            </label>
-            <div class="session-form-row">
+          </h2>
+          @if (expanded(group)) {
+            <div class="items">
+              @switch (group) {
+                @case ('Needs attention') {
+                  @if (machines.error()) {
+                    <p role="alert">
+                      Couldn’t check your machines.
+                      <button (click)="machines.reload()">Retry</button>
+                    </p>
+                  }
+                  @for (m of alerts(); track m.id) {
+                    <button
+                      class="entry"
+                      [attr.aria-pressed]="m === machine()"
+                      (click)="show('machine-' + m.id)"
+                    >
+                      <span class="dot warn"></span
+                      ><span
+                        >{{ m.name
+                        }}<small
+                          >{{ m.state }} ·
+                          {{
+                            m.summary
+                              ? m.summary.failing_checks +
+                                ' failing checks at last snapshot'
+                              : 'Snapshot unavailable'
+                          }}</small
+                        ></span
+                      ><span>›</span>
+                    </button>
+                  } @empty {
+                    @if (machineCount()) {
+                      <p>No machine alerts in the latest reports.</p>
+                    }
+                  }
+                  @if (attentionItems().length) {
+                    <small class="label">Setup</small>
+                    @for (item of attentionItems(); track item.id) {
+                      <button
+                        class="entry"
+                        [attr.aria-pressed]="item === setup()"
+                        (click)="show(item.id)"
+                      >
+                        <span>{{ item.title }}</span><span>›</span>
+                      </button>
+                    }
+                  }
+                  @if (appInstallations.error()) {
+                    <p>
+                      GitHub App status unavailable.
+                      <button (click)="appInstallations.reload()">Retry</button>
+                    </p>
+                  }
+                }
+                @case ('Blockers') {
+                  <p>
+                    Questions that stop work and need your decision will appear
+                    here.
+                  </p>
+                }
+                @case ('My machines') {
+                  @if (machines.error()) {
+                    <p>
+                      Machine list unavailable.
+                      <button (click)="machines.reload()">Retry</button>
+                    </p>
+                  } @else if (machines.hasValue()) {
+                    @for (m of rows(); track m.id) {
+                      <button
+                        class="entry"
+                        [attr.aria-pressed]="m === machine()"
+                        (click)="show('machine-' + m.id)"
+                      >
+                        <span
+                          class="dot"
+                          [class.warn]="m.state !== 'online'"
+                        ></span
+                        ><span
+                          >{{ m.name }}<small>{{ m.platform }}</small></span
+                        ><small>{{ m.state }}</small>
+                      </button>
+                    } @empty {
+                      <p>No machines connected yet.</p>
+                    }
+                  } @else {
+                    <p role="status">Loading your machines…</p>
+                  }
+                  <div class="tools">
+                    @if (!machinesOnly() && machineCount() !== 0) {
+                      <a
+                        routerLink="/connect"
+                        data-testid="home-connect-link"
+                        aria-label="Connect machine"
+                        >+ Connect machine</a
+                      >
+                    }
+                    <button
+                      (click)="machines.reload()"
+                      [disabled]="machines.isLoading()"
+                    >
+                      Refresh machines
+                    </button>
+                  </div>
+                }
+                @case ('Sessions') {
+                  @for (a of agents(); track a.key) {
+                    <button
+                      class="entry"
+                      [attr.aria-pressed]="agent() === a"
+                      (click)="show(a.key)"
+                    >
+                      <span
+                        >{{ a.task || a.kind || a.id
+                        }}<small
+                          >{{ a.machine.name }} · {{ a.machine.state }} ·
+                          {{ a.machine.snapshot | date: 'short' }}</small
+                        ></span
+                      ><small>{{ a.state }}</small>
+                    </button>
+                  } @empty {
+                    <p>
+                      {{
+                        machines.isLoading()
+                          ? 'Loading reports…'
+                          : 'No individual agent reports available.'
+                      }}
+                    </p>
+                  }
+                  @if (reportedCount() > agents().length) {
+                    <p>
+                      Some machines only share totals. Select a machine for
+                      counts by state.
+                    </p>
+                  }
+                  <details>
+                    <summary>Session controls · Coming soon</summary>
+                    <p>
+                      Dispatch, steer, abort and move between machines will be
+                      available when Workbench supports remote actions.
+                    </p>
+                  </details>
+                  @if (!machinesOnly()) {
+                    @if (sessions().length) {
+                      <small class="label">Browser notes</small>
+                    }
+                    @for (s of sessions(); track s.id) {
+                      <button
+                        class="entry"
+                        [attr.aria-pressed]="session() === s"
+                        (click)="show(s.id)"
+                      >
+                        <span
+                          >{{ s.goal
+                          }}<small>{{ s.agent }} · {{ s.repo }}</small></span
+                        ><small>{{
+                          s.status === 'running' ? 'Open' : 'Closed'
+                        }}</small>
+                      </button>
+                    }
+                    @if (machineCount() === 0) {
+                      <button (click)="openNewSession()">
+                        + New session note
+                      </button>
+                    }
+                  }
+                }
+                @case ('Repositories') {
+                  @if (githubAccount.error() || githubOrgs.error()) {
+                    <p>Couldn’t load all organizations.</p>
+                  }
+                  @if (githubAccount.isLoading() || githubOrgs.isLoading()) {
+                    <p>Loading GitHub accounts…</p>
+                  }
+                  @for (space of githubSpaces(); track space.login) {
+                    <a
+                      class="entry"
+                      routerLink="/repositories"
+                      [queryParams]="{ org: space.login }"
+                      ><span>{{ space.login }}</span
+                      ><small>{{ space.kind }} ↗</small></a
+                    >
+                  }
+                  @if (linkedInstallations().length) {
+                    <cockpit-github-app-install-card
+                      [compact]="true"
+                      [installations]="linkedInstallations()"
+                    />
+                  }
+                  <div class="tools">
+                    <a
+                      data-testid="github-audit-link"
+                      routerLink="/repositories"
+                      >Browse repositories →</a
+                    ><a routerLink="/onboarding">Discover projects →</a>
+                  </div>
+                  <details>
+                    <summary>Open a public repository</summary>
+                    <cockpit-public-repository-entry
+                      class="compact"
+                      [signedIn]="true"
+                      fieldId="home-repository"
+                    />
+                    <cockpit-public-demo-repositories />
+                  </details>
+                }
+                @case ('History') {
+                  @for (h of history(); track h.id) {
+                    <button class="entry" (click)="show(h.id)">
+                      <span
+                        >{{ h.title
+                        }}<small>{{ h.kind }} · Created locally</small></span
+                      ><small>{{ h.at | date: 'short' }}</small>
+                    </button>
+                  }
+                  <p>Blocker and decision history is coming soon.</p>
+                }
+                @default {
+                  @for (
+                    item of group === 'Efforts' ? efforts() : epics();
+                    track item.id
+                  ) {
+                    <button
+                      class="entry"
+                      [attr.aria-pressed]="work() === item"
+                      (click)="show(item.id)"
+                    >
+                      <span
+                        >{{ item.title }}<small>{{ item.scope }}</small></span
+                      ><small>{{ item.status }}</small>
+                    </button>
+                  }
+                  @if (group === 'Efforts') {
+                    <button (click)="openNewEffort()">+ New effort</button>
+                  } @else {
+                    <button (click)="openNewEpic()">+ New epic</button>
+                  }
+                }
+              }
+            </div>
+          }
+        </section>
+      }
+    </div>
+    @if (detail()) {
+      <aside
+        class="inspector"
+        cockpitDetail
+        #inspector
+        (dismiss)="show('')"
+        aria-label="Details"
+      >
+        <div class="pane-head">
+          <small class="label">Details</small
+          ><button aria-label="Close details" (click)="show('')">
+            Close ×
+          </button>
+        </div>
+        @switch (detail()) {
+          @case ('new-session') {
+            <h2>New session</h2>
+            <p>
+              Visible to anyone using this browser profile. Agent dispatch is
+              coming soon.
+            </p>
+            <form class="effort-form" (submit)="startSession($event)">
               <label class="effort-field">
-                <span>Repository (optional)</span>
+                <span>Session goal</span>
                 <input
+                  #sessionGoalInput
                   type="text"
-                  placeholder="e.g. sneat-dev/cockpit"
-                  [value]="draftSessionRepo()"
-                  (input)="onDraftSessionRepo($event)"
+                  required
+                  placeholder="e.g. Audit open PRs on sneat-dev/cockpit"
+                  [value]="draftSessionGoal()"
+                  (input)="onDraftSessionGoal($event)"
+                />
+              </label>
+              <div class="session-form-row">
+                <label class="effort-field">
+                  <span>Repository (optional)</span>
+                  <input
+                    type="text"
+                    placeholder="e.g. sneat-dev/cockpit"
+                    [value]="draftSessionRepo()"
+                    (input)="onDraftSessionRepo($event)"
+                  />
+                </label>
+                <label class="effort-field">
+                  <span>Agent</span>
+                  <select
+                    [value]="draftSessionAgent()"
+                    (change)="onDraftSessionAgent($event)"
+                  >
+                    @for (agent of sessionAgents; track agent) {
+                      <option [value]="agent">{{ agent }}</option>
+                    }
+                  </select>
+                </label>
+              </div>
+              <div class="effort-form-actions">
+                <button type="submit" class="primary-action">
+                  Save session note
+                </button>
+                <button
+                  type="button"
+                  class="secondary-action"
+                  (click)="cancelNewSession()"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          }
+          @case ('new-effort') {
+            <h2>New effort</h2>
+            <p>Visible to anyone using this browser profile.</p>
+            <form class="effort-form" (submit)="createEffort($event)">
+              <label class="effort-field">
+                <span>Effort title</span>
+                <input
+                  #effortTitleInput
+                  type="text"
+                  required
+                  placeholder="e.g. Improve GitHub sign-in flow"
+                  [value]="draftEffortTitle()"
+                  (input)="onDraftTitle($event)"
                 />
               </label>
               <label class="effort-field">
-                <span>Agent</span>
-                <select
-                  [value]="draftSessionAgent()"
-                  (change)="onDraftSessionAgent($event)"
-                >
-                  @for (agent of sessionAgents; track agent) {
-                    <option [value]="agent">{{ agent }}</option>
-                  }
-                </select>
+                <span>Repository or scope (optional)</span>
+                <input
+                  type="text"
+                  placeholder="e.g. sneat-dev/cockpit"
+                  [value]="draftEffortScope()"
+                  (input)="onDraftScope($event)"
+                />
               </label>
-            </div>
-            <div class="effort-form-actions">
-              <button type="submit" class="primary-action">Start session</button>
-              <button
-                type="button"
-                class="secondary-action"
-                (click)="cancelNewSession()"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        }
-
-        @if (sessions().length) {
-          <ul class="effort-list">
-            @for (session of sessions(); track session.id) {
-              <li
-                class="effort-item"
-                [class.effort-done]="session.status === 'ended'"
-              >
-                <div class="effort-body">
-                  <h3>{{ session.goal }}</h3>
-                  <span class="effort-scope">
-                    {{ session.agent
-                    }}{{ session.repo ? ' · ' + session.repo : '' }}
-                  </span>
-                </div>
+              <div class="effort-form-actions">
+                <button type="submit" class="primary-action">
+                  Create effort
+                </button>
                 <button
                   type="button"
-                  class="secondary-action effort-status-btn"
-                  (click)="toggleSessionStatus(session.id)"
+                  class="secondary-action"
+                  (click)="cancelNewEffort()"
                 >
-                  {{ session.status === 'running' ? 'Running' : 'Ended' }}
+                  Cancel
                 </button>
-              </li>
-            }
-          </ul>
-        } @else if (!creatingSession()) {
-          <div class="empty-state">
-            <h3>No active sessions reported</h3>
+              </div>
+            </form>
+          }
+          @case ('new-epic') {
+            <h2>New epic</h2>
+            <p>Visible to anyone using this browser profile.</p>
+            <form class="effort-form" (submit)="createEpic($event)">
+              <label class="effort-field">
+                <span>Epic title</span>
+                <input
+                  #epicTitleInput
+                  type="text"
+                  required
+                  placeholder="e.g. Sneat Dev MVP"
+                  [value]="draftEpicTitle()"
+                  (input)="onDraftEpicTitle($event)"
+                />
+              </label>
+              <label class="effort-field">
+                <span>Repositories or scope (optional)</span>
+                <input
+                  type="text"
+                  placeholder="e.g. sneat-dev/*"
+                  [value]="draftEpicScope()"
+                  (input)="onDraftEpicScope($event)"
+                />
+              </label>
+              <div class="effort-form-actions">
+                <button type="submit" class="primary-action">
+                  Create epic
+                </button>
+                <button
+                  type="button"
+                  class="secondary-action"
+                  (click)="cancelNewEpic()"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          }
+          @case ('summary') {
+            <ng-container *ngTemplateOutlet="summary" />
+          }
+          @case ('chat') {
+            <h2>AI chat</h2>
             <p>
-              Start a session here, or connect a workstation running
-              <code>wb</code> so Claude Code, Codex, OpenCode, and Antigravity
-              sessions appear automatically.
+              Coming soon. Asking questions about your workspace and steering
+              agents from chat are unavailable.
             </p>
-            <div class="empty-actions">
-              <button
-                type="button"
-                class="primary-action"
-                (click)="openNewSession()"
-              >
-                <span aria-hidden="true">+</span> New session
-              </button>
-              @if (machineCount() === 0) {
-                <a class="secondary-action" routerLink="/connect">
-                  <span aria-hidden="true">+</span> Connect machine
-                </a>
+          }
+          @default {
+            @if (machine(); as m) {
+              <h2>{{ m.name }}</h2>
+              <p>
+                {{ m.platform }} · {{ m.state }}
+                @if (m.version) {
+                  · WB {{ m.version }}
+                }
+              </p>
+              <p>
+                Last heartbeat ·
+                {{ (m.heartbeat | date: 'medium') || 'Unavailable' }}
+              </p>
+              @if (m.state !== 'online') {
+                <p class="risk">
+                  Current activity is unknown. Check the connection on this
+                  machine.
+                </p>
               }
-            </div>
-          </div>
-        }
-      </section>
-
-      <section class="panel" aria-labelledby="efforts-heading">
-        <header class="panel-header">
-          <div>
-            <h2 id="efforts-heading">Efforts</h2>
-            <p class="panel-subtitle">
-              Active workstreams, task progress, blockers, and acceptance
-              evidence.
-            </p>
-          </div>
-          <div class="panel-header-actions">
-            <span class="count-badge">{{ activeEffortsCount() }}</span>
-            <button
-              type="button"
-              class="card-add-btn"
-              data-testid="new-effort-button"
-              (click)="openNewEffort()"
-            >
-              <span aria-hidden="true">+</span> New effort
-            </button>
-          </div>
-        </header>
-
-        @if (creatingEffort()) {
-          <form class="effort-form" (submit)="createEffort($event)">
-            <label class="effort-field">
-              <span>Effort title</span>
-              <input
-                #effortTitleInput
-                type="text"
-                required
-                placeholder="e.g. Improve GitHub sign-in flow"
-                [value]="draftEffortTitle()"
-                (input)="onDraftTitle($event)"
-              />
-            </label>
-            <label class="effort-field">
-              <span>Repository or scope (optional)</span>
-              <input
-                type="text"
-                placeholder="e.g. sneat-dev/cockpit"
-                [value]="draftEffortScope()"
-                (input)="onDraftScope($event)"
-              />
-            </label>
-            <div class="effort-form-actions">
-              <button type="submit" class="primary-action">Create effort</button>
-              <button
-                type="button"
-                class="secondary-action"
-                (click)="cancelNewEffort()"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        }
-
-        @if (efforts().length) {
-          <ul class="effort-list">
-            @for (effort of efforts(); track effort.id) {
-              <li
-                class="effort-item"
-                [class.effort-done]="effort.status === 'completed'"
-              >
-                <div class="effort-body">
-                  <h3>{{ effort.title }}</h3>
-                  @if (effort.scope) {
-                    <span class="effort-scope">{{ effort.scope }}</span>
-                  }
+              @if (m.summary; as stats) {
+                <h3>Last snapshot</h3>
+                <p>{{ m.snapshot | date: 'medium' }}</p>
+                <div class="figures">
+                  <div>
+                    <b>{{ stats.repositories }}</b>Repositories
+                  </div>
+                  <div>
+                    <b>{{ stats.open_pull_requests }}</b>Open PRs
+                  </div>
+                  <div>
+                    <b [class.risk]="stats.failing_checks">{{
+                      stats.failing_checks
+                    }}</b>Failing checks
+                  </div>
                 </div>
+                <h3>Reported agents</h3>
+                @for (state of m.states; track state.name) {
+                  <div class="metric">
+                    {{ state.name }} <b>{{ state.count }}</b>
+                  </div>
+                } @empty {
+                  <p>No agent states reported.</p>
+                }
+                @for (a of agents(); track a.key) {
+                  @if (a.machine === m) {
+                    <button class="entry" (click)="show(a.key)">
+                      {{ a.task || a.kind }} <small>{{ a.state }} ›</small>
+                    </button>
+                  }
+                }
+              } @else {
+                <p>
+                  Snapshot unavailable. Repository and agent counts are unknown.
+                </p>
+              }
+              <div class="tools">
                 <button
-                  type="button"
-                  class="secondary-action effort-status-btn"
-                  (click)="toggleEffortStatus(effort.id)"
+                  (click)="machines.reload()"
+                  [disabled]="machines.isLoading()"
                 >
-                  {{ effort.status === 'active' ? 'Active' : 'Completed' }}
-                </button>
-              </li>
-            }
-          </ul>
-        } @else if (!creatingEffort()) {
-          <div class="empty-state">
-            <h3>No active efforts yet</h3>
-            <p>
-              Create an effort here, or connect a machine so <code>wb</code>
-              reports worktrees and Specs Core specifications automatically.
-            </p>
-            <div class="empty-actions">
-              <button
-                type="button"
-                class="primary-action"
-                (click)="openNewEffort()"
-              >
-                <span aria-hidden="true">+</span> New effort
+                  Refresh</button
+                ><a routerLink="/repositories">Browse repositories →</a>
+              </div>
+            } @else if (agent(); as a) {
+              <h2>{{ a.task || a.kind }}</h2>
+              <p>
+                {{ a.kind }} · {{ a.state }} at
+                {{ a.machine.snapshot | date: 'medium' }}
+              </p>
+              <button (click)="show('machine-' + a.machine.id)">
+                {{ a.machine.name }} · {{ a.machine.state }} →
               </button>
-              <a
-                class="secondary-action"
-                data-testid="github-audit-link"
-                routerLink="/repositories"
-              >
-                Browse repositories <span aria-hidden="true">→</span>
-              </a>
-              <a
-                class="secondary-action"
-                data-testid="onboarding-link"
-                routerLink="/onboarding"
-              >
-                Run discovery
-              </a>
-            </div>
-          </div>
-        }
-      </section>
-    </div>
-
-    <div class="secondary-column">
-      <cockpit-my-machines />
-
-      <section class="panel" aria-labelledby="orgs-heading">
-        <header class="panel-header">
-          <div>
-            <h2 id="orgs-heading">Repositories</h2>
-            <p class="panel-subtitle">
-              Jump directly to an organization or inspect any public repository.
-            </p>
-          </div>
-        </header>
-
-        @if (!githubConnected()) {
-          <div class="compact-notice">
-            <p>
-              GitHub is not linked to this Sneat account yet. Connect GitHub to
-              list your organizations and repositories.
-            </p>
-            <a class="secondary-action" routerLink="/repositories">
-              Connect GitHub
-            </a>
-          </div>
-        } @else if (githubAccount.isLoading()) {
-          <p class="muted-status" role="status">
-            Loading GitHub organizations…
-          </p>
-        } @else if (githubAccount.error()) {
-          <p class="muted-status" role="status">
-            Could not load GitHub organizations right now.
-          </p>
-        } @else if (githubSpaces().length) {
-          <ul class="org-chip-list" aria-label="GitHub organizations">
-            @for (space of githubSpaces(); track space.login) {
-              <li>
+              <details>
+                <summary>Agent ID</summary>
+                <code>{{ a.id }}</code>
+              </details>
+              <h3>Session actions</h3>
+              <p>Steer, move and abort are coming soon.</p>
+              <h3>Questions and decisions</h3>
+              <p>History is unavailable for this snapshot.</p>
+            } @else if (setup(); as item) {
+              <h2>{{ item.title }}</h2>
+              <p>{{ item.description }}</p>
+              @if (item.external) {
                 <a
-                  class="org-chip"
-                  routerLink="/repositories"
-                  [queryParams]="{ org: space.login }"
+                  class="primary-action"
+                  [href]="item.ctaLink"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ item.ctaLabel }} ↗</a
                 >
-                  <span class="org-name">{{ space.login }}</span>
-                  <span class="org-kind">{{ space.kind }}</span>
-                </a>
-              </li>
-            }
-          </ul>
-        }
-
-        <cockpit-github-app-install-card
-          [compact]="true"
-          [installations]="linkedInstallations()"
-        />
-
-        <div class="panel-footer-link">
-          <a routerLink="/repositories">
-            View all repositories <span aria-hidden="true">→</span>
-          </a>
-        </div>
-
-        <div class="public-jump">
-          <cockpit-public-repository-entry
-            class="compact"
-            [signedIn]="true"
-            fieldId="home-repository"
-          />
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="epics-heading">
-        <header class="panel-header">
-          <div>
-            <h2 id="epics-heading">Epics</h2>
-            <p class="panel-subtitle">
-              Long-term strategic objectives spanning repositories and efforts.
-            </p>
-          </div>
-          <div class="panel-header-actions">
-            <span class="count-badge">{{ activeEpicsCount() }}</span>
-            <button
-              type="button"
-              class="card-add-btn"
-              data-testid="new-epic-button"
-              (click)="openNewEpic()"
-            >
-              <span aria-hidden="true">+</span> New epic
-            </button>
-          </div>
-        </header>
-
-        @if (creatingEpic()) {
-          <form class="effort-form" (submit)="createEpic($event)">
-            <label class="effort-field">
-              <span>Epic title</span>
-              <input
-                #epicTitleInput
-                type="text"
-                required
-                placeholder="e.g. Sneat Dev MVP"
-                [value]="draftEpicTitle()"
-                (input)="onDraftEpicTitle($event)"
-              />
-            </label>
-            <label class="effort-field">
-              <span>Repositories or scope (optional)</span>
-              <input
-                type="text"
-                placeholder="e.g. sneat-dev/*"
-                [value]="draftEpicScope()"
-                (input)="onDraftEpicScope($event)"
-              />
-            </label>
-            <div class="effort-form-actions">
-              <button type="submit" class="primary-action">Create epic</button>
-              <button
-                type="button"
-                class="secondary-action"
-                (click)="cancelNewEpic()"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        }
-
-        @if (epics().length) {
-          <ul class="effort-list">
-            @for (epic of epics(); track epic.id) {
-              <li
-                class="effort-item"
-                [class.effort-done]="epic.status === 'completed'"
-              >
-                <div class="effort-body">
-                  <h3>{{ epic.title }}</h3>
-                  @if (epic.scope) {
-                    <span class="effort-scope">{{ epic.scope }}</span>
-                  }
-                </div>
-                <button
-                  type="button"
-                  class="secondary-action effort-status-btn"
-                  (click)="toggleEpicStatus(epic.id)"
+              } @else {
+                <a class="primary-action" [routerLink]="item.ctaLink"
+                  >{{ item.ctaLabel }} →</a
                 >
-                  {{ epic.status === 'active' ? 'Active' : 'Completed' }}
-                </button>
-              </li>
-            }
-          </ul>
-        } @else if (!creatingEpic()) {
-          <div class="empty-state">
-            <h3>No epics yet</h3>
-            <p>
-              Group related efforts and cross-repository milestones under an
-              epic.
-            </p>
-            <div class="empty-actions">
+              }
+            } @else if (session(); as s) {
+              <h2>{{ s.goal }}</h2>
+              <p>
+                {{ s.agent }} · {{ s.repo }} ·
+                {{ s.startedAt | date: 'medium' }}
+              </p>
+              <p>
+                This browser note doesn’t control a running agent. Dispatch and
+                decision history are coming soon.
+              </p>
               <button
-                type="button"
                 class="primary-action"
-                (click)="openNewEpic()"
+                (click)="toggleSessionStatus(s.id)"
               >
-                <span aria-hidden="true">+</span> New epic
+                {{ s.status === 'running' ? 'Close note' : 'Reopen note' }}
               </button>
-            </div>
-          </div>
+            } @else if (work(); as w) {
+              <h2>{{ w.title }}</h2>
+              <p>{{ w.scope }}</p>
+              <p>Saved in this browser · {{ w.createdAt | date: 'medium' }}</p>
+              <button
+                class="primary-action"
+                (click)="
+                  w.id.startsWith('epic-')
+                    ? toggleEpicStatus(w.id)
+                    : toggleEffortStatus(w.id)
+                "
+              >
+                {{ w.status === 'active' ? 'Mark complete' : 'Reopen' }}
+              </button>
+            } @else {
+              <p role="status">This item is no longer available.</p>
+            }
+          }
         }
-      </section>
-    </div>
+      </aside>
+    } @else {
+      <aside
+        class="inspector resting"
+        [class.get-started]="machineCount() === 0"
+        aria-label="Summary"
+      >
+        <ng-container *ngTemplateOutlet="summary" />
+      </aside>
+    }
   </div>
-
-  <cockpit-public-demo-repositories />
 </main>
+<ng-template #summary>
+  <h2>Machine health</h2>
+  @if (machines.error()) {
+    <p role="alert">Couldn’t load machine reports.</p>
+  } @else if (machines.hasValue()) {
+    @if (rows().length) {
+      <div class="figures">
+        <div>
+          <b>{{ rows().length }}</b>Machines
+        </div>
+        <div>
+          <b [class.risk]="alerts().length">{{ alerts().length }}</b>Need
+          attention
+        </div>
+      </div>
+      @for (d of distribution(); track d.name) {
+        <div class="metric">
+          {{ d.name }} <b>{{ d.count }}</b>
+        </div>
+        <div class="bar">
+          <span
+            [class.warn]="d.name !== 'online'"
+            [style.width.%]="(100 * d.count) / rows().length"
+          ></span>
+        </div>
+      }
+      <p>
+        Health reflects the last heartbeat. Open a machine to check its snapshot
+        time.
+      </p>
+    } @else {
+      <p>
+        Connect Workbench to see machine health, open pull requests, failing
+        checks and agent activity.
+      </p>
+      <a routerLink="/connect">View connection instructions →</a>
+    }
+  } @else {
+    <p role="status">Checking your machines…</p>
+  }
+  @if (!machinesOnly()) {
+    <h3>Project workspace</h3>
+    <div class="tools">
+      <a routerLink="/portfolio">Open portfolio →</a
+      ><a routerLink="/onboarding">Discover projects →</a>
+    </div>
+    <details>
+      <summary>Project modules</summary>
+      <p>
+        Per-project switches for SpecsCore, CodeGrapher, Riposter, SEO,
+        PainSpotter and WorthyThoughts are coming soon.
+      </p>
+    </details>
+  }
+</ng-template>

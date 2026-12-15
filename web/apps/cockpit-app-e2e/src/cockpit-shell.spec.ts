@@ -26,7 +26,10 @@ test('the signed-in shell keeps the same account trigger and supports returning 
 
   const assertNotClipped = async () => {
     const headerBox = await header.boundingBox();
-    const headingBox = await page.getByRole('heading', { level: 1 }).first().boundingBox();
+    const headingBox = await page
+      .getByRole('heading', { level: 1 })
+      .first()
+      .boundingBox();
     expect(headerBox).toBeTruthy();
     expect(headingBox).toBeTruthy();
     expect(headingBox!.y).toBeGreaterThanOrEqual(
@@ -107,13 +110,15 @@ test('My machines has a permanent connect action and a distinct empty state', as
     page.getByRole('heading', { name: 'Repositories', exact: true }),
   ).toBeVisible();
   await expect(page.getByText('No workstation connected')).toBeVisible();
-  const machinesCard = page.locator('cockpit-my-machines');
+  const machinesCard = page.getByRole('region', { name: 'My machines' });
   const connect = page.getByTestId('home-connect-link');
   await expect(connect).toBeVisible();
-  await expect(machinesCard.getByText('No machines connected yet.')).toBeVisible();
   await expect(
-    machinesCard.getByRole('link', { name: 'Connect machine', exact: true }),
-  ).toHaveCount(2);
+    machinesCard.getByText('No machines connected yet.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Connect machine', exact: true }),
+  ).toHaveCount(1);
 
   machines = [
     {
@@ -127,14 +132,15 @@ test('My machines has a permanent connect action and a distinct empty state', as
   await page.reload();
   await expect(connect).toBeVisible();
   await expect(machinesCard.getByText('QA workstation')).toBeVisible();
-  await expect(machinesCard.getByText('No machines connected yet.')).toHaveCount(0);
   await expect(
-    machinesCard.getByRole('link', { name: 'Connect machine', exact: true }),
+    machinesCard.getByText('No machines connected yet.'),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: 'Connect machine', exact: true }),
   ).toHaveCount(1);
-  await expect(
-    page.getByText('All clear — nothing needs your attention right now.'),
-  ).toBeVisible();
+  await expect(page.getByText('unknown · Snapshot unavailable')).toBeVisible();
 
+  await page.getByText('Open a public repository', { exact: true }).click();
   const demos = page.getByRole('navigation', {
     name: 'Public Repos Of The Week',
   });

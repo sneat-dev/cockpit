@@ -18,7 +18,7 @@ label {
 select,
 button,
 input[type='search'] {
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 0.5rem;
   padding: 0.45rem 0.7rem;
   color: var(--ink);
@@ -35,23 +35,6 @@ select,
 a,
 button:hover {
   color: var(--accent);
-}
-dialog {
-  margin: auto;
-  position: fixed;
-  inset: 0;
-  max-height: 85dvh;
-  max-width: min(32rem, 94vw);
-  padding: 1.15rem;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  border-radius: 0.9rem;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink);
-}
-dialog::backdrop {
-  background: #10263760;
 }
 .assign,
 .primary {
@@ -92,7 +75,7 @@ small {
   display: block;
   color: var(--muted);
 }
-dialog p {
+p {
   line-height: 1.4;
 }
 code {

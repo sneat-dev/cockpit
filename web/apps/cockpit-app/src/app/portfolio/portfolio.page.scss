@@ -6,7 +6,7 @@ ion-content {
   --color: var(--ink);
 }
 main {
-  max-width: 68rem;
+  max-width: var(--cockpit-shell-max-width);
   margin: auto;
   padding: 2rem var(--cockpit-shell-gutter) 5rem;
   overflow-wrap: anywhere;
@@ -30,7 +30,7 @@ header {
   color: var(--accent);
 }
 h1 {
-  font-size: 2rem;
+  font-size: clamp(2.15rem, 4vw, 3.25rem);
   font-weight: 730;
   letter-spacing: -0.04em;
   margin: 0.3rem 0;
@@ -50,7 +50,7 @@ a {
 section {
   padding: clamp(1rem, 3vw, 2rem);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: none;
   border-radius: 1rem;
   margin-block: 1.3rem;
 }
@@ -60,7 +60,7 @@ textarea,
 select {
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: none;
   padding: 0.56rem 0.8rem;
   border-radius: 0.55rem;
   font: inherit;
@@ -128,8 +128,8 @@ select {
   width: 100%;
   gap: 1rem;
   text-align: left;
-  border-radius: 0;
-  margin-top: -1px;
+  border-radius: 8px;
+  background: transparent;
   padding: 1rem;
   font-weight: 400;
 }
@@ -299,4 +299,27 @@ blockquote {
 }
 .setup li + li {
   margin-top: 0.55rem;
+}
+
+.catalog {
+  min-width: 0;
+}
+.entry[aria-pressed='true'] {
+  background: var(--selected);
+}
+.inspector section {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+.inspector :is(input, textarea, select, button:not(.primary)) {
+  background: var(--paper);
+}
+.inspector h2 {
+  font-size: 1.9rem;
+}
+.inspector summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin-top: 1rem;
 }

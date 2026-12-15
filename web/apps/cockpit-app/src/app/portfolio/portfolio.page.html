@@ -18,7 +18,7 @@
           </button>
         }
         @if (busy() || items().length || services().length) {
-          <button type="button" (click)="clear()">
+          <button type="button" (click)="clearSession()">
             {{ busy() ? 'Cancel scan' : 'Clear session' }}
           </button>
         }
@@ -35,733 +35,709 @@
         </button>
       }
     </nav>
-    @if (report()) {
-      <section>
-        <h2>Draft decisions</h2>
-        <p>
-          Private working notes. Copy only what the recipient may see. Nothing
-          has been applied to Git, RenewOn or a provider.
-        </p>
-        <textarea
-          readonly
-          rows="12"
-          aria-label="Private draft decisions"
-          [value]="reviewText()"
-        ></textarea>
-        @if (eligible().length) {
-          <h2>Save through GitHub</h2>
-          @if (!githubId()) {
-            <p>
-              Sign in with GitHub to choose where to save. You can keep
-              reviewing locally.
-            </p>
-            <button
-              type="button"
-              class="primary"
-              (click)="signIn()"
-              [disabled]="signingIn()"
-            >
-              Sign in with GitHub
-            </button>
-            <p role="status">{{ renewalNotice() }}</p>
-          } @else {
-            <p>
-              Choose one change at a time. Use the original repository for
-              existing records. New websites can go in a portfolio repository
-              you choose.
-            </p>
-            <label
-              >Decision to save
-              <select
-                [(ngModel)]="chosen"
-                (ngModelChange)="confirmedCheckout.set(false)"
-              >
-                <option value="">Choose a draft</option>
-                @for (i of eligible(); track i.id) {
-                  <option [value]="i.id">
-                    {{ i.kind }} · {{ i.name }} ·
-                    {{ i.record?.path || 'New website' }}
-                  </option>
+    <div class="split">
+      <div class="catalog" [inert]="!!confirmation()">
+        @if (local()) {
+          <div class="row">
+            <strong>Local folder</strong
+            ><small>Read only · Your Space setting is unchanged.</small>
+            @if (githubId()) {
+              <button type="button" (click)="reloadCloud()">
+                Return to GitHub
+              </button>
+            }
+          </div>
+        } @else {
+          <section class="cloud" aria-label="GitHub portfolio">
+            <div class="row">
+              <h2>GitHub portfolio</h2>
+              @if (space(); as activeSpace) {
+                <label
+                  >Space
+                  <select
+                    [value]="activeSpace.id"
+                    (change)="changeSpace($event)"
+                    [disabled]="syncing()"
+                  >
+                    @for (s of spaces(); track s.id) {
+                      <option
+                        [value]="s.id"
+                        [selected]="s.id === activeSpace.id"
+                      >
+                        {{ s.personal ? 'Personal' : s.title || s.id }}
+                      </option>
+                    }
+                  </select></label
+                >
+              }
+              @if (source() && !syncing()) {
+                <button type="button" (click)="reloadCloud()">Refresh</button>
+                @if (canEdit()) {
+                  <button type="button" (click)="toggleEditor()">
+                    {{ editing() ? 'Cancel' : 'Change repository' }}
+                  </button>
+                  <button type="button" (click)="modify('forget')">
+                    Disconnect
+                  </button>
                 }
-              </select>
-            </label>
-            <label
-              >GitHub repository
-              <input
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="owner/repository"
-                [(ngModel)]="destination"
-                (ngModelChange)="confirmedCheckout.set(false)"
-              />
-            </label>
-            @if (proposal().error) {
-              <p role="alert">{{ proposal().error }}</p>
-            }
-            @if (
-              confirmedCheckout() ||
-              proposal().error?.includes('custom checkout')
-            ) {
-              <label
-                ><input
-                  type="checkbox"
-                  style="width: auto"
-                  [(ngModel)]="confirmedCheckout"
-                />
-                I verified that this differently named folder is a checkout of
-                {{ destination() }}.</label
+              }
+            </div>
+            @if (!signedIn()) {
+              <p>
+                Choose a repository once. Open your Space on any device to see
+                the latest committed priorities, projects and Ideas.
+              </p>
+              <button
+                type="button"
+                class="primary"
+                (click)="signIn()"
+                [disabled]="signingIn()"
               >
-            }
-            @if (proposal().change; as p) {
-              <strong>{{ p.repository }} / {{ target(p) }}</strong>
-              <p>{{ p.action }} {{ p.renewalIntent }} · {{ p.reason }}</p>
-              @if (p.kind === 'Website' && !p.expected) {
+                Sign in with GitHub
+              </button>
+              @if (renewalNotice()) {
+                <p role="alert">{{ renewalNotice() }}</p>
+              }
+            } @else if (!githubId()) {
+              <a routerLink="/profile">Connect GitHub in your profile</a>
+            } @else if (syncing()) {
+              <p role="status">Opening your portfolio…</p>
+            } @else {
+              @if (problem()) {
+                <p role="alert">{{ problem() }}</p>
+              }
+              @if (!space() || problem()) {
+                <button type="button" (click)="reloadCloud()">
+                  {{ problem() ? 'Retry' : 'Open GitHub portfolio' }}
+                </button>
+              }
+              @if (space() && (!source() || editing())) {
+                @if (canEdit()) {
+                  <div class="row repository-options">
+                    <button
+                      type="button"
+                      (click)="browse()"
+                      [disabled]="listing()"
+                    >
+                      {{
+                        listing()
+                          ? 'Loading repositories…'
+                          : 'Choose existing
+              repository'
+                      }}
+                    </button>
+                    <button
+                      type="button"
+                      (click)="beginCreate()"
+                      [attr.aria-expanded]="creating()"
+                    >
+                      Create new repository
+                    </button>
+                  </div>
+                  @if (options(); as choices) {
+                    @if (choices.length) {
+                      <label
+                        >GitHub App repositories
+                        <select
+                          [value]="repo()"
+                          (change)="repo.set($any($event.target).value)"
+                        >
+                          <option value="">Select a repository</option>
+                          @for (name of choices; track name) {
+                            <option [value]="name">{{ name }}</option>
+                          }
+                        </select>
+                      </label>
+                    } @else {
+                      <p role="status">
+                        No repositories available here. Check GitHub App access
+                        or enter the repository name below.
+                      </p>
+                    }
+                  }
+                  @if (creating()) {
+                    <ol class="setup">
+                      <li>
+                        <a
+                          href="https://github.com/new"
+                          rel="noopener noreferrer"
+                          target="_blank"
+                          >Create on GitHub ↗</a
+                        >. Choose the owner and name, select Private for
+                        sensitive data and add a README. Return here and enter
+                        the new repository below.
+                      </li>
+                      <li>
+                        On the default branch, commit
+                        <code>portfolio/focus.yaml</code> containing
+                        <code>items: []</code>.
+                        <label
+                          >Default branch
+                          <input autocomplete="off" [(ngModel)]="branch"
+                        /></label>
+                        @if (starter(); as url) {
+                          <a
+                            [href]="url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            >Add starter file on GitHub ↗</a
+                          >
+                          <small
+                            >Check the file name and contents before
+                            committing.</small
+                          >
+                        }
+                      </li>
+                      <li>
+                        Grant the GitHub App read access to that repository,
+                        then connect it here.
+                      </li>
+                    </ol>
+                  }
+                  <p>
+                    Use a repository containing portfolio records or SpecsCore
+                    Ideas. The repository name is visible to Space settings
+                    readers. Each member needs GitHub read access. The GitHub
+                    App needs permission to read the entire repository.
+                  </p>
+                  <div class="row">
+                    <label
+                      >Repository name or URL
+                      <input
+                        [(ngModel)]="repo"
+                        placeholder="owner/repository"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="primary"
+                      (click)="modify('select')"
+                      [disabled]="!validRepo()"
+                    >
+                      {{
+                        space()?.id
+                          ? 'Use for this Space'
+                          : 'Create Personal Space and
+              connect'
+                      }}
+                    </button>
+                  </div>
+                } @else if (!problem()) {
+                  <p>
+                    Ask a Space owner or admin to choose the portfolio
+                    repository.
+                  </p>
+                }
+              }
+              @if (!source() || editing() || problem()) {
                 <p>
-                  Check that the website is absent under other keys or aliases
-                  before adding it. Scan your portfolio checkout to edit an
-                  existing record.
+                  <a
+                    href="https://github.com/apps/sneat-dev/installations/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Manage GitHub App access ↗</a
+                  >
+                  · Connecting a repository here does not grant GitHub access.
                 </p>
               }
-              <p>
-                The download includes the selected decision and your GitHub ID.
-                It survives sign-out and clearing the session. Keep the file
-                private and delete it when finished. Nothing is sent to GitHub
-                yet.
-              </p>
-              <button type="button" class="primary" (click)="download()">
-                Download for Git review
+            }
+          </section>
+        }
+        @if (!local() || !items().length) {
+          <div class="row local-option">
+            @if (supportsPicker) {
+              <button type="button" (click)="choose()" [disabled]="busy()">
+                {{ busy() ? 'Scanning…' : 'Choose folder' }}
               </button>
+              <small
+                >Inspect a local Git checkout or workspace in this tab
+                only.</small
+              >
+            } @else {
+              <small
+                >Local folder access requires a compatible browser such as
+                desktop Chrome or Edge.</small
+              >
+            }
+          </div>
+        }
+        @if (view() === 'Renewals') {
+          <section>
+            <h2>Domains &amp; services</h2>
+            @if (space()?.personal === false) {
               <p>
-                From the Cockpit checkout, run
-                <code
-                  >pnpm --dir web portfolio-review
-                  ~/Downloads/portfolio-review.json</code
-                >
-                with the downloaded path. The local tool checks GitHub access
-                and shows the audience, branch and exact diff before you confirm
-                a draft pull request.
+                Personal RenewOn entries are available in your Personal Space.
               </p>
+            } @else {
               <p>
+                Website expiry dates come from portfolio files and may be
+                outdated. Load up to 100 dated personal RenewOn entries,
+                earliest first, including completed and cancelled services.
+                Undated entries are omitted. No local files are sent.
+              </p>
+              <div class="row">
+                @if (signedIn()) {
+                  @if (loading() || services().length) {
+                    <button type="button" (click)="disconnect()">
+                      {{ loading() ? 'Cancel' : 'Clear RenewOn data & drafts' }}
+                    </button>
+                  } @else {
+                    <label
+                      >Renewals from (optional, applies to this load only)
+                      <input type="date" [(ngModel)]="fromDate" />
+                    </label>
+                    <button type="button" class="primary" (click)="load()">
+                      Load personal renewals
+                    </button>
+                  }
+                } @else {
+                  <button
+                    type="button"
+                    (click)="signIn()"
+                    [disabled]="signingIn()"
+                  >
+                    Sign in with GitHub to load renewals
+                  </button>
+                }
                 <a
-                  href="https://github.com/sneat-dev/cockpit/blob/main/web/tools/README.md"
+                  href="https://renewon.app/login"
                   target="_blank"
                   rel="noopener noreferrer"
                   referrerpolicy="no-referrer"
-                  >Local setup and review instructions ↗</a
+                  >Open RenewOn ↗</a
                 >
+              </div>
+              <p role="status">
+                {{ loading() ? 'Checking RenewOn…' : renewalNotice() }}
               </p>
-              <p>
-                After merge, update your checkout and scan it again. Other
-                drafts and RenewOn records stay here.
-              </p>
             }
-          }
-        }
-        <button type="button" (click)="resetSelection()">Back to list</button>
-      </section>
-    } @else if (selected(); as item) {
-      <section>
-        <button type="button" (click)="resetSelection()">← Back to list</button>
-        <p>
-          {{ item.kind }} · {{ item.status }}
-          {{ item.archived ? '· Archived' : '' }}
-        </p>
-        <h2>{{ item.name }}</h2>
-        <p class="source">{{ item.source }}</p>
-        @if (item.context) {
-          <p>{{ item.context }}</p>
-        }
-        @if (item.date) {
+          </section>
+        } @else if (view() === 'Flow') {
           <p>
-            {{
-              item.kind === 'Renewal'
-                ? 'Renewal date'
-                : item.dateLabel || 'Recorded'
-            }}
-            · {{ item.date }}
+            Review parked, ended and archived work alongside decisions you
+            staged this session.
+          </p>
+        } @else if (view() === 'Grow') {
+          <p>
+            Review products and websites. A domain can keep serving search
+            traffic after an Idea ends.
+          </p>
+        } @else if (view() === 'Develop') {
+          <p>
+            Assign repositories to projects from the repository actions menu.
+            <a routerLink="/repositories">Browse repositories</a>
           </p>
         }
-        @if (item.record?.decision; as d) {
-          <p>Recorded decision · {{ d.action }} {{ d.renewalIntent }}</p>
-        }
-        @if (item.record?.invalid) {
-          <p>
-            Invalid decision in the source. Fix the record before saving
-            changes.
-          </p>
-        }
-        @if (item.ambiguous) {
-          <p>
-            Multiple website records found. Open one portfolio at a time to
-            review its decision.
-          </p>
-        }
-        @if (item.reason) {
-          <blockquote>{{ item.reason }}</blockquote>
-        }
-        @if (item.kind === 'Idea' || item.kind === 'Direction') {
-          <p>
-            Ending this work leaves its websites, services and renewals
-            unchanged. Revisit only when new evidence addresses the original
-            reason.
-          </p>
-        }
-        @if (item.kind === 'Website' || item.kind === 'Renewal') {
-          <p>
-            Recorded expiry · {{ item.expiry || 'Unknown' }}. Auto-renewal ·
-            {{
-              item.autoRenew === true
-                ? 'On'
-                : item.autoRenew === false
-                  ? 'Off'
-                  : 'Unknown'
-            }}.
-          </p>
-          <p>
-            Verify dates and settings with the provider. A plan to let something
-            expire does not disable auto-renewal.
-          </p>
-          @if (item.kind === 'Website') {
-            <p>
-              Keep a useful page for search even if the Idea ended. Check for
-              outdated product claims and other products using this site.
-            </p>
-          }
-          <a
-            href="https://renewon.app/login"
-            target="_blank"
-            rel="noopener noreferrer"
-            referrerpolicy="no-referrer"
-            >Open RenewOn ↗</a
-          >
-        }
-        <label
-          >My role
-          <select
-            [ngModel]="responsibility()"
-            (ngModelChange)="responsibility.set($event)"
-          >
-            <option value="Unconfirmed">Unconfirmed</option>
-            <option value="Owned">Owned</option>
-            <option value="Managed">Managed</option>
-            <option value="Excluded">Excluded</option>
-          </select>
-        </label>
-        @if (responsibility() === 'Owned' || responsibility() === 'Managed') {
-          @if (actions(item).length) {
-            <label
-              >Proposed action
-              <select [(ngModel)]="action">
-                <option value="">No change</option>
-                @for (choice of actions(item); track choice) {
-                  <option [value]="choice">{{ choice }}</option>
-                }
-              </select>
-            </label>
-          }
-          @if (action()) {
-            <label
-              >{{
-                action() === 'Revisit'
-                  ? 'What new evidence changes the decision?'
-                  : 'Reason for this decision'
-              }}
-              <textarea
-                rows="3"
-                maxlength="1500"
-                [(ngModel)]="reason"
-              ></textarea>
-            </label>
-          }
-          @if (item.kind === 'Website' || item.kind === 'Renewal') {
-            <label
-              >Renewal preference
-              <select [(ngModel)]="intent">
-                <option value="">No decision</option>
-                <option value="Review later">Review later</option>
-                <option value="Let expire">Let expire</option>
-                <option value="Keep renewing">Keep renewing</option>
-              </select>
-            </label>
-            @if (intent() === 'Let expire' && item.autoRenew !== false) {
-              <strong>Check auto-renewal before the deadline.</strong>
-            }
-            @if (intent() === 'Keep renewing' && item.autoRenew !== true) {
-              <strong>Confirm renewal with the provider.</strong>
-            }
-          }
-        }
-        <p>
-          Leaving clears this draft.
-          @if (item.kind === 'Idea' || item.kind === 'Website') {
-            Stage it, then open Review drafts for GitHub review.
-          }
-        </p>
-        <div class="row">
-          <button
-            type="button"
-            class="primary"
-            [disabled]="
-              (responsibility() === 'Unconfirmed' && !reviews().has(item.id)) ||
-              ((responsibility() === 'Owned' ||
-                responsibility() === 'Managed') &&
-                !!action() &&
-                !reason().trim())
-            "
-            (click)="save(item)"
-          >
-            {{
-              responsibility() === 'Unconfirmed'
-                ? 'Remove draft'
-                : responsibility() === 'Excluded'
-                  ? 'Exclude for session'
-                  : 'Stage
-          decision'
-            }}
-          </button>
-          <button type="button" (click)="resetSelection()">Cancel</button>
-        </div>
-      </section>
-    } @else {
-      @if (local()) {
-        <div class="row">
-          <strong>Local folder</strong
-          ><small>Read only · Your Space setting is unchanged.</small>
-          @if (githubId()) {
-            <button type="button" (click)="reloadCloud()">
-              Return to GitHub
-            </button>
-          }
-        </div>
-      } @else {
-        <section class="cloud" aria-label="GitHub portfolio">
-          <div class="row">
-            <h2>GitHub portfolio</h2>
-            @if (space(); as activeSpace) {
-              <label
-                >Space
-                <select
-                  [value]="activeSpace.id"
-                  (change)="changeSpace($event)"
-                  [disabled]="syncing()"
+        <p role="status">{{ notice() }}</p>
+        @if (view() === 'Discover' && focus.sources().size) {
+          <section class="focus" aria-label="In focus">
+            <div class="row heading">
+              <h2>In focus</h2>
+              @if (focus.sources().size > 1) {
+                <label
+                  >Portfolio
+                  <select
+                    [ngModel]="focus.root()"
+                    (ngModelChange)="focus.select($event)"
+                  >
+                    <option value="">Select a portfolio</option>
+                    @for (source of focus.sources().keys(); track source) {
+                      <option [value]="source">{{ source }}</option>
+                    }
+                  </select></label
                 >
-                  @for (s of spaces(); track s.id) {
-                    <option [value]="s.id" [selected]="s.id === activeSpace.id">
-                      {{ s.personal ? 'Personal' : s.title || s.id }}
-                    </option>
-                  }
-                </select></label
-              >
-            }
-            @if (source() && !syncing()) {
-              <button type="button" (click)="reloadCloud()">Refresh</button>
-              @if (canEdit()) {
-                <button type="button" (click)="toggleEditor()">
-                  {{ editing() ? 'Cancel' : 'Change repository' }}
-                </button>
-                <button type="button" (click)="modify('forget')">
-                  Disconnect
-                </button>
+              } @else {
+                <small>{{ focus.root() }}</small>
               }
-            }
-          </div>
-          @if (!signedIn()) {
-            <p>
-              Choose a repository once. Open your Space on any device to see the
-              latest committed priorities, projects and Ideas.
-            </p>
-            <button
-              type="button"
-              class="primary"
-              (click)="signIn()"
-              [disabled]="signingIn()"
-            >
-              Sign in with GitHub
-            </button>
-            @if (renewalNotice()) {
-              <p role="alert">{{ renewalNotice() }}</p>
-            }
-          } @else if (!githubId()) {
-            <a routerLink="/profile">Connect GitHub in your profile</a>
-          } @else if (syncing()) {
-            <p role="status">Opening your portfolio…</p>
-          } @else {
-            @if (problem()) {
-              <p role="alert">{{ problem() }}</p>
-            }
-            @if (!space() || problem()) {
-              <button type="button" (click)="reloadCloud()">
-                {{ problem() ? 'Retry' : 'Open GitHub portfolio' }}
-              </button>
-            }
-            @if (space() && (!source() || editing())) {
-              @if (canEdit()) {
-                <div class="row repository-options">
-                  <button
-                    type="button"
-                    (click)="browse()"
-                    [disabled]="listing()"
-                  >
-                    {{
-                      listing()
-                        ? 'Loading repositories…'
-                        : 'Choose existing repository'
-                    }}
-                  </button>
-                  <button
-                    type="button"
-                    (click)="beginCreate()"
-                    [attr.aria-expanded]="creating()"
-                  >
-                    Create new repository
-                  </button>
-                </div>
-                @if (options(); as choices) {
-                  @if (choices.length) {
-                    <label
-                      >GitHub App repositories
-                      <select
-                        [value]="repo()"
-                        (change)="repo.set($any($event.target).value)"
+            </div>
+            @if (focus.selected(); as file) {
+              @if (file.invalid) {
+                <p role="alert">
+                  Cannot read portfolio/focus.yaml. Check the keys, duplicates
+                  and 100 item limit.
+                </p>
+              } @else {
+                <small
+                  >Shared priority order · Drag the handle or use the arrows.
+                  Changes stay here until reviewed in Git.</small
+                >
+                <ion-reorder-group
+                  [disabled]="false"
+                  (ionReorderEnd)="
+                    focus.move($event.detail.from, $event.detail.to);
+                    $event.detail.complete(false)
+                  "
+                >
+                  @for (row of focus.rows(); track row.ref; let n = $index) {
+                    <div class="focus-item">
+                      <ion-reorder aria-hidden="true"
+                        ><span>⠿</span></ion-reorder
                       >
-                        <option value="">Select a repository</option>
-                        @for (name of choices; track name) {
-                          <option [value]="name">{{ name }}</option>
-                        }
-                      </select>
-                    </label>
-                  } @else {
-                    <p role="status">
-                      No repositories available here. Check GitHub App access or
-                      enter the repository name below.
-                    </p>
-                  }
-                }
-                @if (creating()) {
-                  <ol class="setup">
-                    <li>
-                      <a
-                        href="https://github.com/new"
-                        rel="noopener noreferrer"
-                        target="_blank"
-                        >Create on GitHub ↗</a
-                      >. Choose the owner and name, select Private for sensitive
-                      data and add a README. Return here and enter the new
-                      repository below.
-                    </li>
-                    <li>
-                      On the default branch, commit
-                      <code>portfolio/focus.yaml</code> containing
-                      <code>items: []</code>.
-                      <label
-                        >Default branch
-                        <input autocomplete="off" [(ngModel)]="branch"
-                      /></label>
-                      @if (starter(); as url) {
-                        <a
-                          [href]="url"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          >Add starter file on GitHub ↗</a
+                      <span class="rank">{{ n + 1 }}</span>
+                      @if (row.item; as i) {
+                        <button
+                          class="focus-name"
+                          type="button"
+                          (click)="select(i)"
                         >
-                        <small
-                          >Check the file name and contents before
-                          committing.</small
+                          {{ i.name
+                          }}<small>
+                            @if (i.kind === 'Product') {
+                              Product · {{ i.catalog?.websites?.length }}
+                              {{
+                                i.catalog?.websites?.length === 1
+                                  ? 'website'
+                                  : 'websites'
+                              }}
+                            } @else {
+                              Project
+                            }
+                          </small>
+                        </button>
+                      } @else {
+                        <span
+                          >Unresolved in this scan · {{ row.ref }}. Check the
+                          original checkout before removing.</span
                         >
                       }
-                    </li>
-                    <li>
-                      Grant the GitHub App read access to that repository, then
-                      connect it here.
-                    </li>
-                  </ol>
-                }
-                <p>
-                  Use a repository containing portfolio records or SpecsCore
-                  Ideas. The repository name is visible to Space settings
-                  readers. Each member needs GitHub read access. The GitHub App
-                  needs permission to read the entire repository.
-                </p>
-                <div class="row">
-                  <label
-                    >Repository name or URL
-                    <input
-                      [(ngModel)]="repo"
-                      placeholder="owner/repository"
-                      autocomplete="off"
-                      spellcheck="false"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    class="primary"
-                    (click)="modify('select')"
-                    [disabled]="!validRepo()"
-                  >
-                    {{
-                      space()?.id
-                        ? 'Use for this Space'
-                        : 'Create Personal Space and connect'
-                    }}
-                  </button>
-                </div>
-              } @else if (!problem()) {
-                <p>
-                  Ask a Space owner or admin to choose the portfolio repository.
-                </p>
-              }
-            }
-            @if (!source() || editing() || problem()) {
-              <p>
-                <a
-                  href="https://github.com/apps/sneat-dev/installations/new"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Manage GitHub App access ↗</a
-                >
-                · Connecting a repository here does not grant GitHub access.
-              </p>
-            }
-          }
-        </section>
-      }
-      @if (!local() || !items().length) {
-        <div class="row local-option">
-          @if (supportsPicker) {
-            <button type="button" (click)="choose()" [disabled]="busy()">
-              {{ busy() ? 'Scanning…' : 'Choose folder' }}
-            </button>
-            <small
-              >Inspect a local Git checkout or workspace in this tab
-              only.</small
-            >
-          } @else {
-            <small
-              >Local folder access requires a compatible browser such as desktop
-              Chrome or Edge.</small
-            >
-          }
-        </div>
-      }
-      @if (view() === 'Renewals') {
-        <section>
-          <h2>Domains &amp; services</h2>
-          @if (space()?.personal === false) {
-            <p>
-              Personal RenewOn entries are available in your Personal Space.
-            </p>
-          } @else {
-            <p>
-              Website expiry dates come from portfolio files and may be
-              outdated. Load up to 100 dated personal RenewOn entries, earliest
-              first, including completed and cancelled services. Undated entries
-              are omitted. No local files are sent.
-            </p>
-            <div class="row">
-              @if (signedIn()) {
-                @if (loading() || services().length) {
-                  <button type="button" (click)="disconnect()">
-                    {{ loading() ? 'Cancel' : 'Clear RenewOn data & drafts' }}
-                  </button>
-                } @else {
-                  <label
-                    >Renewals from (optional, applies to this load only)
-                    <input type="date" [(ngModel)]="fromDate" />
-                  </label>
-                  <button type="button" class="primary" (click)="load()">
-                    Load personal renewals
-                  </button>
-                }
-              } @else {
-                <button
-                  type="button"
-                  (click)="signIn()"
-                  [disabled]="signingIn()"
-                >
-                  Sign in with GitHub to load renewals
-                </button>
-              }
-              <a
-                href="https://renewon.app/login"
-                target="_blank"
-                rel="noopener noreferrer"
-                referrerpolicy="no-referrer"
-                >Open RenewOn ↗</a
-              >
-            </div>
-            <p role="status">
-              {{ loading() ? 'Checking RenewOn…' : renewalNotice() }}
-            </p>
-          }
-        </section>
-      } @else if (view() === 'Flow') {
-        <p>
-          Review parked, ended and archived work alongside decisions you staged
-          this session.
-        </p>
-      } @else if (view() === 'Grow') {
-        <p>
-          Review products and websites. A domain can keep serving search traffic
-          after an Idea ends.
-        </p>
-      } @else if (view() === 'Develop') {
-        <p>
-          Assign repositories to projects from the repository actions menu.
-          <a routerLink="/repositories">Browse repositories</a>
-        </p>
-      }
-      <p role="status">{{ notice() }}</p>
-      @if (view() === 'Discover' && focus.sources().size) {
-        <section class="focus" aria-label="In focus">
-          <div class="row heading">
-            <h2>In focus</h2>
-            @if (focus.sources().size > 1) {
-              <label
-                >Portfolio
-                <select
-                  [ngModel]="focus.root()"
-                  (ngModelChange)="focus.select($event)"
-                >
-                  <option value="">Select a portfolio</option>
-                  @for (source of focus.sources().keys(); track source) {
-                    <option [value]="source">{{ source }}</option>
+                      <button
+                        type="button"
+                        [attr.aria-label]="
+                          'Move ' + (row.item?.name || row.ref) + ' up'
+                        "
+                        [disabled]="n === 0"
+                        (click)="focus.move(n, n - 1)"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        [attr.aria-label]="
+                          'Move ' + (row.item?.name || row.ref) + ' down'
+                        "
+                        [disabled]="$last"
+                        (click)="focus.move(n, n + 1)"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        [attr.aria-label]="
+                          'Remove ' +
+                          (row.item?.name || row.ref) +
+                          ' from focus'
+                        "
+                        (click)="focus.remove(row.ref)"
+                      >
+                        ×
+                      </button>
+                    </div>
                   }
-                </select></label
+                </ion-reorder-group>
+                <div class="row">
+                  @if (focus.remaining().length && focus.order().length < 100) {
+                    <select
+                      class="add"
+                      aria-label="Add product or project"
+                      [(ngModel)]="focus.adding"
+                    >
+                      <option value="">Choose product or project</option>
+                      @for (option of focus.remaining(); track option[0]) {
+                        <option [value]="option[0]">
+                          {{ option[1].name }} · {{ option[0] }}
+                        </option>
+                      }
+                    </select>
+                    <button
+                      type="button"
+                      (click)="focus.add()"
+                      [disabled]="!focus.adding()"
+                    >
+                      Add to focus
+                    </button>
+                  }
+                  @if (focus.dirty()) {
+                    <button type="button" (click)="focus.reset()">
+                      Undo changes
+                    </button>
+                    <button
+                      type="button"
+                      class="primary"
+                      (click)="focus.reviewing.set(!focus.reviewing())"
+                    >
+                      {{ focus.reviewing() ? 'Close review' : 'Review order' }}
+                    </button>
+                  }
+                </div>
+                <small role="status"
+                  >{{ focus.message() }}
+                  {{ focus.dirty() ? '· Unsaved changes' : '' }}</small
+                >
+                @if (focus.reviewing() && focus.dirty()) {
+                  <h3>Review shared priorities</h3>
+                  <p>
+                    Current Git file ·
+                    {{ file.items.join(' → ') || 'No priorities' }}
+                  </p>
+                  <p>
+                    Proposed order ·
+                    {{ focus.order().join(' → ') || 'Empty list' }}
+                  </p>
+                  @if (!githubId()) {
+                    <button
+                      type="button"
+                      class="primary"
+                      (click)="signIn()"
+                      [disabled]="signingIn()"
+                    >
+                      Sign in with GitHub
+                    </button>
+                    <p role="status">{{ renewalNotice() }}</p>
+                  } @else {
+                    <label
+                      >Portfolio repository
+                      <input
+                        autocomplete="off"
+                        spellcheck="false"
+                        placeholder="owner/repository"
+                        [(ngModel)]="focus.destination"
+                        (ngModelChange)="focus.custom.set(false)"
+                    /></label>
+                    @if (focus.custom() || focus.proposal().mismatch) {
+                      <label
+                        ><input
+                          type="checkbox"
+                          style="width: auto"
+                          [(ngModel)]="focus.custom"
+                        />I verified that {{ focus.root() }} is a checkout of
+                        {{ focus.destination() }}.</label
+                      >
+                    }
+                    @if (focus.proposal().error) {
+                      <p role="alert">{{ focus.proposal().error }}</p>
+                    }
+                    @if (focus.proposal().change; as p) {
+                      <strong>{{ p.repository }} / portfolio/focus.yaml</strong>
+                      <p>
+                        This private request includes the order, GitHub ID and
+                        destination. It survives sign-out. Delete it after
+                        review.
+                      </p>
+                      <button
+                        type="button"
+                        class="primary"
+                        (click)="download(true)"
+                      >
+                        Download order for Git review
+                      </button>
+                      <p>
+                        Run
+                        <code
+                          >pnpm --dir web portfolio-review
+                          ~/Downloads/portfolio-review.json</code
+                        >
+                        from Cockpit using the downloaded path. Review the diff
+                        before opening a draft PR. Update your checkout and scan
+                        again after merge.
+                        <a
+                          href="https://github.com/sneat-dev/cockpit/blob/main/web/tools/README.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          referrerpolicy="no-referrer"
+                          >Local setup ↗</a
+                        >
+                      </p>
+                    }
+                  }
+                }
+              }
+            }
+          </section>
+        }
+        @if (all().length) {
+          <div class="tools">
+            <label
+              >Search portfolio
+              <input
+                type="search"
+                placeholder="Name, source or reason"
+                [ngModel]="search()"
+                (ngModelChange)="search.set($event); count.set(50)"
+              />
+            </label>
+            <label
+              >Type
+              <select
+                [ngModel]="kind()"
+                (ngModelChange)="kind.set($event); count.set(50)"
               >
-            } @else {
-              <small>{{ focus.root() }}</small>
+                <option value="All">All</option>
+                @for (k of kinds; track k) {
+                  <option [value]="k">{{ k }}</option>
+                }
+              </select>
+            </label>
+            <label
+              >My role
+              <select
+                [ngModel]="role()"
+                (ngModelChange)="role.set($event); count.set(50)"
+              >
+                <option value="All">All</option>
+                <option value="Owned">Owned</option>
+                <option value="Managed">Managed</option>
+                <option value="Unconfirmed">Unconfirmed</option>
+                <option value="Excluded">Excluded</option>
+              </select>
+            </label>
+          </div>
+          <div class="row chips" aria-label="Lifecycle filters">
+            @for (t of totals(); track t.label) {
+              <button
+                type="button"
+                [attr.aria-pressed]="phase() === t.label"
+                (click)="phase.set(t.label); count.set(50)"
+              >
+                {{ t.label }} · {{ t.count }}
+              </button>
             }
           </div>
-          @if (focus.selected(); as file) {
-            @if (file.invalid) {
-              <p role="alert">
-                Cannot read portfolio/focus.yaml. Check the keys, duplicates and
-                100 item limit.
+          <p aria-live="polite">
+            {{ results().length }} results · Dates compared as of
+            {{ snapshotDate() }} UTC · Drafts last until you leave the page
+          </p>
+          @if (pending().length > 1) {
+            <div class="row bulk">
+              <small>Unconfirmed on screen · {{ pending().length }}</small>
+              <button type="button" (click)="assign('Owned')">
+                Mark owned
+              </button>
+              <button type="button" (click)="assign('Managed')">
+                Mark managed
+              </button>
+            </div>
+          }
+          @for (item of results().slice(0, count()); track item.id) {
+            <button
+              type="button"
+              class="entry"
+              [attr.aria-pressed]="selected() === item"
+              (click)="select(item)"
+            >
+              <span>
+                <small
+                  >{{ item.kind }} ·
+                  {{
+                    reviews().has(item.id)
+                      ? 'Draft · ' + reviews().get(item.id)?.role
+                      : 'Unconfirmed'
+                  }}</small
+                >
+                <strong>
+                  @if (focus.priority(item); as position) {
+                    <span class="rank">#{{ position }}</span>
+                  } @else if (focus.linkedPriority(item); as linked) {
+                    <small>Linked to #{{ linked }}</small>
+                  }
+                  {{ item.name }}</strong
+                >
+                @if (item.unlinked) {
+                  <small>Unlinked · No product link in scan</small>
+                }
+                @if (item.record?.invalid) {
+                  <small>Invalid recorded decision</small>
+                }
+                @if (item.record?.decision; as saved) {
+                  <small
+                    >Recorded · {{ saved.action }}
+                    {{ saved.renewalIntent }}</small
+                  >
+                }
+                @if (item.reason) {
+                  <small>{{ item.reason }}</small>
+                } @else {
+                  <small>{{ item.context || item.source }}</small>
+                }
+              </span>
+              <span class="state"
+                >{{ item.status }}{{ item.archived ? ' · Archived' : '' }}
+                @if (item.kind === 'Renewal') {
+                  <small>Renewal · {{ item.date }}</small>
+                }
+                @if (item.expiry) {
+                  <small
+                    >{{
+                      item.expiry <= snapshotDate() ? 'Check expiry' : 'Expiry'
+                    }}
+                    · {{ item.expiry }}</small
+                  >
+                }
+                @if (reviews().get(item.id); as r) {
+                  @if (r.decision || r.intent) {
+                    <b>Proposed · {{ r.decision?.action }} {{ r.intent }}</b>
+                  }
+                }
+              </span>
+            </button>
+          } @empty {
+            <p>
+              Nothing matches this view. Try Discover or clear your filters.
+            </p>
+          }
+          @if (results().length > count()) {
+            <button type="button" (click)="count.set(count() + 50)">
+              Show more
+            </button>
+          }
+        }
+      </div>
+      @if (confirmation(); as prompt) {
+        <aside
+          class="inspector"
+          cockpitDetail
+          aria-label="Confirm portfolio action"
+          (dismiss)="confirmation.set(null)"
+        >
+          <h2>Confirm action</h2>
+          <p>{{ prompt.question }}</p>
+          <div class="row">
+            <button type="button" class="primary" (click)="accept()">
+              {{ prompt.label }}
+            </button>
+            <button type="button" (click)="confirmation.set(null)">
+              Cancel
+            </button>
+          </div>
+        </aside>
+      } @else if (report() || selected()) {
+        <aside
+          class="inspector"
+          cockpitDetail
+          (dismiss)="resetSelection()"
+          aria-label="Portfolio details"
+        >
+          @if (report()) {
+            <section>
+              <h2>Draft decisions</h2>
+              <p>
+                Private working notes. Copy only what the recipient may see.
+                Nothing has been applied to Git, RenewOn or a provider.
               </p>
-            } @else {
-              <small
-                >Shared priority order · Drag the handle or use the arrows.
-                Changes stay here until reviewed in Git.</small
-              >
-              <ion-reorder-group
-                [disabled]="false"
-                (ionReorderEnd)="
-                  focus.move($event.detail.from, $event.detail.to);
-                  $event.detail.complete(false)
-                "
-              >
-                @for (row of focus.rows(); track row.ref; let n = $index) {
-                  <div class="focus-item">
-                    <ion-reorder aria-hidden="true"><span>⠿</span></ion-reorder>
-                    <span class="rank">{{ n + 1 }}</span>
-                    @if (row.item; as i) {
-                      <button
-                        class="focus-name"
-                        type="button"
-                        (click)="select(i)"
-                      >
-                        {{ i.name
-                        }}<small>
-                          @if (i.kind === 'Product') {
-                            Product · {{ i.catalog?.websites?.length }}
-                            {{
-                              i.catalog?.websites?.length === 1
-                                ? 'website'
-                                : 'websites'
-                            }}
-                          } @else {
-                            Project
-                          }
-                        </small>
-                      </button>
-                    } @else {
-                      <span
-                        >Unresolved in this scan · {{ row.ref }}. Check the
-                        original checkout before removing.</span
-                      >
-                    }
-                    <button
-                      type="button"
-                      [attr.aria-label]="
-                        'Move ' + (row.item?.name || row.ref) + ' up'
-                      "
-                      [disabled]="n === 0"
-                      (click)="focus.move(n, n - 1)"
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      [attr.aria-label]="
-                        'Move ' + (row.item?.name || row.ref) + ' down'
-                      "
-                      [disabled]="$last"
-                      (click)="focus.move(n, n + 1)"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      [attr.aria-label]="
-                        'Remove ' + (row.item?.name || row.ref) + ' from focus'
-                      "
-                      (click)="focus.remove(row.ref)"
-                    >
-                      ×
-                    </button>
-                  </div>
-                }
-              </ion-reorder-group>
-              <div class="row">
-                @if (focus.remaining().length && focus.order().length < 100) {
-                  <select
-                    class="add"
-                    aria-label="Add product or project"
-                    [(ngModel)]="focus.adding"
-                  >
-                    <option value="">Choose product or project</option>
-                    @for (option of focus.remaining(); track option[0]) {
-                      <option [value]="option[0]">
-                        {{ option[1].name }} · {{ option[0] }}
-                      </option>
-                    }
-                  </select>
-                  <button
-                    type="button"
-                    (click)="focus.add()"
-                    [disabled]="!focus.adding()"
-                  >
-                    Add to focus
-                  </button>
-                }
-                @if (focus.dirty()) {
-                  <button type="button" (click)="focus.reset()">
-                    Undo changes
-                  </button>
-                  <button
-                    type="button"
-                    class="primary"
-                    (click)="focus.reviewing.set(!focus.reviewing())"
-                  >
-                    {{ focus.reviewing() ? 'Close review' : 'Review order' }}
-                  </button>
-                }
-              </div>
-              <small role="status"
-                >{{ focus.message() }}
-                {{ focus.dirty() ? '· Unsaved changes' : '' }}</small
-              >
-              @if (focus.reviewing() && focus.dirty()) {
-                <h3>Review shared priorities</h3>
-                <p>
-                  Current Git file ·
-                  {{ file.items.join(' → ') || 'No priorities' }}
-                </p>
-                <p>
-                  Proposed order ·
-                  {{ focus.order().join(' → ') || 'Empty list' }}
-                </p>
+              <textarea
+                readonly
+                rows="12"
+                aria-label="Private draft decisions"
+                [value]="reviewText()"
+              ></textarea>
+              @if (eligible().length) {
+                <h2>Save through GitHub</h2>
                 @if (!githubId()) {
+                  <p>
+                    Sign in with GitHub to choose where to save. You can keep
+                    reviewing locally.
+                  </p>
                   <button
                     type="button"
                     class="primary"
@@ -772,192 +748,311 @@
                   </button>
                   <p role="status">{{ renewalNotice() }}</p>
                 } @else {
+                  <p>
+                    Choose one change at a time. Use the original repository for
+                    existing records. New websites can go in a portfolio
+                    repository you choose.
+                  </p>
                   <label
-                    >Portfolio repository
+                    >Decision to save
+                    <select
+                      [(ngModel)]="chosen"
+                      (ngModelChange)="confirmedCheckout.set(false)"
+                    >
+                      <option value="">Choose a draft</option>
+                      @for (i of eligible(); track i.id) {
+                        <option [value]="i.id">
+                          {{ i.kind }} · {{ i.name }} ·
+                          {{ i.record?.path || 'New website' }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  <label
+                    >GitHub repository
                     <input
                       autocomplete="off"
                       spellcheck="false"
                       placeholder="owner/repository"
-                      [(ngModel)]="focus.destination"
-                      (ngModelChange)="focus.custom.set(false)"
-                  /></label>
-                  @if (focus.custom() || focus.proposal().mismatch) {
+                      [(ngModel)]="destination"
+                      (ngModelChange)="confirmedCheckout.set(false)"
+                    />
+                  </label>
+                  @if (proposal().error) {
+                    <p role="alert">{{ proposal().error }}</p>
+                  }
+                  @if (
+                    confirmedCheckout() ||
+                    proposal().error?.includes(
+                      'custom
+          checkout'
+                    )
+                  ) {
                     <label
                       ><input
                         type="checkbox"
                         style="width: auto"
-                        [(ngModel)]="focus.custom"
-                      />I verified that {{ focus.root() }} is a checkout of
-                      {{ focus.destination() }}.</label
+                        [(ngModel)]="confirmedCheckout"
+                      />
+                      I verified that this differently named folder is a
+                      checkout of {{ destination() }}.</label
                     >
                   }
-                  @if (focus.proposal().error) {
-                    <p role="alert">{{ focus.proposal().error }}</p>
-                  }
-                  @if (focus.proposal().change; as p) {
-                    <strong>{{ p.repository }} / portfolio/focus.yaml</strong>
+                  @if (proposal().change; as p) {
+                    <strong>{{ p.repository }} / {{ target(p) }}</strong>
+                    <p>{{ p.action }} {{ p.renewalIntent }} · {{ p.reason }}</p>
+                    @if (p.kind === 'Website' && !p.expected) {
+                      <p>
+                        Check that the website is absent under other keys or
+                        aliases before adding it. Scan your portfolio checkout
+                        to edit an existing record.
+                      </p>
+                    }
                     <p>
-                      This private request includes the order, GitHub ID and
-                      destination. It survives sign-out. Delete it after review.
+                      The download includes the selected decision and your
+                      GitHub ID. It survives sign-out and clearing the session.
+                      Keep the file private and delete it when finished. Nothing
+                      is sent to GitHub yet.
                     </p>
-                    <button
-                      type="button"
-                      class="primary"
-                      (click)="download(true)"
-                    >
-                      Download order for Git review
+                    <button type="button" class="primary" (click)="download()">
+                      Download for Git review
                     </button>
                     <p>
-                      Run
+                      From the Cockpit checkout, run
                       <code
                         >pnpm --dir web portfolio-review
                         ~/Downloads/portfolio-review.json</code
                       >
-                      from Cockpit using the downloaded path. Review the diff
-                      before opening a draft PR. Update your checkout and scan
-                      again after merge.
+                      with the downloaded path. The local tool checks GitHub
+                      access and shows the audience, branch and exact diff
+                      before you confirm a draft pull request.
+                    </p>
+                    <p>
                       <a
                         href="https://github.com/sneat-dev/cockpit/blob/main/web/tools/README.md"
                         target="_blank"
                         rel="noopener noreferrer"
                         referrerpolicy="no-referrer"
-                        >Local setup ↗</a
+                        >Local setup and review instructions ↗</a
                       >
+                    </p>
+                    <p>
+                      After merge, update your checkout and scan it again. Other
+                      drafts and RenewOn records stay here.
                     </p>
                   }
                 }
               }
-            }
-          }
-        </section>
-      }
-      @if (all().length) {
-        <div class="tools">
-          <label
-            >Search portfolio
-            <input
-              type="search"
-              placeholder="Name, source or reason"
-              [ngModel]="search()"
-              (ngModelChange)="search.set($event); count.set(50)"
-            />
-          </label>
-          <label
-            >Type
-            <select
-              [ngModel]="kind()"
-              (ngModelChange)="kind.set($event); count.set(50)"
-            >
-              <option value="All">All</option>
-              @for (k of kinds; track k) {
-                <option [value]="k">{{ k }}</option>
+              <button type="button" (click)="resetSelection()">
+                Back to list
+              </button>
+            </section>
+          } @else if (selected(); as item) {
+            <section>
+              <button type="button" (click)="resetSelection()">
+                ← Back to list
+              </button>
+              <p>
+                {{ item.kind }} · {{ item.status }}
+                {{ item.archived ? '· Archived' : '' }}
+              </p>
+              <h2>{{ item.name }}</h2>
+              @if (item.kind === 'Project') {
+                <details>
+                  <summary>Project modules</summary>
+                  <p>
+                    Enabling SpecsCore, CodeGrapher, Riposter, SEO, PainSpotter
+                    and WorthyThoughts per project is coming soon.
+                  </p>
+                </details>
               }
-            </select>
-          </label>
-          <label
-            >My role
-            <select
-              [ngModel]="role()"
-              (ngModelChange)="role.set($event); count.set(50)"
-            >
-              <option value="All">All</option>
-              <option value="Owned">Owned</option>
-              <option value="Managed">Managed</option>
-              <option value="Unconfirmed">Unconfirmed</option>
-              <option value="Excluded">Excluded</option>
-            </select>
-          </label>
-        </div>
-        <div class="row chips" aria-label="Lifecycle filters">
-          @for (t of totals(); track t.label) {
-            <button
-              type="button"
-              [attr.aria-pressed]="phase() === t.label"
-              (click)="phase.set(t.label); count.set(50)"
-            >
-              {{ t.label }} · {{ t.count }}
-            </button>
-          }
-        </div>
-        <p aria-live="polite">
-          {{ results().length }} results · Dates compared as of
-          {{ snapshotDate() }} UTC · Drafts last until you leave the page
-        </p>
-        @if (pending().length > 1) {
-          <div class="row bulk">
-            <small>Unconfirmed on screen · {{ pending().length }}</small>
-            <button type="button" (click)="assign('Owned')">Mark owned</button>
-            <button type="button" (click)="assign('Managed')">
-              Mark managed
-            </button>
-          </div>
-        }
-        @for (item of results().slice(0, count()); track item.id) {
-          <button type="button" class="entry" (click)="select(item)">
-            <span>
-              <small
-                >{{ item.kind }} ·
-                {{
-                  reviews().has(item.id)
-                    ? 'Draft · ' + reviews().get(item.id)?.role
-                    : 'Unconfirmed'
-                }}</small
-              >
-              <strong>
-                @if (focus.priority(item); as position) {
-                  <span class="rank">#{{ position }}</span>
-                } @else if (focus.linkedPriority(item); as linked) {
-                  <small>Linked to #{{ linked }}</small>
-                }
-                {{ item.name }}</strong
-              >
-              @if (item.unlinked) {
-                <small>Unlinked · No product link in scan</small>
+              <p class="source">{{ item.source }}</p>
+              @if (item.context) {
+                <p>{{ item.context }}</p>
+              }
+              @if (item.date) {
+                <p>
+                  {{
+                    item.kind === 'Renewal'
+                      ? 'Renewal date'
+                      : item.dateLabel || 'Recorded'
+                  }}
+                  · {{ item.date }}
+                </p>
+              }
+              @if (item.record?.decision; as d) {
+                <p>Recorded decision · {{ d.action }} {{ d.renewalIntent }}</p>
               }
               @if (item.record?.invalid) {
-                <small>Invalid recorded decision</small>
+                <p>
+                  Invalid decision in the source. Fix the record before saving
+                  changes.
+                </p>
               }
-              @if (item.record?.decision; as saved) {
-                <small
-                  >Recorded · {{ saved.action }}
-                  {{ saved.renewalIntent }}</small
-                >
+              @if (item.ambiguous) {
+                <p>
+                  Multiple website records found. Open one portfolio at a time
+                  to review its decision.
+                </p>
               }
               @if (item.reason) {
-                <small>{{ item.reason }}</small>
-              } @else {
-                <small>{{ item.context || item.source }}</small>
+                <blockquote>{{ item.reason }}</blockquote>
               }
-            </span>
-            <span class="state"
-              >{{ item.status }}{{ item.archived ? ' · Archived' : '' }}
-              @if (item.kind === 'Renewal') {
-                <small>Renewal · {{ item.date }}</small>
+              @if (item.kind === 'Idea' || item.kind === 'Direction') {
+                <p>
+                  Ending this work leaves its websites, services and renewals
+                  unchanged. Revisit only when new evidence addresses the
+                  original reason.
+                </p>
               }
-              @if (item.expiry) {
-                <small
-                  >{{
-                    item.expiry <= snapshotDate() ? 'Check expiry' : 'Expiry'
-                  }}
-                  · {{ item.expiry }}</small
+              @if (item.kind === 'Website' || item.kind === 'Renewal') {
+                <p>
+                  Recorded expiry · {{ item.expiry || 'Unknown' }}. Auto-renewal
+                  ·
+                  {{
+                    item.autoRenew === true
+                      ? 'On'
+                      : item.autoRenew === false
+                        ? 'Off'
+                        : 'Unknown'
+                  }}.
+                </p>
+                <p>
+                  Verify dates and settings with the provider. A plan to let
+                  something expire does not disable auto-renewal.
+                </p>
+                @if (item.kind === 'Website') {
+                  <p>
+                    Keep a useful page for search even if the Idea ended. Check
+                    for outdated product claims and other products using this
+                    site.
+                  </p>
+                }
+                <a
+                  href="https://renewon.app/login"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerpolicy="no-referrer"
+                  >Open RenewOn ↗</a
                 >
               }
-              @if (reviews().get(item.id); as r) {
-                @if (r.decision || r.intent) {
-                  <b>Proposed · {{ r.decision?.action }} {{ r.intent }}</b>
+              <label
+                >My role
+                <select
+                  [ngModel]="responsibility()"
+                  (ngModelChange)="responsibility.set($event)"
+                >
+                  <option value="Unconfirmed">Unconfirmed</option>
+                  <option value="Owned">Owned</option>
+                  <option value="Managed">Managed</option>
+                  <option value="Excluded">Excluded</option>
+                </select>
+              </label>
+              @if (
+                responsibility() === 'Owned' || responsibility() === 'Managed'
+              ) {
+                @if (actions(item).length) {
+                  <label
+                    >Proposed action
+                    <select [(ngModel)]="action">
+                      <option value="">No change</option>
+                      @for (choice of actions(item); track choice) {
+                        <option [value]="choice">{{ choice }}</option>
+                      }
+                    </select>
+                  </label>
+                }
+                @if (action()) {
+                  <label
+                    >{{
+                      action() === 'Revisit'
+                        ? 'What new evidence changes the
+            decision?'
+                        : 'Reason for this decision'
+                    }}
+                    <textarea
+                      rows="3"
+                      maxlength="1500"
+                      [(ngModel)]="reason"
+                    ></textarea>
+                  </label>
+                }
+                @if (item.kind === 'Website' || item.kind === 'Renewal') {
+                  <label
+                    >Renewal preference
+                    <select [(ngModel)]="intent">
+                      <option value="">No decision</option>
+                      <option value="Review later">Review later</option>
+                      <option value="Let expire">Let expire</option>
+                      <option value="Keep renewing">Keep renewing</option>
+                    </select>
+                  </label>
+                  @if (intent() === 'Let expire' && item.autoRenew !== false) {
+                    <strong>Check auto-renewal before the deadline.</strong>
+                  }
+                  @if (
+                    intent() === 'Keep renewing' && item.autoRenew !== true
+                  ) {
+                    <strong>Confirm renewal with the provider.</strong>
+                  }
                 }
               }
-            </span>
-          </button>
-        } @empty {
-          <p>Nothing matches this view. Try Discover or clear your filters.</p>
-        }
-        @if (results().length > count()) {
-          <button type="button" (click)="count.set(count() + 50)">
-            Show more
-          </button>
-        }
+              <p>
+                Leaving clears this draft.
+                @if (item.kind === 'Idea' || item.kind === 'Website') {
+                  Stage it, then open Review drafts for GitHub review.
+                }
+              </p>
+              <div class="row">
+                <button
+                  type="button"
+                  class="primary"
+                  [disabled]="
+                    (responsibility() === 'Unconfirmed' &&
+                      !reviews().has(item.id)) ||
+                    ((responsibility() === 'Owned' ||
+                      responsibility() === 'Managed') &&
+                      !!action() &&
+                      !reason().trim())
+                  "
+                  (click)="save(item)"
+                >
+                  {{
+                    responsibility() === 'Unconfirmed'
+                      ? 'Remove draft'
+                      : responsibility() === 'Excluded'
+                        ? 'Exclude for session'
+                        : 'Stage
+              decision'
+                  }}
+                </button>
+                <button type="button" (click)="resetSelection()">Cancel</button>
+              </div>
+            </section>
+          }
+        </aside>
+      } @else {
+        <aside class="inspector resting" aria-label="Portfolio summary">
+          <h2>{{ view() }}</h2>
+          @if (all().length) {
+            <p>{{ results().length }} matching · {{ reviews().size }} drafts</p>
+            <p>Choose an item to review its context and stage a decision.</p>
+          } @else {
+            <p>
+              Connect a GitHub portfolio or scan a local folder to review your
+              projects here.
+            </p>
+          }
+          <a routerLink="/repositories">Browse repositories →</a>
+          <details>
+            <summary>Project modules</summary>
+            <p>
+              Per-project switches for SpecsCore, CodeGrapher, Riposter, SEO,
+              PainSpotter and WorthyThoughts are coming soon.
+            </p>
+          </details>
+        </aside>
       }
-    }
+    </div>
   </main>
 </ion-content>

@@ -13,6 +13,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { DetailPaneDirective } from '../shared/detail-pane.directive';
+import { NgTemplateOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { IonContent } from '@ionic/angular/ion-content';
@@ -50,6 +52,8 @@ export interface OrgRepoGroup {
   selector: 'cockpit-github-audit-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    NgTemplateOutlet,
+    DetailPaneDirective,
     GitHubAppInstallCardComponent,
     ProjectLinksComponent,
     GitHubConnectComponent,

@@ -1,7 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { CockpitAuthService, CockpitAuthStatus } from '../auth/cockpit-auth.service';
+import {
+  CockpitAuthService,
+  CockpitAuthStatus,
+} from '../auth/cockpit-auth.service';
 import { MachinesPageComponent } from './machines-page.component';
 
 describe('Machines guest entry', () => {

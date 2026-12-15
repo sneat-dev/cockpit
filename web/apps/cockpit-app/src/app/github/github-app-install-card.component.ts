@@ -23,7 +23,8 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
           <span class="org-chips">
             @for (inst of installations(); track inst.installation_id) {
               <span class="org-chip" [class.suspended]="inst.suspended">
-                {{ inst.account_login }}{{ inst.suspended ? ' (suspended)' : '' }}
+                {{ inst.account_login
+                }}{{ inst.suspended ? ' (suspended)' : '' }}
               </span>
             }
           </span>
@@ -157,13 +158,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       gap: 1rem;
       padding: 1.25rem 1.35rem;
       border-radius: 0.9rem;
-      border: 1px solid
-        color-mix(in srgb, var(--cockpit-accent, #2563eb) 32%, var(--cockpit-border));
-      background: linear-gradient(
-        135deg,
-        color-mix(in srgb, var(--cockpit-accent, #2563eb) 7%, var(--cockpit-surface-raised)),
-        var(--cockpit-surface-raised) 65%
-      );
+      background: var(--surface);
       color: var(--cockpit-text);
     }
 
@@ -189,8 +184,8 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       font-weight: 700;
       letter-spacing: 0.03em;
       text-transform: uppercase;
-      color: var(--cockpit-accent, #2563eb);
-      background: color-mix(in srgb, var(--cockpit-accent, #2563eb) 13%, transparent);
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 13%, transparent);
       margin-bottom: 0.45rem;
     }
 
@@ -239,7 +234,9 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       font-weight: 650;
       text-decoration: none;
       white-space: nowrap;
-      transition: opacity 0.15s ease, transform 0.15s ease;
+      transition:
+        opacity 0.15s ease,
+        transform 0.15s ease;
     }
 
     .primary-cta:hover {
@@ -261,7 +258,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       gap: 0.6rem;
       padding: 0.65rem 0.75rem;
       border-radius: 0.65rem;
-      border: 1px solid var(--cockpit-border);
+      border: none;
       background: color-mix(in srgb, var(--cockpit-surface) 75%, transparent);
     }
 
@@ -274,8 +271,8 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       border-radius: 0.4rem;
       font-size: 0.85rem;
       font-weight: 700;
-      color: var(--cockpit-accent, #2563eb);
-      background: color-mix(in srgb, var(--cockpit-accent, #2563eb) 12%, transparent);
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
     }
 
     .benefit-item strong {
@@ -331,7 +328,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       gap: 0.65rem 1rem;
       padding: 0.65rem 0.95rem;
       border-radius: 0.7rem;
-      border: 1px solid var(--cockpit-border);
+      border: none;
       background: var(--cockpit-surface-raised);
       font-size: 0.86rem;
     }
@@ -357,7 +354,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
     .org-chip {
       padding: 0.12rem 0.5rem;
       border-radius: 999px;
-      border: 1px solid var(--cockpit-border);
+      border: none;
       background: var(--cockpit-surface);
       font-size: 0.78rem;
       font-weight: 600;
@@ -369,7 +366,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
     }
 
     .manage-link {
-      color: var(--cockpit-accent, #2563eb);
+      color: var(--accent);
       font-weight: 620;
       text-decoration: none;
       white-space: nowrap;

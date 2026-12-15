@@ -193,8 +193,9 @@ test('a Space opens on a fresh mobile browser, with independent team access and 
   } finally {
     await mobile.close();
   }
-  page.on('dialog', (d) => d.accept());
+
   await page.getByRole('button', { name: 'Disconnect' }).click();
+  await page.getByRole('button', { name: 'Confirm disconnect' }).click();
   await expect(page.getByLabel('Repository name or URL')).toBeVisible();
   expect(saved).toBeFalsy();
 });

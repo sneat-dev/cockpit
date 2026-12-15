@@ -78,7 +78,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       overflow-y: auto;
       background: var(--cockpit-surface);
       color: var(--cockpit-text);
-      font: 1rem/1.5 system-ui, sans-serif;
+      font: 1rem/1.5 var(--body);
     }
 
     .setup-shell {
@@ -92,7 +92,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       width: min(100%, 34rem);
       padding: 1.75rem;
       border-radius: 1rem;
-      border: 1px solid var(--cockpit-border);
+      border: none;
       background: var(--cockpit-surface-raised);
       display: grid;
       gap: 0.9rem;
@@ -107,18 +107,18 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      background: color-mix(in srgb, var(--cockpit-accent, #2563eb) 14%, transparent);
-      color: var(--cockpit-accent, #2563eb);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent);
     }
 
     .eyebrow.success {
       background: color-mix(in srgb, #16a34a 15%, transparent);
-      color: #15803d;
+      color: var(--good);
     }
 
     .eyebrow.error {
       background: color-mix(in srgb, #dc2626 14%, transparent);
-      color: #b91c1c;
+      color: var(--error);
     }
 
     h1,
@@ -168,7 +168,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
     }
 
     .secondary-btn {
-      border: 1px solid var(--cockpit-border);
+      border: none;
       background: var(--cockpit-surface);
       color: var(--cockpit-text);
     }

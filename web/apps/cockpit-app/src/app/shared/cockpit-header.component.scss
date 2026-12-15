@@ -3,9 +3,7 @@
   z-index: 20;
   flex: none;
   display: block;
-  font:
-    500 0.9rem/1.35 system-ui,
-    sans-serif;
+  font: 520 0.9rem/1.35 var(--body);
   color: var(--cockpit-text);
   background: var(--cockpit-surface);
 }
@@ -13,14 +11,13 @@
 header {
   padding-top: var(--ion-safe-area-top, 0px);
   background: var(--cockpit-surface);
-  border-bottom: 1px solid var(--cockpit-border);
 }
 
 .bar {
   box-sizing: border-box;
   width: min(100%, var(--cockpit-shell-max-width, 88rem));
   margin-inline: auto;
-  padding: 0.4rem var(--cockpit-shell-gutter, clamp(1rem, 3vw, 2.5rem));
+  padding: 0.8rem var(--cockpit-shell-gutter, clamp(1rem, 3vw, 2.5rem));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -44,7 +41,8 @@ summary {
 
 .brand {
   gap: 0.45rem;
-  font-size: 1.05rem;
+  font: 740 1.25rem var(--heading);
+  letter-spacing: -0.03em;
   font-weight: 720;
   white-space: nowrap;
 }
@@ -114,7 +112,9 @@ summary:hover,
 
 nav .current {
   font-weight: 650;
-  text-decoration: underline;
+  background: var(--selected);
+  color: var(--accent);
+  text-decoration: none;
   text-decoration-thickness: 2px;
   text-underline-offset: 0.32rem;
 }
@@ -125,7 +125,7 @@ nav .current {
 
 .login,
 summary {
-  border: 1px solid var(--cockpit-border);
+  background: var(--surface);
 }
 
 .login {
@@ -175,7 +175,7 @@ details[open] .chevron {
   display: grid;
   gap: 0.3rem;
   padding: 0.65rem;
-  border: 1px solid var(--cockpit-border);
+  background: var(--surface);
   border-radius: 0.65rem;
   background: var(--cockpit-surface-raised);
   box-shadow: 0 0.5rem 1.5rem #0002;
@@ -247,5 +247,17 @@ details[open] .chevron {
 @media (max-width: 23rem) {
   .brand-family {
     display: none;
+  }
+}
+
+@media (max-width: 460px) {
+  nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0;
+  }
+  nav a {
+    font-size: clamp(0.72rem, 3.35vw, 0.88rem);
+    padding: 0 0.32rem;
   }
 }

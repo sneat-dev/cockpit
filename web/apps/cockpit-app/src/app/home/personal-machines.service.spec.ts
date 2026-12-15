@@ -66,6 +66,8 @@ describe('My machines', () => {
         name: 'Development laptop',
         platform: 'linux / amd64',
         state: 'online',
+        agents: [],
+        states: [],
       },
     ]);
   });

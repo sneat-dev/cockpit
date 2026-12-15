@@ -25,6 +25,7 @@ import {
 import { GitHubAppService } from '../github/github-app.service';
 import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
+import { DetailPaneDirective } from '../shared/detail-pane.directive';
 import { RouterLink } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import {
@@ -57,7 +58,14 @@ type Filter = (typeof filters)[number];
 
 @Component({
   selector: 'cockpit-portfolio',
-  imports: [IonReorder, IonReorderGroup, IonContent, FormsModule, RouterLink],
+  imports: [
+    DetailPaneDirective,
+    IonReorder,
+    IonReorderGroup,
+    IonContent,
+    FormsModule,
+    RouterLink,
+  ],
   providers: [Renewals],
   templateUrl: './portfolio.page.html',
   styleUrl: './portfolio.page.scss',
@@ -251,23 +259,40 @@ export class PortfolioPage {
     this.source.set(undefined);
     this.local.set(false);
   }
-  private discard() {
-    return (
-      !(this.focus.dirty() || this.reviews().size) ||
-      window.confirm('Discard unsaved portfolio changes?')
-    );
+  protected readonly confirmation = signal<{
+    question: string;
+    label: string;
+    run: () => void;
+  } | null>(null);
+  protected accept() {
+    const action = this.confirmation();
+    this.confirmation.set(null);
+    action?.run();
+  }
+  private withDiscard(run: () => void, disconnect = false) {
+    const dirty = this.focus.dirty() || this.reviews().size;
+    if (!dirty && !disconnect) return run();
+    this.confirmation.set({
+      question:
+        (disconnect
+          ? 'Disconnect this repository for everyone in this Space? Git files will stay unchanged. '
+          : '') + (dirty ? 'Unsaved portfolio changes will be discarded.' : ''),
+      label: disconnect ? 'Confirm disconnect' : 'Discard changes',
+      run,
+    });
   }
   protected changeSpace(event: Event) {
     const el = event.target as HTMLSelectElement;
     const next = this.spaces().find((s) => s.id === el.value);
     el.value = this.space()?.id ?? '';
-    if (next && this.discard()) {
-      this.context.choose(next.id);
-      void this.openCloud(next);
-    }
+    if (next)
+      this.withDiscard(() => {
+        this.context.choose(next.id);
+        void this.openCloud(next);
+      });
   }
   protected reloadCloud() {
-    if (this.discard()) void this.openCloud(this.space());
+    this.withDiscard(() => void this.openCloud(this.space()));
   }
   protected modify(action: 'select' | 'forget') {
     const space = this.space();
@@ -278,14 +303,10 @@ export class PortfolioPage {
       (action === 'select' && !this.validRepo())
     )
       return;
-    if (
-      action === 'forget' &&
-      !window.confirm(
-        'Disconnect this repository for everyone in this Space? Git files will stay unchanged.',
-      )
-    )
-      return;
-    if (this.discard()) void this.openCloud(space, action);
+    this.withDiscard(() => {
+      if (space === this.space() && this.canEdit() && !this.syncing())
+        void this.openCloud(space, action);
+    }, action === 'forget');
   }
   private async openCloud(
     selected?: PortfolioSpace,
@@ -539,22 +560,24 @@ export class PortfolioPage {
   );
   protected assign(role: 'Owned' | 'Managed') {
     const rows = this.pending();
-    if (
-      !rows.length ||
-      !window.confirm(
+    if (!rows.length) return;
+    this.confirmation.set({
+      question:
         'Mark ' +
-          rows.length +
-          ' displayed, unconfirmed candidates as ' +
-          role.toLowerCase() +
-          ' for this session?',
-      )
-    )
-      return;
-    const updated = new Map(this.reviews());
-    for (const row of rows) updated.set(row.id, { role });
-    this.reviews.set(updated);
+        rows.length +
+        ' displayed, unconfirmed candidates as ' +
+        role.toLowerCase() +
+        ' for this session?',
+      label: 'Mark as ' + role.toLowerCase(),
+      run: () => {
+        const updated = new Map(this.reviews());
+        for (const row of rows) updated.set(row.id, { role });
+        this.reviews.set(updated);
+      },
+    });
   }
   protected switchView(view: View) {
+    this.count.set(50);
     this.view.set(view);
     this.search.set('');
     this.kind.set('All');
@@ -563,12 +586,12 @@ export class PortfolioPage {
     this.resetSelection();
   }
   protected resetSelection() {
+    this.confirmation.set(null);
     this.confirmedCheckout.set(false);
     this.chosen.set('');
     this.destination.set('');
     this.selected.set(null);
     this.report.set(false);
-    this.count.set(50);
     this.reason.set('');
     this.action.set('');
     this.intent.set('');
@@ -616,9 +639,15 @@ export class PortfolioPage {
     this.notice.set('');
     this.switchView(this.view());
   }
-  protected async choose() {
+  protected choose() {
+    this.withDiscard(() => void this.openFolder());
+  }
+  protected clearSession() {
+    this.withDiscard(() => this.clear());
+  }
+  private async openFolder() {
     const open = picker();
-    if (!open || this.busy() || !this.discard()) return;
+    if (!open || this.busy()) return;
     this.clear();
     this.local.set(true);
     const controller = new AbortController();
