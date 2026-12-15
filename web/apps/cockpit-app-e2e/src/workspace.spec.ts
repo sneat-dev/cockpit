@@ -132,6 +132,12 @@ test('following a phone detail link leaves one history entry for the list', asyn
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('link', { name: 'Overview' })
     .click();
+  await expect(
+    page.getByRole('heading', { name: 'Overview', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Machines', exact: true }),
+  ).toBeHidden();
   await page
     .getByRole('region', { name: 'My machines' })
     .getByRole('button', { name: /^Studio/ })
@@ -140,6 +146,9 @@ test('following a phone detail link leaves one history entry for the list', asyn
     .getByRole('complementary', { name: 'Details' })
     .getByRole('link', { name: /Browse repositories/ })
     .click();
+  await expect(
+    page.getByRole('heading', { name: 'Repositories', exact: true }),
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/repositories$/);
   await page.goBack();
   await expect(
