@@ -96,12 +96,13 @@ export class PortfolioPage {
   protected readonly proposal = computed(() => {
     const item = this.eligible().find((i) => i.id === this.chosen());
     const githubId = this.githubId();
-    if (!item || !githubId) return {};
+    const review = item && this.reviews().get(item.id);
+    if (!item || !githubId || !review) return {};
     try {
       return {
         change: prepare(
           item,
-          this.reviews().get(item.id)!,
+          review,
           githubId,
           this.destination(),
           this.confirmedCheckout(),

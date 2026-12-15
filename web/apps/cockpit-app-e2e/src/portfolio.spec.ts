@@ -181,8 +181,9 @@ test('reorders the shared focus list by dragging and using buttons, then exports
   const handles = page.locator('ion-reorder');
   await expect(handles).toHaveCount(2);
   await expect(handles.first()).toBeVisible();
-  const a = (await handles.first().boundingBox())!,
-    b = (await handles.last().boundingBox())!;
+  const a = await handles.first().boundingBox(),
+    b = await handles.last().boundingBox();
+  if (!a || !b) throw new Error('Missing drag handles');
   await page.mouse.move(a.x + 10, a.y + 12);
   await page.mouse.down();
   await page.mouse.move(b.x + 10, b.y + b.height - 3, { steps: 18 });

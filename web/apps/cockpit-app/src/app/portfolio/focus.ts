@@ -27,9 +27,11 @@ export class PortfolioFocus {
     this.options = computed(
       () =>
         new Map(
-          items()
-            .filter((i) => i.catalog?.root === this.root())
-            .map((i) => [i.catalog!.ref, i]),
+          items().flatMap((i) =>
+            i.catalog && i.catalog.root === this.root()
+              ? [[i.catalog.ref, i] as const]
+              : [],
+          ),
         ),
     );
     this.rows = computed(() =>

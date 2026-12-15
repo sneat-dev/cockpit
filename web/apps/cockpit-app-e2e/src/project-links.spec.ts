@@ -15,23 +15,25 @@ const files = {
   'portfolio/projects/$records/api.yaml':
     'repository: acme/api\npath: specscore.yaml\nrepositories: [ALEX/demo]',
 };
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/v0/cockpit/spaces', (route) =>
     route.fulfill({ json: { spaces } }),
   );
 });
+
 test('all views can choose and initialize a repository and stay on the selected view', async ({
   page,
 }) => {
   let connected = false;
+  const selections: unknown[] = [];
   await page.route('**/v0/cockpit/github/repositories', (r) =>
     r.fulfill({ json: { repositories: [{ full_name: 'acme/pilot' }] } }),
   );
   await page.route('**/v0/cockpit/portfolio', (route) => {
     const req = route.request().postDataJSON();
     if (req.action === 'select') {
-      expect(req.org).toBe('acme');
-      expect(req.repo).toBe('pilot');
+      selections.push({ org: req.org, repo: req.repo });
       connected = true;
     }
     return route.fulfill({
@@ -68,6 +70,7 @@ test('all views can choose and initialize a repository and stay on the selected 
   await expect(
     page.getByText('acme/docs', { exact: true }).first(),
   ).toBeVisible();
+  expect(selections).toEqual([{ org: 'acme', repo: 'pilot' }]);
   await button('Change repository').click();
   await expect(button('Create new repository')).toBeVisible();
   await page
@@ -76,6 +79,7 @@ test('all views can choose and initialize a repository and stay on the selected 
   await expect(button('Change repository')).toHaveCount(0);
   await expect(button('Develop')).toHaveAttribute('aria-pressed', 'true');
 });
+
 test('directory and owner views show project links, propose a reviewed link and reload after merge', async ({
   page,
 }) => {

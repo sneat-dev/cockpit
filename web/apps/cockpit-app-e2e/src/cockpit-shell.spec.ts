@@ -30,10 +30,9 @@ test('the signed-in shell keeps the same account trigger and supports returning 
       .getByRole('heading', { level: 1 })
       .first()
       .boundingBox();
-    expect(headerBox).toBeTruthy();
-    expect(headingBox).toBeTruthy();
-    expect(headingBox!.y).toBeGreaterThanOrEqual(
-      headerBox!.y + headerBox!.height - 1,
+    if (!headerBox || !headingBox) throw new Error('Missing header or heading');
+    expect(headingBox.y).toBeGreaterThanOrEqual(
+      headerBox.y + headerBox.height - 1,
     );
   };
   await assertNotClipped();

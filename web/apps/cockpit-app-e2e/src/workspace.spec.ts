@@ -77,15 +77,18 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
     .getByRole('region', { name: 'My machines' })
     .getByRole('button', { name: /Studio/ });
   await row.scrollIntoViewIfNeeded();
-  const y = (await row.boundingBox())!.y;
+  const before = await row.boundingBox();
+  if (!before) throw new Error('Missing machine row');
   await row.click();
   const pane = page.getByRole('complementary', { name: 'Details' });
   await expect(pane.getByRole('heading', { name: 'Studio' })).toBeInViewport();
-  expect((await pane.boundingBox())!.width).toBe(375);
+  expect((await pane.boundingBox())?.width).toBe(375);
   await page.goBack();
   await expect(pane).toHaveCount(0);
   await expect(row).toBeFocused();
-  expect(Math.abs((await row.boundingBox())!.y - y)).toBeLessThan(3);
+  expect(
+    Math.abs(((await row.boundingBox())?.y ?? Infinity) - before.y),
+  ).toBeLessThan(3);
   await page.getByRole('button', { name: 'New effort' }).click();
   await page
     .locator('.effort-field input')
