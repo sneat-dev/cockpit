@@ -147,10 +147,17 @@ test('following a phone detail link leaves one history entry for the list', asyn
     .getByRole('link', { name: /Browse repositories/ })
     .click();
   await expect(
-    page.getByRole('heading', { name: 'Repositories', exact: true }),
+    page.getByRole('heading', { name: 'Repositories', exact: true, level: 1 }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/repositories$/);
+  // Ionic keeps the outgoing page visible until its transition ends.
+  await expect(
+    page.getByRole('heading', { name: 'Overview', exact: true }),
+  ).toBeHidden();
   await page.goBack();
+  await expect(
+    page.getByRole('heading', { name: 'Repositories', exact: true, level: 1 }),
+  ).toBeHidden();
   await expect(
     page.getByRole('heading', { name: 'Overview', exact: true }),
   ).toBeVisible();
