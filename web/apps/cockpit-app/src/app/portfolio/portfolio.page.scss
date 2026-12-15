@@ -300,26 +300,3 @@ blockquote {
 .setup li + li {
   margin-top: 0.55rem;
 }
-
-.catalog {
-  min-width: 0;
-}
-.entry[aria-pressed='true'] {
-  background: var(--selected);
-}
-.inspector section {
-  padding: 0;
-  margin: 0;
-  background: transparent;
-}
-.inspector :is(input, textarea, select, button:not(.primary)) {
-  background: var(--paper);
-}
-.inspector h2 {
-  font-size: 1.9rem;
-}
-.inspector summary {
-  cursor: pointer;
-  color: var(--accent);
-  margin-top: 1rem;
-}

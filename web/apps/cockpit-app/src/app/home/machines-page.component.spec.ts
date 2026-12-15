@@ -23,7 +23,7 @@ describe('Machines guest entry', () => {
     expect(host.querySelector('[role=status]')?.textContent).toContain(
       'Checking',
     );
-    expect(host.querySelector('cockpit-my-machines')).toBeNull();
+    expect(host.querySelector('cockpit-home-page')).toBeNull();
     expect(host.querySelector('a')).toBeNull();
     status.set('notAuthenticated');
     await fixture.whenStable();
@@ -31,6 +31,6 @@ describe('Machines guest entry', () => {
     if (!login) throw new Error('Missing Log in link');
     expect(new URL(login.href).pathname).toBe('/login');
     expect(new URL(login.href).searchParams.get('returnUrl')).toBe('/machines');
-    expect(host.querySelector('cockpit-my-machines')).toBeNull();
+    expect(host.querySelector('cockpit-home-page')).toBeNull();
   });
 });
