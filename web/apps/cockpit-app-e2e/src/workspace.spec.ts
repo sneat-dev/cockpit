@@ -122,3 +122,30 @@ test('Machines refreshes after returning from Connect', async ({ page }) => {
   await page.goBack();
   await expect(page.getByText('No machines connected yet.')).toBeVisible();
 });
+
+test('following a phone detail link leaves one history entry for the list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/machines');
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: 'Overview' })
+    .click();
+  await page
+    .getByRole('region', { name: 'My machines' })
+    .getByRole('button', { name: /^Studio/ })
+    .click();
+  await page
+    .getByRole('complementary', { name: 'Details' })
+    .getByRole('link', { name: /Browse repositories/ })
+    .click();
+  await expect(page).toHaveURL(/\/repositories$/);
+  await page.goBack();
+  await expect(
+    page.getByRole('heading', { name: 'Overview', exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('[cockpitDetail]')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/machines$/);
+});

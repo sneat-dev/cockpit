@@ -781,6 +781,14 @@ cockpit-github-audit-page {
   .repo-actions {
     gap: 0.4rem;
   }
+  .inspector .secondary-btn {
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+  .inspector .secondary-btn[aria-pressed='true'] {
+    background: var(--selected);
+    color: var(--accent);
+  }
   .inspector .panel {
     padding: 1rem 0;
     background: none;
@@ -839,6 +847,13 @@ ion-app cockpit-portfolio .split {
   }
   .inspector :is(input, textarea, select, button:not(.primary)) {
     background: var(--paper);
+    border: 1px solid var(--line);
+    @media (max-width: 899px) {
+      background: var(--surface);
+    }
+  }
+  .inspector :is(input, textarea, select) {
+    border-color: color-mix(in srgb, var(--muted) 65%, var(--line));
   }
   .inspector h2 {
     font-size: 1.9rem;

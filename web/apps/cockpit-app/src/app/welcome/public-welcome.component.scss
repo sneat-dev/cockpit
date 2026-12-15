@@ -112,7 +112,7 @@ h3 {
   line-height: 1.33;
 }
 details {
-  border-block: 1px solid #3c6065;
+  border-block: 1px solid var(--line);
   margin: 1.35rem 0 0.85rem;
 }
 summary {
@@ -199,7 +199,4 @@ li {
   .review-bar {
     padding-inline: 1.2rem;
   }
-}
-:host-context(html[data-theme='dark']) .review {
-  border-color: #52777a;
 }

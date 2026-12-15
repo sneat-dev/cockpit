@@ -18,7 +18,7 @@ label {
 select,
 button,
 input[type='search'] {
-  border: 0;
+  border: 1px solid var(--line);
   border-radius: 0.5rem;
   padding: 0.45rem 0.7rem;
   color: var(--ink);

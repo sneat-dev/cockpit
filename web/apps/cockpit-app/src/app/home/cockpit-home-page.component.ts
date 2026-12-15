@@ -185,7 +185,11 @@ export class CockpitHomePageComponent {
   );
   protected readonly alerts = computed(() =>
     this.rows().filter(
-      (m) => m.state !== 'online' || !m.summary || m.summary.failing_checks > 0,
+      (m) =>
+        m.state !== 'online' ||
+        Boolean(m.error) ||
+        !m.summary ||
+        m.summary.failing_checks > 0,
     ),
   );
   protected readonly distribution = computed(() =>

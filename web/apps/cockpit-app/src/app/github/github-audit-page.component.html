@@ -816,7 +816,7 @@
               @if (totalOrgStats(); as totals) {
                 <p>
                   {{ totals.repos }}{{ totals.more ? '+' : '' }} repositories ·
-                  {{ totals.attention }} need attention
+                  {{ totals.attention }} open items needing attention
                 </p>
               }
               @for (group of groups(); track group.account.login) {

@@ -76,10 +76,16 @@ export class DetailPaneDirective implements OnDestroy {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       if (
         event instanceof NavigationStart &&
-        this.mobile.matches &&
+        this.ownsEntry() &&
         event.url !== this.router.url
-      )
+      ) {
+        // The destination takes the sheet's slot. The next Back goes straight
+        // to the original list, with no second copy of the list behind it.
+        const navigation = this.router.currentNavigation();
+        if (navigation?.trigger === 'imperative')
+          navigation.extras.replaceUrl = true;
         this.dismiss.emit();
+      }
     });
     this.mobile.addEventListener('change', this.resize);
     queueMicrotask(() => {

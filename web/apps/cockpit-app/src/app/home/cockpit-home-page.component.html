@@ -261,7 +261,10 @@
                       >
                         <span
                           >{{ s.goal
-                          }}<small>{{ s.agent }} · {{ s.repo }}</small></span
+                          }}<small
+                            >{{ s.agent
+                            }}{{ s.repo ? ' · ' + s.repo : '' }}</small
+                          ></span
                         ><small>{{
                           s.status === 'running' ? 'Open' : 'Closed'
                         }}</small>
@@ -614,7 +617,7 @@
             } @else if (session(); as s) {
               <h2>{{ s.goal }}</h2>
               <p>
-                {{ s.agent }} · {{ s.repo }} ·
+                {{ s.agent }}{{ s.repo ? ' · ' + s.repo : '' }} ·
                 {{ s.startedAt | date: 'medium' }}
               </p>
               <p>

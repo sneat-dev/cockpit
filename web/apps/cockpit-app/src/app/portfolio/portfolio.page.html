@@ -713,7 +713,7 @@
         <aside
           class="inspector"
           cockpitDetail
-          [paneKey]="selected()?.id || report()"
+          [paneKey]="report() ? 'report' : selected()?.id"
           (dismiss)="resetSelection()"
           aria-label="Portfolio details"
         >
