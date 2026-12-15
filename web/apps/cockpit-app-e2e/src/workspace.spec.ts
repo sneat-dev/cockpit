@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -80,7 +81,7 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
     .getByRole('button', { name: /Studio/ });
   await row.scrollIntoViewIfNeeded();
   const before = await row.boundingBox();
-  if (!before) throw new Error('Missing machine row');
+  ok(before, 'Missing machine row');
   await row.click();
   const pane = page.getByRole('complementary', { name: 'Details' });
   await expect(pane.getByRole('heading', { name: 'Studio' })).toBeInViewport();
@@ -112,7 +113,7 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
 
 test('Machines refreshes after returning from Connect', async ({ page }) => {
   await page.goto('/machines');
-  await expect(page.getByRole('button', { name: /Studio/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Studio/ })).toBeVisible();
   await page.getByTestId('home-connect-link').click();
   await expect(page).toHaveURL(/\/connect$/);
   await page.route('**/v0/cockpit/spaces/me/fleet', (route) =>

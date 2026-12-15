@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
 
 const productionURL =
@@ -30,7 +31,7 @@ test('the signed-in shell keeps the same account trigger and supports returning 
       .getByRole('heading', { level: 1 })
       .first()
       .boundingBox();
-    if (!headerBox || !headingBox) throw new Error('Missing header or heading');
+    ok(headerBox && headingBox, 'Missing header or heading');
     expect(headingBox.y).toBeGreaterThanOrEqual(
       headerBox.y + headerBox.height - 1,
     );

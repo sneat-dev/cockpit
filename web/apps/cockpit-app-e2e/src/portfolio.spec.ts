@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
@@ -189,7 +190,7 @@ test('reorders the shared focus list by dragging and using buttons, then exports
   await expect(handles.first()).toBeVisible();
   const a = await handles.first().boundingBox(),
     b = await handles.last().boundingBox();
-  if (!a || !b) throw new Error('Missing drag handles');
+  ok(a && b, 'Missing drag handles');
   await page.mouse.move(a.x + 10, a.y + 12);
   await page.mouse.down();
   await page.mouse.move(b.x + 10, b.y + b.height - 3, { steps: 18 });
