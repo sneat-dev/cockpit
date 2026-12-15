@@ -36,7 +36,7 @@
       }
     </nav>
     <div class="split">
-      <div class="catalog" [inert]="!!confirmation()">
+      <div class="catalog" [attr.inert]="confirmation() ? '' : null">
         @if (local()) {
           <div class="row">
             <strong>Local folder</strong
