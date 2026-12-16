@@ -35,6 +35,71 @@ describe('GitHub audit access', () => {
     transport.mockReset();
   });
 
+  it('keeps public issue and PR searches separate and ignores incomplete counts', async () => {
+    await api.authorizeOrganizations();
+    const signal = new AbortController().signal;
+    transport
+      .mockImplementationOnce(() =>
+        ok({ total_count: 42, incomplete_results: false }),
+      )
+      .mockImplementationOnce(() =>
+        ok({ total_count: 6, incomplete_results: true }),
+      )
+      .mockImplementationOnce(() =>
+        ok({ total_count: 0, incomplete_results: false }),
+      );
+    expect(await api.publicTotals('alex', ['example'], signal)).toEqual([
+      42,
+      null,
+      0,
+    ]);
+    const queries = transport.mock.calls.map(([url, init]) => {
+      expect(init?.headers).not.toHaveProperty('Authorization');
+      return new URL(String(url)).searchParams.get('q');
+    });
+    expect(queries).toEqual([
+      'user:alex org:example fork:true',
+      'user:alex org:example is:open is:issue',
+      'user:alex org:example is:open is:pr',
+    ]);
+    transport.mockImplementation(() =>
+      ok({ total_count: 2, incomplete_results: false }),
+    );
+    for (let n = 0; n < 2; n++)
+      expect(await api.publicTotals('alex', ['example'], signal)).toEqual([
+        2, 2, 2,
+      ]);
+    expect(transport).toHaveBeenCalledTimes(6);
+    await expect(
+      api.publicTotals('alex', ['bad org:other'], signal),
+    ).rejects.toThrow();
+  });
+
+  it('batches long searches and bounds anonymous requests without partial totals', async () => {
+    const signal = new AbortController().signal;
+    const orgs = Array.from(
+      { length: 10 },
+      (_, i) => 'example-with-a-long-org-name-' + i,
+    );
+    transport.mockImplementation(() =>
+      ok({ total_count: 7, incomplete_results: false }),
+    );
+    expect(await api.publicTotals('alex', orgs, signal)).toEqual([14, 14, 14]);
+    expect(transport).toHaveBeenCalledTimes(6);
+    for (const [url] of transport.mock.calls)
+      expect(new URL(String(url)).searchParams.get('q')?.length).toBeLessThan(
+        256,
+      );
+    await expect(
+      api.publicTotals(
+        'alex',
+        Array.from({ length: 60 }, (_, i) => 'org' + i),
+        signal,
+      ),
+    ).rejects.toThrow('Too many');
+    expect(transport).toHaveBeenCalledTimes(6);
+  });
+
   it('uses the organization credential only for the current member and official membership endpoint', async () => {
     transport.mockImplementation(() => ok([]));
     await api.authorizeOrganizations();

@@ -10,6 +10,18 @@ test('the signed-in shell keeps the same account trigger and supports returning 
   await page.goto('/');
   const header = page.getByRole('banner');
   await expect(header).toHaveCount(1);
+  await expect(page).toHaveTitle('Sneat.dev | Cockpit');
+  const brand = header.getByRole('link', { name: 'Sneat.dev | Cockpit home' });
+  await expect(brand).toHaveText('Sneat.dev | Cockpit', { useInnerText: true });
+  const original = page.viewportSize();
+  ok(original);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(brand).toBeVisible();
+  expect(await brand.innerText()).toContain('Cockpit');
+  expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize(original);
   const account = header.getByTestId('account-menu-button');
   await expect(account).toBeVisible();
   await expect(account).toHaveAccessibleName('Alex Dev');
@@ -40,6 +52,7 @@ test('the signed-in shell keeps the same account trigger and supports returning 
 
   await header.getByRole('link', { name: 'Repositories', exact: true }).click();
   await expect(page).toHaveURL(/\/repositories/);
+  await expect(page).toHaveTitle('Repositories · Sneat.dev | Cockpit');
   await expect(account).toBeVisible();
   await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
   await assertNotClipped();
@@ -111,6 +124,7 @@ test('My machines has a permanent connect action and a distinct empty state', as
   ).toBeVisible();
   await expect(page.getByText('No workstation connected')).toBeVisible();
   const machinesCard = page.getByRole('region', { name: 'My machines' });
+  await machinesCard.getByRole('button', { name: 'My machines' }).click();
   const connect = page.getByTestId('home-connect-link');
   await expect(connect).toBeVisible();
   await expect(
@@ -130,6 +144,8 @@ test('My machines has a permanent connect action and a distinct empty state', as
     },
   ];
   await page.reload();
+  await expect(page.getByText('unknown · Snapshot unavailable')).toBeVisible();
+  await machinesCard.getByRole('button', { name: 'My machines' }).click();
   await expect(connect).toBeVisible();
   await expect(machinesCard.getByText('QA workstation')).toBeVisible();
   await expect(
@@ -138,8 +154,7 @@ test('My machines has a permanent connect action and a distinct empty state', as
   await expect(
     page.getByRole('link', { name: 'Connect machine', exact: true }),
   ).toHaveCount(1);
-  await expect(page.getByText('unknown · Snapshot unavailable')).toBeVisible();
-
+  await page.getByRole('button', { name: 'Repositories', exact: true }).click();
   await page.getByText('Open a public repository', { exact: true }).click();
   const demos = page.getByRole('navigation', {
     name: 'Public Repos Of The Week',

@@ -9,6 +9,8 @@ import {
   redirectNamedExplore,
 } from './explore/repository-navigation.service';
 
+export const cockpitTitle = 'Sneat.dev | Cockpit';
+
 export const appRoutes: Route[] = [
   {
     path: '',
@@ -23,7 +25,7 @@ export const appRoutes: Route[] = [
       import('./home/cockpit-home-page.component').then(
         (m) => m.CockpitHomePageComponent,
       ),
-    title: 'Sneat Cockpit',
+    title: cockpitTitle,
     data: { title: 'Home' },
   },
   {
@@ -33,12 +35,12 @@ export const appRoutes: Route[] = [
       import('./welcome/public-welcome.component').then(
         (m) => m.PublicWelcomeComponent,
       ),
-    title: 'Sneat Cockpit',
+    title: cockpitTitle,
   },
   {
     path: 'portfolio',
     loadComponent: () => import('./portfolio/portfolio.page').then((m) => m.PortfolioPage),
-    title: 'Portfolio · Sneat Cockpit',
+    title: `Portfolio · ${cockpitTitle}`,
   },
   {
     path: 'explore',
@@ -46,14 +48,14 @@ export const appRoutes: Route[] = [
     runGuardsAndResolvers: 'paramsOrQueryParamsChange',
     loadComponent: () =>
       import('./explore/explore.page').then((m) => m.ExplorePage),
-    title: 'Explore a public repository · Sneat Cockpit',
+    title: `Explore a public repository · ${cockpitTitle}`,
   },
   {
     path: 'repo/:host/:org/:repo',
     canActivate: [normalizeRepositoryPath],
     loadComponent: () =>
       import('./explore/explore.page').then((m) => m.ExplorePage),
-    title: 'Repository · Sneat Cockpit',
+    title: `Repository · ${cockpitTitle}`,
   },
   {
     path: 'github',
@@ -70,7 +72,7 @@ export const appRoutes: Route[] = [
       import('./github/github-audit-page.component').then(
         (m) => m.GitHubAuditPageComponent,
       ),
-    title: 'Repositories · Sneat Cockpit',
+    title: `Repositories · ${cockpitTitle}`,
   },
   {
     path: 'github-app/setup',
@@ -79,7 +81,7 @@ export const appRoutes: Route[] = [
       import('./github/github-app-setup-page.component').then(
         (m) => m.GitHubAppSetupPageComponent,
       ),
-    title: 'Connect Sneat.dev GitHub App · Sneat Cockpit',
+    title: `Connect Sneat.dev GitHub App · ${cockpitTitle}`,
   },
   {
     path: 'onboarding',
@@ -87,7 +89,7 @@ export const appRoutes: Route[] = [
       import('./onboarding/onboarding-page.component').then(
         (m) => m.OnboardingPageComponent,
       ),
-    title: 'Discovery onboarding · Sneat Cockpit',
+    title: `Discovery onboarding · ${cockpitTitle}`,
   },
   {
     path: 'machines',
@@ -95,7 +97,7 @@ export const appRoutes: Route[] = [
       import('./home/machines-page.component').then(
         (m) => m.MachinesPageComponent,
       ),
-    title: 'Machines · Sneat Cockpit',
+    title: `Machines · ${cockpitTitle}`,
   },
   {
     path: 'profile',
@@ -104,7 +106,7 @@ export const appRoutes: Route[] = [
       import('./profile/profile-page.component').then(
         (m) => m.ProfilePageComponent,
       ),
-    title: 'Profile & settings · Sneat Cockpit',
+    title: `Profile & settings · ${cockpitTitle}`,
   },
   {
     path: 'connect',
@@ -113,7 +115,7 @@ export const appRoutes: Route[] = [
       import('./connect/connect-page.component').then(
         (m) => m.ConnectPageComponent,
       ),
-    title: 'Connect a machine | Sneat Cockpit',
+    title: `Connect a machine · ${cockpitTitle}`,
     data: { title: 'Connect machine' },
   },
   {
@@ -122,10 +124,12 @@ export const appRoutes: Route[] = [
       import('./login/cockpit-login-page.component').then(
         (m) => m.CockpitLoginPageComponent,
       ),
-    title: 'Sign in | Sneat Cockpit',
+    title: `Sign in · ${cockpitTitle}`,
     data: { title: 'Sign in' },
   },
-  ...authRoutes.filter((route) => route.path === 'sign-in-from-email-link'),
+  ...authRoutes
+    .filter((route) => route.path === 'sign-in-from-email-link')
+    .map((route) => ({ ...route, title: `Sign in · ${cockpitTitle}` })),
   {
     path: 'signed-out',
     pathMatch: 'full',

@@ -493,9 +493,7 @@ cockpit-home-page {
     font-variant-numeric: tabular-nums;
   }
   .overview-header,
-  .toolbar,
   .tools,
-  .modes,
   .pane-head,
   .metric,
   .figures,
@@ -506,13 +504,20 @@ cockpit-home-page {
     gap: 0.5rem 1rem;
   }
   .overview-header,
-  .toolbar,
   .pane-head,
   .metric {
     justify-content: space-between;
   }
   .overview-header {
     margin-bottom: 1.75rem;
+  }
+  .page-title {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 0.5rem;
+  }
+  .page-title .meta {
+    grid-column: 1/-1;
   }
   .overview-header h1 {
     font: 700 clamp(2.15rem, 4vw, 3.25rem)/1.06 var(--heading);
@@ -560,55 +565,172 @@ cockpit-home-page {
     border-radius: 8px;
     min-height: 44px;
   }
-  .modes {
-    gap: 4px;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--surface);
-  }
-  .modes button {
-    color: var(--muted);
-    font-size: 0.82rem;
-    padding: 0 0.7rem;
-    border-radius: 7px;
-    min-height: 34px;
-  }
-  .modes [aria-pressed='true'] {
-    color: var(--accent);
-    background: var(--selected);
-  }
   .queue {
     min-width: 0;
+    container-type: inline-size;
+    display: grid;
+    gap: 0.65rem;
+    --header-fill: color-mix(in srgb, var(--ink) 5%, var(--surface));
+    --active-fill: color-mix(in srgb, var(--accent) 15%, var(--surface));
   }
   .queue section {
-    margin-top: 1.1rem;
+    background: var(--surface);
+    border-radius: 14px;
+  }
+  .headings {
+    display: flex;
+    background: var(--header-fill);
+    border-radius: inherit;
+  }
+  .headings:has([aria-expanded='true']) {
+    border-radius: 14px 14px 0 0;
+  }
+  .headings h2 {
+    flex: 1;
+    min-width: 0;
+    border-radius: inherit;
+  }
+  .shared h2:not(:first-child) {
+    box-shadow: inset 1px 0 color-mix(in srgb, var(--ink) 12%, transparent);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+  .shared h2:not(:last-child) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
   }
   .group {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     width: 100%;
+    height: 100%;
+    min-height: 54px;
     text-align: left;
-    font: 680 1.45rem/1.2 var(--heading);
-    letter-spacing: -0.024em;
+    padding: 0.82rem 1rem;
+    border-radius: inherit;
     color: var(--ink);
-    gap: 10px;
+    gap: 0.4rem 1rem;
   }
-  .group small {
-    margin-left: auto;
-    color: var(--brand);
-    font-weight: 620;
+  .group-name {
+    display: flex;
+    align-items: center;
+    font: 690 1.24rem/1.15 var(--heading);
+    letter-spacing: -0.024em;
+    gap: 0.45rem;
+  }
+  .group[aria-expanded='true'] {
+    background: var(--active-fill);
+    cursor: default;
+  }
+  .overview .group:hover {
+    text-decoration: none;
+  }
+  .group[aria-expanded='false']:hover {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, var(--surface));
   }
   .caret {
     color: var(--muted);
     transition: transform 150ms;
-    width: 16px;
-    text-align: center;
   }
   [aria-expanded='true'] .caret {
     transform: rotate(90deg);
+    color: var(--accent);
+  }
+  .totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.9rem;
+    color: var(--muted);
+    font: 500 0.8rem/1.35 var(--body);
+    font-variant-numeric: tabular-nums;
+  }
+  .totals span {
+    overflow-wrap: anywhere;
+  }
+  .totals b {
+    color: var(--ink);
+    font-weight: 720;
+  }
+  .group[aria-expanded='true'] .totals b {
+    color: var(--accent);
+  }
+  .repositories .group-name {
+    width: 100%;
+  }
+  .repositories small {
+    margin-left: auto;
+    font-size: 0.75rem;
+    letter-spacing: normal;
+  }
+  .repositories .totals {
+    width: 100%;
+    display: grid;
+    padding-left: 1.45rem;
+    grid-template-columns: repeat(5, auto);
+    justify-content: space-between;
+  }
+  .branches {
+    grid-column: 1/-1;
+  }
+  .shared .group {
+    flex-flow: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+  .shared .totals {
+    padding-left: 1.45rem;
+    column-gap: 0.55rem;
   }
   .items {
-    padding-left: 26px;
+    padding: 0.65rem 1rem 0.85rem;
     overflow-wrap: anywhere;
+  }
+  .overview .items .entry {
+    padding-inline: 0.4rem;
+  }
+  .sources {
+    display: block;
+    margin-top: 0.3rem;
+  }
+  @container (max-width: 39rem) {
+    .group {
+      padding: 0.75rem;
+    }
+    .group-name {
+      font-size: 1.12rem;
+      gap: 0.25rem;
+    }
+    .shared .group {
+      padding-inline: 0.45rem;
+      align-items: center;
+    }
+    .shared .totals {
+      padding: 0;
+      flex-direction: column;
+      align-items: center;
+    }
+    .totals {
+      column-gap: 0.6rem;
+    }
+    .repositories .totals {
+      padding-left: 0;
+      grid-template-columns: auto auto minmax(0, auto);
+      justify-content: space-between;
+    }
+  }
+  @container (max-width: 21rem) {
+    .repositories .totals {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .shared .caret {
+      display: none;
+    }
+    .shared [aria-expanded='true'] .group-name {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
   .items p {
     font-size: 0.89rem;
@@ -740,18 +862,10 @@ cockpit-home-page {
     .overview-header {
       margin-bottom: 0.9rem;
     }
+    .overview-header .page-title,
     .overview-header .tools {
       width: 100%;
       justify-content: space-between;
-    }
-    .group {
-      min-height: 44px;
-    }
-    .items {
-      padding-left: 16px;
-    }
-    .queue section {
-      margin-top: 0.7rem;
     }
   }
 }
@@ -822,17 +936,6 @@ cockpit-github-audit-page {
 cockpit-home-page .inspector.get-started {
   background: var(--wash);
 }
-cockpit-home-page .overview .group:hover {
-  text-decoration: none;
-  color: var(--accent);
-}
-cockpit-home-page .overview .group small {
-  color: var(--muted);
-}
-cockpit-home-page .overview .queue section:first-of-type .group small {
-  color: var(--brand);
-}
-
 ion-app cockpit-portfolio .split {
   .catalog {
     min-width: 0;

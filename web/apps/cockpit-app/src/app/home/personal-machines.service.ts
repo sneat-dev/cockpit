@@ -15,6 +15,22 @@ type FleetMachine = {
     agents_by_state: Record<string, number>;
   };
   fleet?: {
+    repositories?: {
+      id: string;
+      name: string;
+      host?: string;
+      default_branch?: string;
+      local_branch_count?: number;
+      remote_branch_count?: number;
+      error?: string;
+    }[];
+    worktrees?: {
+      id: string;
+      repository: string;
+      task?: string;
+      branch?: string;
+      lifecycle?: string;
+    }[];
     agents?: { id: string; state: string; kind: string; task?: string }[];
   };
   machine_id: string;
@@ -106,8 +122,11 @@ function snapshotDetails(machine: FleetMachine) {
     return { summary: undefined, agents: [], states: [] };
   }
   const agents = machine.fleet?.agents;
+  const { repositories, worktrees } = machine.fleet ?? {};
   return {
     summary,
+    repositories: Array.isArray(repositories) ? repositories : undefined,
+    worktrees: Array.isArray(worktrees) ? worktrees : undefined,
     agents: Array.isArray(agents)
       ? agents.filter((agent) => agent?.id && agent.state)
       : [],

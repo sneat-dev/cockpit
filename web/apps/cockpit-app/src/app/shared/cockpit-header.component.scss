@@ -47,6 +47,11 @@ summary {
   white-space: nowrap;
 }
 
+.brand-divider {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 a,
 button,
 summary {
@@ -244,7 +249,15 @@ details[open] .chevron {
   }
 }
 
-@media (max-width: 23rem) {
+.identity {
+  container-type: inline-size;
+}
+@container (max-width: 15.5rem) {
+  .identity:has(.back) .brand-family {
+    display: none;
+  }
+}
+@container (max-width: 13rem) {
   .brand-family {
     display: none;
   }

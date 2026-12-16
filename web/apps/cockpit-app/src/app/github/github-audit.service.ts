@@ -156,7 +156,7 @@ async function github(
     credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
-    cache: 'no-store',
+    cache: path.startsWith('/search/') ? 'default' : 'no-store',
   });
   if (response.status === 304) return response;
   if (!response.ok) {
@@ -437,6 +437,70 @@ export class GitHubAuditService extends PublicGitHubReader {
       if (this.membershipGrant?.uid !== this.auth.user()?.uid)
         this.membershipGrant = undefined;
     });
+  }
+
+  // Three small public searches per batch of owners. Never send
+  // organization grants to search, or treat a timed-out search as a total.
+  private lastTotals?: { scope: string; at: number; values: (number | null)[] };
+
+  async publicTotals(
+    login: string,
+    organizations: string[],
+    signal: AbortSignal,
+  ) {
+    if (![login, ...organizations].every(validOwner))
+      throw new Error('Invalid GitHub owner.');
+    const batches = ['user:' + login];
+    for (const org of organizations) {
+      const term = 'org:' + org;
+      const last = batches.length - 1;
+      const next = batches[last] + ' ' + term;
+      // Leave space for the longest filter and cap the number of qualifiers.
+      if (next.length > 230 || next.split(' ').length > 16) batches.push(term);
+      else batches[last] = next;
+    }
+    if (batches.length > 3)
+      throw new Error('Too many organizations for a combined GitHub search.');
+    const scope = batches.join('|');
+    const cached = this.lastTotals;
+    if (cached?.scope === scope && Date.now() - cached.at < CACHE_TTL_MS)
+      return cached.values;
+    const values = await Promise.all(
+      [
+        ['repositories', 'fork:true'],
+        ['issues', 'is:open is:issue'],
+        ['issues', 'is:open is:pr'],
+      ].map(async ([endpoint, filter]) => {
+        let total = 0;
+        for (const batch of batches) {
+          signal.throwIfAborted();
+          try {
+            const query = encodeURIComponent(batch + ' ' + filter);
+            const response = await github(
+              '/search/' + endpoint + '?per_page=1&q=' + query,
+              signal,
+            );
+            const data = await response.json();
+            if (
+              data.incomplete_results !== false ||
+              !Number.isSafeInteger(data.total_count) ||
+              data.total_count < 0
+            )
+              return null;
+            total += data.total_count;
+          } catch (error) {
+            if (error instanceof Error && /rate limit/i.test(error.message))
+              throw error;
+            return null;
+          }
+        }
+        return total;
+      }),
+    );
+    signal.throwIfAborted();
+    if (!values.includes(null))
+      this.lastTotals = { scope, at: Date.now(), values };
+    return values;
   }
 
   cachedAccount(id: string) {
