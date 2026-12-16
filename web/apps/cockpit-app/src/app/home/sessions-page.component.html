@@ -34,7 +34,7 @@
               <h2>
                 <button
                   class="group"
-                  [attr.aria-expanded]="filter() === name"
+                  [attr.aria-expanded]="resultsOpen() && filter() === name"
                   [attr.aria-pressed]="filter() === name"
                   aria-controls="session-results"
                   (click)="changeFilter(name)"
@@ -49,6 +49,7 @@
           </div>
           <div
             id="session-results"
+            [hidden]="!resultsOpen()"
             class="items"
             role="region"
             [attr.aria-label]="filter()"

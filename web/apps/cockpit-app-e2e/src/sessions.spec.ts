@@ -115,6 +115,14 @@ for (const { width, dismiss, chooseLaptop } of [
       await status
         .getByRole('button', { name: /Questions.*1 reported/ })
         .click();
+      const questions = status.getByRole('button', {
+        name: /Questions.*1 reported/,
+      });
+      await questions.click();
+      await expect(results).toBeHidden();
+      await expect(questions).toHaveAttribute('aria-expanded', 'false');
+      await questions.press('Space');
+      await expect(results).toBeVisible();
       const question = results.getByRole('button', { name: /Choose layout/ });
       await question.click();
       const detail = page.getByRole('complementary', {

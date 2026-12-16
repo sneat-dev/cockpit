@@ -100,8 +100,7 @@ export class CockpitHomePageComponent {
   );
   protected readonly current = linkedSignal(() => this.groups()[0][0]);
   protected selectGroup(group: string, button: HTMLElement) {
-    if (this.current() === group) return;
-    this.current.set(group);
+    this.current.update((open) => (open === group ? '' : group));
     this.detail.set('');
     afterNextRender(() => button.scrollIntoView({ block: 'nearest' }), {
       injector: this.injector,

@@ -478,7 +478,18 @@ export class GitHubAuditPageComponent {
     this.orgPage();
     return '';
   });
+  // Keep a deliberate collapse through background updates. A new search or
+  // account scope should reveal matching repositories again.
+  private readonly collapsed = linkedSignal(() => {
+    this.githubId();
+    this.orgPage();
+    this.ownerKey();
+    this.searchQuery();
+    this.hideForks();
+    return false;
+  });
   protected readonly expandedOwner = computed(() => {
+    if (this.collapsed()) return undefined;
     const groups = this.filteredGroups();
     const chosen = this.chosenOwner();
     return (
@@ -488,25 +499,30 @@ export class GitHubAuditPageComponent {
     )?.account.login;
   });
 
-  protected expandOwner(login: string, button?: HTMLButtonElement): void {
+  protected toggleOwner(login: string, button: HTMLButtonElement): void {
+    this.projectLinks()?.close();
     this.repo.set(undefined);
-    this.chosenOwner.set(login);
-    if (button) {
-      // Collapsing a long preceding list moves the new heading above the viewport.
-      afterNextRender(
-        () => {
-          if (button.isConnected) button.scrollIntoView({ block: 'nearest' });
-        },
-        { injector: this.injector },
-      );
+    if (this.expandedOwner() === login) {
+      this.collapsed.set(true);
+      return;
     }
+    this.collapsed.set(false);
+    this.chosenOwner.set(login);
+    // Collapsing a long preceding list moves the new heading above the viewport.
+    afterNextRender(
+      () => {
+        if (button.isConnected) button.scrollIntoView({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
   }
 
   private readonly projectLinks = viewChild(ProjectLinksComponent);
   private readonly content = viewChild(IonContent);
 
   protected showActions(repo: GitHubRepo, event: Event) {
-    this.expandOwner(repo.owner.login);
+    this.repo.set(undefined);
+    this.chosenOwner.set(repo.owner.login);
     this.projectLinks()?.open(repo, event);
   }
 
@@ -720,7 +736,7 @@ export class GitHubAuditPageComponent {
   }
 
   protected selectOrg(org: string): void {
-    if (org !== 'all') this.expandOwner(org);
+    if (org !== 'all') this.chosenOwner.set(org);
     this.requestedOrg.set(org);
   }
 

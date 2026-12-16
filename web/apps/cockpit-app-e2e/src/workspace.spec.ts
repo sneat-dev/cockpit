@@ -152,9 +152,7 @@ test('following a phone detail link leaves one history entry for the list', asyn
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/machines');
-  await page
-    .getByRole('link', { name: 'Sneat.dev | Cockpit home' })
-    .click();
+  await page.getByRole('link', { name: 'Sneat.dev | Cockpit home' }).click();
   await expect(
     page.getByRole('heading', { name: 'Overview', exact: true }),
   ).toBeVisible();
@@ -190,7 +188,7 @@ test('following a phone detail link leaves one history entry for the list', asyn
   await expect(page).toHaveURL(/\/machines$/);
 });
 
-test('one open section, shared work tabs and distinct counts on narrow and wide screens', async ({
+test('at most one open section, shared work tabs and distinct counts on narrow and wide screens', async ({
   page,
 }) => {
   await page.route('https://api.github.com/**', (route) => {
@@ -246,6 +244,11 @@ test('one open section, shared work tabs and distinct counts on narrow and wide 
       .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top));
     expect(new Set(tops).size).toBe(1);
     await button('Tasks').press('Enter');
+    await expect(button('Tasks')).toHaveAttribute('aria-expanded', 'false');
+    await expect(button('Tasks')).toBeFocused();
+    await expect(page.locator('.queue [aria-expanded=true]')).toHaveCount(0);
+    await expect(page.locator('.queue .items')).toHaveCount(0);
+    await button('Tasks').press('Space');
     await expect(button('Tasks')).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('button', { name: /Ship new menu.*Studio/ }).click();
     await expect(

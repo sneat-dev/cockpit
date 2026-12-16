@@ -70,7 +70,6 @@
                     prefix + 'panel-' + line[0].replace(' ', '-')
                   "
                   [id]="prefix + 'button-' + title.replace(' ', '-')"
-                  [attr.aria-disabled]="title === group || null"
                   [attr.aria-label]="title"
                   [attr.aria-describedby]="prefix + title.replace(' ', '-')"
                   (click)="selectGroup(title, toggle)"

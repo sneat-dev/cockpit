@@ -275,11 +275,23 @@ for (const width of [320, 1440]) {
       await field.clear();
       const expanded = page.locator('.org-group-header[aria-expanded=true]');
       await expect(expanded).toHaveCount(1);
-      await expect(expanded).toHaveAttribute('aria-disabled', 'true');
+      await expect(expanded).toBeEnabled();
+      await expanded.click();
+      await expect(expanded).toHaveCount(0);
+      await expect(page.locator('.repo-row')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+      await expect(
+        page.getByRole('button', { name: /^alex Personal 1 repo/ }),
+      ).toHaveAttribute('aria-expanded', 'false');
+      await expect(expanded).toHaveCount(0);
       await expect(page.locator('.org-group-header')).toHaveCount(2);
       await page.getByRole('button', { name: /^open-tools\b/ }).click();
       await expect(expanded).toHaveCount(1);
       await expect(expanded).toContainText('open-tools');
+      await expect(page.getByRole('link', { name: 'later' })).toBeVisible();
+      await expanded.press('Enter');
+      await expect(expanded).toHaveCount(0);
+      await field.fill('later');
       await expect(page.getByRole('link', { name: 'later' })).toBeVisible();
       expect(
         await page

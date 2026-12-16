@@ -231,7 +231,6 @@ cockpit-github-audit-page {
   }
   .org-group-header[aria-expanded='true'] {
     background: var(--active-fill);
-    cursor: default;
   }
   .org-group-header:hover {
     color: var(--accent);
@@ -653,7 +652,6 @@ cockpit-sessions-page {
   }
   .group[aria-expanded='true'] {
     background: var(--active-fill);
-    cursor: default;
   }
   .overview .group:hover {
     text-decoration: none;

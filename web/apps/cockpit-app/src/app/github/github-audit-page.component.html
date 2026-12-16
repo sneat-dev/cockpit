@@ -230,13 +230,8 @@
                       class="org-group-header"
                       type="button"
                       [attr.aria-expanded]="expanded"
-                      [attr.aria-disabled]="expanded"
                       [attr.aria-controls]="'repos-' + group.account.login"
-                      (click)="
-                        !expanded && links.close();
-                        !expanded &&
-                          expandOwner(group.account.login, ownerButton)
-                      "
+                      (click)="toggleOwner(group.account.login, ownerButton)"
                     >
                       <span class="org-group-title">
                         <svg viewBox="0 0 16 16" aria-hidden="true">
