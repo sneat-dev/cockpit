@@ -738,6 +738,7 @@ export class GitHubAuditPageComponent {
   protected selectOrg(org: string): void {
     if (org !== 'all') this.chosenOwner.set(org);
     this.requestedOrg.set(org);
+    this.collapsed.set(false);
   }
 
   protected selectRepo(repo: GitHubRepo): void {

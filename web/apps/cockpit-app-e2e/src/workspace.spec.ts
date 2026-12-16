@@ -135,6 +135,30 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
   ).toBeVisible();
 });
 
+test('a late fleet update keeps Overview collapsed', async ({ page }) => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/v0/cockpit/spaces/me/fleet', async (route) => {
+    await wait;
+    await route.fallback();
+  });
+  await page.goto('/');
+  const attention = page.getByRole('button', {
+    name: 'Needs attention',
+    exact: true,
+  });
+  try {
+    await attention.click();
+    await expect(attention).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    release();
+  }
+  await expect(
+    page.getByRole('button', { name: /New session note/ }),
+  ).toBeVisible();
+  await expect(page.locator('.headings [aria-expanded=true]')).toHaveCount(0);
+});
+
 test('Machines refreshes after returning from Connect', async ({ page }) => {
   await page.goto('/machines');
   await expect(page.getByRole('button', { name: /^Studio/ })).toBeVisible();
