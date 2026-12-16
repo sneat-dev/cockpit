@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const guest =
   'http://127.0.0.1:' + (process.env['COCKPIT_LOGIN_TEST_PORT'] || 4215);
+
 test('signed-out Sessions returns to the page after authentication', async ({
   page,
 }) => {
@@ -10,7 +11,10 @@ test('signed-out Sessions returns to the page after authentication', async ({
   await expect(page.getByRole('heading', { name: 'Sessions' })).toHaveCount(0);
 });
 
-for (const width of [1440, 320]) {
+for (const { width, dismiss } of [
+  { width: 1440, dismiss: (page: Page) => page.keyboard.press('Escape') },
+  { width: 320, dismiss: (page: Page) => page.goBack() },
+]) {
   test(
     'Sessions separates blockers, failed runs, and stale machines at ' + width,
     async ({ page }) => {
@@ -106,8 +110,7 @@ for (const width of [1440, 320]) {
       await expect(
         detail.getByText(/Open the session on Studio/),
       ).toBeVisible();
-      if (width < 900) await page.goBack();
-      else await page.keyboard.press('Escape');
+      await dismiss(page);
       await expect(question).toBeFocused();
       await status.getByRole('button', { name: /Died.*3 reported/ }).click();
       await expect(results.getByRole('button')).toHaveCount(3);
