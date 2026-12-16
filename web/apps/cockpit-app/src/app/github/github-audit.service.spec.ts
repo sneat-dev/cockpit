@@ -35,6 +35,46 @@ describe('GitHub audit access', () => {
     transport.mockReset();
   });
 
+  it('keeps public issue and PR searches separate and ignores incomplete counts', async () => {
+    await api.authorizeOrganizations();
+    const signal = new AbortController().signal;
+    transport
+      .mockImplementationOnce(() =>
+        ok({ total_count: 42, incomplete_results: false }),
+      )
+      .mockImplementationOnce(() =>
+        ok({ total_count: 6, incomplete_results: true }),
+      )
+      .mockImplementationOnce(() =>
+        ok({ total_count: 0, incomplete_results: false }),
+      );
+    expect(await api.publicTotals('alex', ['example'], signal)).toEqual([
+      42,
+      null,
+      0,
+    ]);
+    const queries = transport.mock.calls.map(([url, init]) => {
+      expect(init?.headers).not.toHaveProperty('Authorization');
+      return new URL(String(url)).searchParams.get('q');
+    });
+    expect(queries).toEqual([
+      'user:alex org:example fork:true',
+      'user:alex org:example is:open is:issue',
+      'user:alex org:example is:open is:pr',
+    ]);
+    transport.mockImplementation(() =>
+      ok({ total_count: 2, incomplete_results: false }),
+    );
+    for (let n = 0; n < 2; n++)
+      expect(await api.publicTotals('alex', ['example'], signal)).toEqual([
+        2, 2, 2,
+      ]);
+    expect(transport).toHaveBeenCalledTimes(6);
+    await expect(
+      api.publicTotals('alex', ['bad org:other'], signal),
+    ).rejects.toThrow();
+  });
+
   it('uses the organization credential only for the current member and official membership endpoint', async () => {
     transport.mockImplementation(() => ok([]));
     await api.authorizeOrganizations();

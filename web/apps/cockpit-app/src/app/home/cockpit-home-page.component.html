@@ -1,7 +1,8 @@
 <main class="overview page-width">
   <header class="overview-header">
-    <div>
+    <div class="page-title">
       <h1>{{ machinesOnly() ? 'Machines' : 'Overview' }}</h1>
+      <button class="mobile-summary" (click)="show('summary')">Summary</button>
       <p class="meta">
         @if (machines.hasValue()) {
           @if (!rows().length) {
@@ -27,7 +28,7 @@
     </div>
     <div class="tools">
       <button (click)="show('chat')">AI chat <small>Coming soon</small></button>
-      @if (machinesOnly() || machineCount() === 0) {
+      @if (machinesOnly() || !machineCount()) {
         <a
           class="primary-action"
           data-testid="home-connect-link"
@@ -49,50 +50,60 @@
   }
   <div class="split">
     <div class="queue">
-      <div class="toolbar">
-        <div class="modes" role="group" aria-label="List display">
-          <button
-            [attr.aria-pressed]="!one() && !folded().length"
-            (click)="mode(false)"
-          >
-            Expand all
-          </button>
-          <button [attr.aria-pressed]="one()" (click)="mode(true)">
-            One at a time
-          </button>
-        </div>
-        <button class="mobile-summary" (click)="show('summary')">
-          Summary
-        </button>
-      </div>
-      @for (group of groups(); track group) {
-        <section [attr.aria-label]="group">
-          <h2 [attr.aria-label]="group">
-            <button
-              class="group"
-              [attr.aria-expanded]="expanded(group)"
-              [attr.aria-label]="group"
-              (click)="toggleGroup(group)"
-            >
-              <svg
-                class="caret"
-                width="16"
-                height="16"
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-              >
-                <path
-                  d="M6 3.5 10.5 8 6 12.5"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  fill="none"
-                /></svg
-              >{{ group }}
-              <small>{{ counts()[group] }}</small>
-            </button>
-          </h2>
-          @if (expanded(group)) {
+      @let group = current();
+      @for (line of groups(); track line[0]) {
+        <section
+          [attr.aria-label]="line.includes(group) ? group : line.join(', ')"
+          [class.shared]="line.length > 1"
+        >
+          <div class="headings">
+            @for (title of line; track title) {
+              <h2 [attr.aria-label]="title">
+                <button
+                  #toggle
+                  class="group"
+                  [class.repositories]="title === 'Repositories'"
+                  [attr.aria-expanded]="title === group"
+                  [attr.aria-disabled]="title === group || null"
+                  [attr.aria-label]="title"
+                  [attr.aria-describedby]="prefix + title.replace(' ', '-')"
+                  (click)="selectGroup(title, toggle)"
+                >
+                  <span class="group-name">
+                    <svg
+                      class="caret"
+                      width="16"
+                      height="16"
+                      aria-hidden="true"
+                      viewBox="0 0 16 16"
+                    >
+                      <path
+                        d="M6 3.5 10.5 8 6 12.5"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        fill="none"
+                      /></svg
+                    >{{ title }}
+                    @if (title === 'Repositories') {
+                      <small>Public GitHub · WB</small>
+                    }
+                  </span>
+                  <span class="totals" [id]="prefix + title.replace(' ', '-')">
+                    @for (metric of metrics()[title]; track metric[0]) {
+                      <span
+                        ><b>{{ metric[1] ?? '—' }}</b>
+                        {{ metricLabel(metric[0], metric[1]) }}</span
+                      >
+                    } @empty {
+                      Coming soon
+                    }
+                  </span>
+                </button>
+              </h2>
+            }
+          </div>
+          @if (line.includes(group)) {
             <div class="items">
               @switch (group) {
                 @case ('Needs attention') {
@@ -138,6 +149,9 @@
                     @if (machineCount()) {
                       <p>No machine alerts in the latest reports.</p>
                     }
+                  }
+                  @if (machines.isLoading()) {
+                    <p role="status">Checking machines…</p>
                   }
                   @if (attentionItems().length) {
                     <small class="label">Setup</small>
@@ -192,7 +206,7 @@
                     <p role="status">Loading your machines…</p>
                   }
                   <div class="tools">
-                    @if (!machinesOnly() && machineCount() !== 0) {
+                    @if (!machinesOnly() && machineCount()) {
                       <a
                         routerLink="/connect"
                         data-testid="home-connect-link"
@@ -270,14 +284,78 @@
                         }}</small>
                       </button>
                     }
-                    @if (machineCount() === 0) {
+                    @if (!machineCount()) {
                       <button (click)="openNewSession()">
                         + New session note
                       </button>
                     }
                   }
                 }
+                @case ('Tasks') {
+                  @for (t of inventory().tasks; track t.key) {
+                    <button
+                      class="entry"
+                      [attr.aria-pressed]="task() === t"
+                      (click)="show(t.key)"
+                    >
+                      <span
+                        >{{ t.name
+                        }}<small
+                          >{{ t.machine.name }} · {{ t.machine.state }}</small
+                        ></span
+                      >
+                      <small
+                        >{{ t.entries.length }}
+                        {{ t.entries.length === 1 ? 'worktree' : 'worktrees' }}
+                        ›</small
+                      >
+                    </button>
+                  } @empty {
+                    <p>No named tasks in the available Workbench reports.</p>
+                  }
+                  <p>
+                    Tasks are grouped by name on each machine. Some machines
+                    only share totals.
+                  </p>
+                }
                 @case ('Repositories') {
+                  <small class="sources"
+                    >Public GitHub repos, open issues and PRs · Workbench
+                    worktrees and branches</small
+                  >
+                  <details>
+                    <summary>How counts work</summary>
+                    <p>
+                      GitHub searches cover your personal account and listed
+                      organizations. Private repositories are excluded. A dash
+                      means unavailable.
+                    </p>
+                    <p>
+                      Worktrees come from machine snapshots. Branches estimate
+                      remote branches using the latest report per repository,
+                      subtracting one default branch. Reports can be out of
+                      date.
+                    </p>
+                    @if (inventory().incomplete) {
+                      <p>
+                        Some machine reports are incomplete. Only available
+                        counts are included.
+                      </p>
+                    }
+                  </details>
+                  @if (publicTotals.isLoading()) {
+                    <p>Checking public GitHub counts…</p>
+                  }
+                  @if (
+                    publicTotals.error() ||
+                    (publicTotals.hasValue() &&
+                      publicTotals.value().includes(null))
+                  ) {
+                    <p>
+                      Some GitHub counts are unavailable.
+                      <button (click)="publicTotals.reload()">Retry</button>
+                    </p>
+                  }
                   @if (githubAccount.error() || githubOrgs.error()) {
                     <p>Couldn’t load all organizations.</p>
                   }
@@ -510,7 +588,25 @@
             </p>
           }
           @default {
-            @if (machine(); as m) {
+            @if (task(); as t) {
+              <h2>{{ t.name }}</h2>
+              <p>
+                {{ t.machine.name }} · {{ t.machine.state }} ·
+                {{ t.machine.snapshot | date: 'medium' }}
+              </p>
+              <h3>Worktrees</h3>
+              @for (entry of t.entries; track $index) {
+                <p>
+                  {{ entry.repo }}<br /><small
+                    >{{ entry.branch || 'Branch unavailable' }}
+                    {{ entry.lifecycle }}</small
+                  >
+                </p>
+              }
+              <button (click)="show('machine-' + t.machine.id)">
+                View machine →
+              </button>
+            } @else if (machine(); as m) {
               <h2>{{ m.name }}</h2>
               <p>
                 {{ m.platform }} · {{ m.state }}

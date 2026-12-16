@@ -111,6 +111,7 @@ test('My machines has a permanent connect action and a distinct empty state', as
   ).toBeVisible();
   await expect(page.getByText('No workstation connected')).toBeVisible();
   const machinesCard = page.getByRole('region', { name: 'My machines' });
+  await machinesCard.getByRole('button', { name: 'My machines' }).click();
   const connect = page.getByTestId('home-connect-link');
   await expect(connect).toBeVisible();
   await expect(
@@ -130,6 +131,8 @@ test('My machines has a permanent connect action and a distinct empty state', as
     },
   ];
   await page.reload();
+  await expect(page.getByText('unknown · Snapshot unavailable')).toBeVisible();
+  await machinesCard.getByRole('button', { name: 'My machines' }).click();
   await expect(connect).toBeVisible();
   await expect(machinesCard.getByText('QA workstation')).toBeVisible();
   await expect(
@@ -138,8 +141,7 @@ test('My machines has a permanent connect action and a distinct empty state', as
   await expect(
     page.getByRole('link', { name: 'Connect machine', exact: true }),
   ).toHaveCount(1);
-  await expect(page.getByText('unknown · Snapshot unavailable')).toBeVisible();
-
+  await page.getByRole('button', { name: 'Repositories', exact: true }).click();
   await page.getByText('Open a public repository', { exact: true }).click();
   const demos = page.getByRole('navigation', {
     name: 'Public Repos Of The Week',

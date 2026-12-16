@@ -26,6 +26,23 @@ test.beforeEach(async ({ page }) => {
             agents_by_state: { live: 1 },
           },
           fleet: {
+            repositories: [
+              {
+                name: 'example/demo',
+                id: 'r',
+                host: 'github.com',
+                default_branch: 'trunk',
+                remote_branch_count: 5,
+              },
+            ],
+            worktrees: [
+              {
+                id: 'one',
+                task: 'Ship new menu',
+                repository: 'r',
+                branch: 'ui',
+              },
+            ],
             agents: [
               {
                 id: 'agent1',
@@ -45,6 +62,7 @@ test('summaries and details reflect the available fleet snapshot', async ({
   page,
 }) => {
   await page.goto('/');
+  await page.getByRole('button', { name: 'My machines', exact: true }).click();
   const list = page.getByRole('region', { name: 'My machines' });
   const pane = page.getByRole('complementary', { name: 'Details' });
   await expect(
@@ -62,12 +80,14 @@ test('summaries and details reflect the available fleet snapshot', async ({
   await expect(pane.getByText('Failing checks')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(pane).toHaveCount(0);
-  await page.getByRole('button', { name: 'One at a time' }).click();
+  await expect(page.getByRole('group', { name: 'List display' })).toHaveCount(
+    0,
+  );
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(list.getByText('Studio')).toHaveCount(0);
   await page.getByText('Review changes 0').click();
   await expect(pane.getByText(/Steer, move and abort/)).toBeVisible();
-  await page.getByRole('button', { name: 'Expand all' }).click();
+  await page.getByRole('button', { name: 'My machines', exact: true }).click();
   await expect(list.getByText('Studio')).toBeVisible();
 });
 
@@ -76,6 +96,7 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
 }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   await page.goto('/');
+  await page.getByRole('button', { name: 'My machines', exact: true }).click();
   const row = page
     .getByRole('region', { name: 'My machines' })
     .getByRole('button', { name: /Studio/ });
@@ -92,6 +113,7 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
   expect(
     Math.abs(((await row.boundingBox())?.y ?? Infinity) - before.y),
   ).toBeLessThan(3);
+  await page.getByRole('button', { name: 'Efforts', exact: true }).click();
   await page.getByRole('button', { name: 'New effort' }).click();
   await page
     .locator('.effort-field input')
@@ -104,6 +126,7 @@ test('phone Back closes a detail and retains the list, position and focus', asyn
       .getByText('Update documentation'),
   ).toBeVisible();
   await page.reload();
+  await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(
     page
       .getByRole('region', { name: 'History' })
@@ -138,6 +161,7 @@ test('following a phone detail link leaves one history entry for the list', asyn
   await expect(
     page.getByRole('heading', { name: 'Machines', exact: true }),
   ).toBeHidden();
+  await page.getByRole('button', { name: 'My machines', exact: true }).click();
   await page
     .getByRole('region', { name: 'My machines' })
     .getByRole('button', { name: /^Studio/ })
@@ -164,4 +188,69 @@ test('following a phone detail link leaves one history entry for the list', asyn
   await expect(page.locator('[cockpitDetail]')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/\/machines$/);
+});
+
+test('one open section, shared work tabs and distinct counts on narrow and wide screens', async ({
+  page,
+}) => {
+  await page.route('https://api.github.com/**', (route) => {
+    const url = new URL(route.request().url());
+    const q = url.searchParams.get('q') ?? '';
+    if (url.pathname === '/user/583231')
+      return route.fulfill({ json: { login: 'alex', type: 'User' } });
+    if (url.pathname === '/users/alex/orgs')
+      return route.fulfill({ json: [{ login: 'example' }] });
+    if (q.startsWith('user:alex org:example '))
+      return route.fulfill({
+        json: {
+          incomplete_results: false,
+          total_count: q.endsWith('is:pr')
+            ? 4
+            : q.endsWith('is:issue')
+              ? 27
+              : 16,
+        },
+      });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const repo = button('Repositories');
+  await expect(button('Needs attention')).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  await expect(repo).toHaveAccessibleDescription(
+    '1 org 16 repos 27 open issues 4 open PRs 2 worktrees ≈4 branches',
+  );
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await repo.click();
+    await expect(page.getByText('How counts work')).toBeVisible();
+    for (const name of ['Efforts', 'Epics', 'Tasks']) {
+      const tab = button(name);
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.locator('.queue [aria-expanded=true]')).toHaveCount(1);
+      await expect(page.locator('.queue .items')).toHaveCount(1);
+      expect(
+        await page
+          .locator('.queue')
+          .evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThan(2);
+    }
+    const tops = await page
+      .locator('.shared .group')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top));
+    expect(new Set(tops).size).toBe(1);
+    await button('Tasks').press('Enter');
+    await expect(button('Tasks')).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('button', { name: /Ship new menu.*Studio/ }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Ship new menu' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[cockpitDetail]')).toHaveCount(0);
+  }
 });

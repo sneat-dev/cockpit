@@ -51,6 +51,8 @@ test('GitHub-linked user audits public branches and switches organization withou
           ...headers,
         },
       });
+    if (endpoint.startsWith('/search/'))
+      return ok({ total_count: 1, incomplete_results: false });
     if (endpoint === '/user/583231') return ok({ login: 'alex', type: 'User' });
     if (endpoint === '/users/alex/orgs') return ok([{ login: 'open-tools' }]);
     if (endpoint === '/user/orgs') {
@@ -127,11 +129,14 @@ test('GitHub-linked user audits public branches and switches organization withou
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Repositories', exact: true }).click();
   await page.getByTestId('github-audit-link').click();
   await expect(
     page.getByRole('heading', { name: 'Repositories', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: /^open-tools\b/ })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /^open-tools\b/ }),
+  ).toBeVisible();
   await expect(
     page.getByRole('region', { name: 'alex repositories' }),
   ).toBeVisible();
@@ -152,7 +157,9 @@ test('GitHub-linked user audits public branches and switches organization withou
   await expect(page.getByRole('link', { name: 'forked-lib' })).toHaveCount(0);
   await page.getByLabel('Search repositories').fill('open-cli');
   await expect(page.getByRole('link', { name: 'open-cli' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'demo', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: 'demo', exact: true }),
+  ).toHaveCount(0);
   await page.getByLabel('Search repositories').fill('');
   await page.getByRole('button', { name: 'Hide forks' }).click();
 
@@ -163,7 +170,9 @@ test('GitHub-linked user audits public branches and switches organization withou
     page.getByRole('link', { name: 'archive', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Previous repositories' }).click();
-  await page.getByRole('button', { name: /^Inspect branches for demo/ }).click();
+  await page
+    .getByRole('button', { name: /^Inspect branches for demo/ })
+    .click();
   await page
     .getByRole('button', { name: 'feature/preview', exact: true })
     .click();
@@ -296,9 +305,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   ).toBeVisible();
   await expect(inspector.locator('codegrapher-comparison')).toHaveCount(0);
   await expect(inspector.locator('specscore-review-links')).toHaveCount(0);
-  await page
-    .getByRole('button', { name: 'Grant organization access' })
-    .click();
+  await page.getByRole('button', { name: 'Grant organization access' }).click();
   await page.getByRole('button', { name: /^members-only\b/ }).click();
   await expect(
     page.getByRole('link', { name: 'public-org-tool', exact: true }),
@@ -356,6 +363,8 @@ test('reviews a fork pull request, a whole-file reference, and the initial commi
       route.request().headers()['authorization']
     )
       unexpected.push(path);
+    if (path.startsWith('/search/'))
+      return ok({ total_count: 1, incomplete_results: false });
     if (path === '/user/583231') return ok({ login: 'alex', type: 'User' });
     if (path === '/users/alex/orgs') return ok([]);
     if (path === '/users/alex/repos') return ok([repo('demo', 'alex')]);
@@ -423,6 +432,7 @@ test('reviews a fork pull request, a whole-file reference, and the initial commi
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Repositories', exact: true }).click();
   await page.getByTestId('github-audit-link').click();
   await page.getByRole('button', { name: 'Inspect branches for demo' }).click();
   const review = page.getByRole('region', { name: 'Relevant specs' });

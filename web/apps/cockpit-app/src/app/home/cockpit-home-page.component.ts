@@ -6,6 +6,7 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   Injector,
   resource,
   signal,
@@ -24,6 +25,7 @@ import { PublicDemoRepositoriesComponent } from '../shared/root/public-demo-repo
 import { PublicRepositoryEntryComponent } from '../shared/root/public-repository-entry.component';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
+import { workspaceMetrics } from './workspace-metrics';
 import { PersonalMachinesService } from './personal-machines.service';
 
 interface AttentionItem {
@@ -79,43 +81,31 @@ const SESSIONS_STORAGE_KEY = 'sneat.cockpit.sessions';
 })
 export class CockpitHomePageComponent {
   readonly machinesOnly = input(false);
+  protected get prefix() {
+    return this.machinesOnly() ? 'machines-' : 'overview-';
+  }
   protected readonly detail = signal('');
-  protected readonly one = signal(false);
-  protected readonly folded = signal<string[]>([]);
-  protected readonly current = signal('Needs attention');
   protected readonly groups = computed(() =>
     this.machinesOnly()
-      ? ['My machines', 'Sessions']
+      ? [['My machines'], ['Sessions']]
       : [
-          'Needs attention',
-          'Blockers',
-          'Sessions',
-          'My machines',
-          'Repositories',
-          'Efforts',
-          'Epics',
-          'History',
+          ['Needs attention'],
+          ['Blockers'],
+          ['Sessions'],
+          ['My machines'],
+          ['Repositories'],
+          ['Efforts', 'Epics', 'Tasks'],
+          ['History'],
         ],
   );
-  protected expanded(group: string) {
-    return this.one()
-      ? this.current() === group
-      : !this.folded().includes(group);
-  }
-  protected toggleGroup(group: string) {
+  protected readonly current = linkedSignal(() => this.groups()[0][0]);
+  protected selectGroup(group: string, button: HTMLElement) {
+    if (this.current() === group) return;
     this.current.set(group);
-    if (!this.one())
-      this.folded.update((list) =>
-        list.includes(group)
-          ? list.filter((g) => g !== group)
-          : [...list, group],
-      );
-  }
-  protected mode(one: boolean) {
-    if (!this.groups().includes(this.current()))
-      this.current.set(this.groups()[0]);
-    this.folded.set([]);
-    this.one.set(one);
+    this.detail.set('');
+    afterNextRender(() => button.scrollIntoView({ block: 'nearest' }), {
+      injector: this.injector,
+    });
   }
   protected show(key: string) {
     this.detail.set(key);
@@ -173,7 +163,29 @@ export class CockpitHomePageComponent {
         ? this.githubAccount.value().login
         : undefined,
     loader: ({ params, abortSignal }) =>
-      this.github.organizations(params, 1, abortSignal),
+      this.loadOrganizations(params, abortSignal),
+  });
+
+  private async loadOrganizations(login: string, signal: AbortSignal) {
+    const orgs = new Set<string>();
+    for (let page = 1; page <= 10; page++) {
+      const result = await this.github.organizations(login, page, signal);
+      for (const org of result.rows) orgs.add(org.login);
+      if (!result.more) return Array.from(orgs);
+    }
+    throw new Error('Organization list incomplete.');
+  }
+
+  protected readonly publicTotals = resource({
+    params: () =>
+      this.githubAccount.hasValue() && this.githubOrgs.hasValue()
+        ? {
+            login: this.githubAccount.value().login,
+            orgs: this.githubOrgs.value(),
+          }
+        : undefined,
+    loader: ({ params, abortSignal }) =>
+      this.github.publicTotals(params.login, params.orgs, abortSignal),
   });
 
   protected readonly machineCount = computed<number | null>(() =>
@@ -240,21 +252,77 @@ export class CockpitHomePageComponent {
       })),
     ].sort((a, b) => b.at.localeCompare(a.at)),
   );
-  protected readonly counts = computed<Record<string, string | number>>(() => ({
-    'Needs attention': this.machines.hasValue()
-      ? this.alerts().length + this.attentionItems().length
-      : this.attentionItems().length || '—',
-    Blockers: 'Coming soon',
-    Sessions:
-      this.machines.hasValue() && this.rows().every((m) => m.summary)
-        ? this.reportedCount()
-        : this.reportedCount() || '—',
-    'My machines': this.machineCount() ?? '—',
-    Repositories: this.orgCount() ?? 'GitHub',
-    Efforts: this.activeEffortsCount(),
-    Epics: this.activeEpicsCount(),
-    History: this.history().length,
-  }));
+  protected readonly inventory = computed(() => workspaceMetrics(this.rows()));
+  protected readonly task = computed(() =>
+    this.inventory().tasks.find((t) => t.key === this.detail()),
+  );
+  protected metricLabel(label: string, value: string | number | null) {
+    if (value !== 1 || !label.endsWith('s')) return label;
+    return label.slice(0, -1);
+  }
+
+  protected readonly metrics = computed<
+    Record<string, [string, number | string | null][]>
+  >(() => {
+    const available = this.machines.hasValue();
+    const online = this.rows().filter((m) => m.state === 'online').length;
+    const reports = this.rows().filter((m) => m.summary).length;
+    const { worktrees, branches, tasks } = this.inventory();
+    const [repos, issues, prs] = this.publicTotals.hasValue()
+      ? this.publicTotals.value()
+      : [];
+    return {
+      'Needs attention': [
+        ['machines', available ? this.alerts().length : null],
+        ['setup', this.attentionItems().length],
+      ],
+      Blockers: [],
+      Sessions: [
+        [
+          'agents',
+          available && reports === this.rows().length
+            ? this.reportedCount()
+            : this.reportedCount() || null,
+        ],
+        this.machinesOnly()
+          ? ['reports', available ? reports : null]
+          : ['notes', this.sessions().length],
+      ],
+      'My machines': [
+        ['total', this.machineCount()],
+        ['online', available ? online : null],
+        ['alerts', available ? this.alerts().length : null],
+      ],
+      Repositories: [
+        [
+          'orgs',
+          this.githubOrgs.hasValue() ? this.githubOrgs.value().length : null,
+        ],
+        ['repos', repos ?? null],
+        ['open issues', issues ?? null],
+        ['open PRs', prs ?? null],
+        ['worktrees', worktrees],
+        ['branches', branches],
+      ],
+      Efforts: [
+        ['active', this.activeEffortsCount()],
+        ['done', this.efforts().length - this.activeEffortsCount()],
+      ],
+      Epics: [
+        ['active', this.activeEpicsCount()],
+        ['done', this.epics().length - this.activeEpicsCount()],
+      ],
+      Tasks: [
+        ['named', tasks.length || (worktrees === 0 ? 0 : null)],
+        ['worktrees', worktrees],
+      ],
+      History: [
+        ['notes', this.sessions().length],
+        ['efforts', this.efforts().length],
+        ['epics', this.epics().length],
+      ],
+    };
+  });
   private readonly injector = inject(Injector);
   private readonly effortTitleInput =
     viewChild<ElementRef<HTMLInputElement>>('effortTitleInput');
@@ -443,6 +511,7 @@ export class CockpitHomePageComponent {
   }
 
   protected openNewSession(): void {
+    this.current.set('Sessions');
     this.show('new-session');
     afterNextRender(
       () => {
@@ -536,18 +605,12 @@ export class CockpitHomePageComponent {
       kind: 'Personal',
     };
     const orgs: GitHubOrgChip[] = this.githubOrgs.hasValue()
-      ? this.githubOrgs.value().rows.map((org) => ({
-          login: org.login,
+      ? this.githubOrgs.value().map((login) => ({
+          login,
           kind: 'Organization' as const,
         }))
       : [];
     return [personal, ...orgs];
-  });
-
-  protected readonly orgCount = computed<number | null>(() => {
-    if (!this.githubConnected()) return null;
-    if (!this.githubAccount.hasValue()) return null;
-    return this.githubSpaces().length;
   });
 
   protected readonly attentionItems = computed<AttentionItem[]>(() => {

@@ -439,6 +439,53 @@ export class GitHubAuditService extends PublicGitHubReader {
     });
   }
 
+  // Three small public searches, independent of repository count. Never send
+  // organization grants to search, or treat a timed-out search as a total.
+  private lastTotals?: { scope: string; at: number; values: (number | null)[] };
+
+  async publicTotals(
+    login: string,
+    organizations: string[],
+    signal: AbortSignal,
+  ) {
+    if (![login, ...organizations].every(validOwner))
+      throw new Error('Invalid GitHub owner.');
+    const scope = [
+      'user:' + login,
+      ...organizations.map((org) => 'org:' + org),
+    ].join(' ');
+    const cached = this.lastTotals;
+    if (cached?.scope === scope && Date.now() - cached.at < CACHE_TTL_MS)
+      return cached.values;
+    const values = await Promise.all(
+      [
+        ['repositories', 'fork:true'],
+        ['issues', 'is:open is:issue'],
+        ['issues', 'is:open is:pr'],
+      ].map(async ([endpoint, filter]) => {
+        try {
+          const query = encodeURIComponent(scope + ' ' + filter);
+          const response = await github(
+            '/search/' + endpoint + '?per_page=1&q=' + query,
+            signal,
+          );
+          const data = await response.json();
+          return data.incomplete_results === false &&
+            Number.isSafeInteger(data.total_count) &&
+            data.total_count >= 0
+            ? (data.total_count as number)
+            : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    signal.throwIfAborted();
+    if (!values.includes(null))
+      this.lastTotals = { scope, at: Date.now(), values };
+    return values;
+  }
+
   cachedAccount(id: string) {
     const account = preview<GitHubAccount>(`user:${id}`);
     return account && validOwner(account.login) ? account : undefined;
