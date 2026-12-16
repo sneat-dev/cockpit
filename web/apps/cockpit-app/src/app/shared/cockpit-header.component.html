@@ -12,7 +12,12 @@
           <span aria-hidden="true">←</span>
         </button>
       }
-      <a routerLink="/" class="brand" aria-label="Sneat.dev | Cockpit home">
+      <a
+        routerLink="/"
+        [attr.aria-current]="overviewLocation()"
+        class="brand"
+        aria-label="Sneat.dev | Cockpit home"
+      >
         <img src="/favicon.svg" width="30" height="30" alt="" />
         <span
           ><span class="brand-family"
@@ -23,10 +28,10 @@
     </div>
     <nav aria-label="Main navigation">
       <a
-        routerLink="/"
-        [class.current]="overviewLocation()"
-        [attr.aria-current]="overviewLocation()"
-        >Overview</a
+        routerLink="/sessions"
+        [class.current]="path() === '/sessions'"
+        [attr.aria-current]="path() === '/sessions' ? 'page' : null"
+        >Sessions</a
       >
       <a
         routerLink="/portfolio"

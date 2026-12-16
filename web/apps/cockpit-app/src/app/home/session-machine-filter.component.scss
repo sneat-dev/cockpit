@@ -1,0 +1,90 @@
+:host {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.strip .badge,
+select {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  font: 580 0.875rem/1.25 var(--body);
+  background: var(--surface);
+  color: var(--ink);
+  border: none;
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--cockpit-tab-radius);
+  min-height: 40px;
+  cursor: pointer;
+}
+.badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(10rem, 16vw);
+}
+.badge b {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.strip .badge[aria-pressed='true'] {
+  background: var(--action);
+  color: var(--on-action);
+  b {
+    color: inherit;
+  }
+}
+.dropdown {
+  position: relative;
+  flex: none;
+  color: var(--ink);
+  max-width: 100%;
+}
+.dropdown::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset-inline-end: 1rem;
+  top: 50%;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-70%) rotate(45deg);
+}
+select {
+  box-sizing: border-box;
+  appearance: none;
+  padding-inline-end: 2.4rem;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.more select {
+  width: 6.5rem;
+}
+.measure {
+  position: absolute;
+  left: 0;
+  visibility: hidden;
+}
+.picker {
+  display: none;
+}
+@media (max-width: 899px) {
+  .strip {
+    display: none;
+  }
+  .picker {
+    display: inline-flex;
+  }
+  .picker select {
+    min-height: 44px;
+  }
+}

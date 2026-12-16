@@ -1,0 +1,41 @@
+@use '../shared/root/root';
+@media (max-width: 899px) {
+  .overview-header h1 {
+    width: 100%;
+  }
+}
+.entry,
+.overview p {
+  overflow-wrap: anywhere;
+}
+.overview .shared .group {
+  align-items: center;
+  padding-inline: 0.25rem;
+}
+.shared .totals {
+  padding: 0;
+  gap: 0.25rem;
+  flex-direction: row;
+  justify-content: center;
+}
+.overview .shared .group[aria-expanded='true'] .group-name {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+@container (max-width: 22rem) {
+  .overview .group-name {
+    font-size: 1rem;
+  }
+}
+
+.single-machine {
+  margin-right: auto;
+  padding: 0.6rem 0.85rem;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  border-radius: var(--cockpit-tab-radius);
+  font-size: 0.875rem;
+  max-width: min(60%, 20rem);
+}

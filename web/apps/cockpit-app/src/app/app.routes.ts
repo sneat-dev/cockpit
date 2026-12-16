@@ -92,6 +92,15 @@ export const appRoutes: Route[] = [
     title: `Discovery onboarding · ${cockpitTitle}`,
   },
   {
+    path: 'sessions',
+    canActivate: [cockpitAuthGuard],
+    loadComponent: () =>
+      import('./home/sessions-page.component').then(
+        (m) => m.SessionsPageComponent,
+      ),
+    title: `Sessions · ${cockpitTitle}`,
+  },
+  {
     path: 'machines',
     loadComponent: () =>
       import('./home/machines-page.component').then(

@@ -44,7 +44,7 @@ export class CockpitHeaderComponent {
   );
   protected readonly path = computed(() => this.url().split(/[?#]/, 1)[0]);
   protected readonly showBack = computed(
-    () => !['/', '/repositories', '/machines', '/portfolio'].includes(this.path()),
+    () => !['/', '/sessions', '/repositories', '/machines', '/portfolio'].includes(this.path()),
   );
   protected readonly overviewLocation = computed(() =>
     this.path() === '/' ? 'page' : null,

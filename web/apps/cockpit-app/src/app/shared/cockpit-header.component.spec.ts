@@ -17,6 +17,7 @@ describe('Cockpit application header', () => {
       imports: [CockpitHeaderComponent],
       providers: [
         provideRouter([
+          { path: 'sessions', children: [] },
           { path: 'portfolio', children: [] },
           { path: 'repositories', children: [] },
           { path: 'repo/:host/:org/:repo', children: [] },
@@ -44,7 +45,8 @@ describe('Cockpit application header', () => {
   }
 
   it.each([
-    ['/', 'Overview', 'page', false],
+    ['/', 'Sneat.dev | Cockpit home', 'page', false],
+    ['/sessions', 'Sessions', 'page', false],
     ['/portfolio', 'Portfolio', 'page', false],
     ['/repositories', 'Repositories', 'page', false],
     ['/repo/github.com/org/project?branch=main', 'Repositories', 'location', true],
@@ -65,15 +67,17 @@ describe('Cockpit application header', () => {
           new URL(link.href).pathname,
         ]),
       ).toEqual([
-        ['Overview', '/'],
+        ['Sessions', '/sessions'],
         ['Portfolio', '/portfolio'],
         ['Repositories', '/repositories'],
         ['Machines', '/machines'],
       ]);
-      const active = links.filter((link) => link.hasAttribute('aria-current'));
+      const home = host.querySelector<HTMLAnchorElement>('.brand');
+      expect(home?.getAttribute('href')).toBe('/');
+      const active = Array.from(host.querySelectorAll<HTMLAnchorElement>('a[aria-current]'));
       expect(
         active.map((link) => [
-          link.textContent.trim(),
+          link.getAttribute('aria-label') ?? link.textContent.trim(),
           link.getAttribute('aria-current'),
         ]),
       ).toEqual([[name, current]]);

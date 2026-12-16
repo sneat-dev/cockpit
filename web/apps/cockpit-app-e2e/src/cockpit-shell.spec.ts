@@ -29,7 +29,7 @@ test('the signed-in shell keeps the same account trigger and supports returning 
     name: 'Main navigation',
   });
   await expect(navigation.getByRole('link')).toHaveText([
-    'Overview',
+    'Sessions',
     'Portfolio',
     'Repositories',
     'Machines',
