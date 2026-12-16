@@ -217,7 +217,7 @@ test('machine badges track the view and keep an overflow selection visible on re
   await expect(more).toHaveCSS('border-radius', radius);
   expect(
     await more.evaluate(
-      (el) => getComputedStyle(el.parentElement!, '::after').right,
+      (el) => getComputedStyle(el.parentElement ?? el, '::after').right,
     ),
   ).toBe('16px');
   const title = await page
