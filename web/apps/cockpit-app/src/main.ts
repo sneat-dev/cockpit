@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { provideAppInfo } from '@sneat/app';
 import type { SneatApp } from '@sneat/core';
 import { App } from './app/app';
-import { appRoutes } from './app/app.routes';
+import { appRoutes, cockpitTitle } from './app/app.routes';
 import { provideCockpitAuth } from './app/auth/provide-cockpit-auth';
 import { registerIonicons } from './register-ionicons';
 
@@ -15,7 +15,7 @@ bootstrapApplication(App, {
     provideAppInitializer(() => { inject(CockpitThemeService); }),
     provideAppInfo({
       appId: 'cockpit' as SneatApp,
-      appTitle: 'Sneat Cockpit',
+      appTitle: cockpitTitle,
     }),
     provideRouter(appRoutes),
   ],

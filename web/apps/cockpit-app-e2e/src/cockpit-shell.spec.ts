@@ -10,6 +10,7 @@ test('the signed-in shell keeps the same account trigger and supports returning 
   await page.goto('/');
   const header = page.getByRole('banner');
   await expect(header).toHaveCount(1);
+  await expect(page).toHaveTitle('Sneat.dev | Cockpit');
   const account = header.getByTestId('account-menu-button');
   await expect(account).toBeVisible();
   await expect(account).toHaveAccessibleName('Alex Dev');
@@ -40,6 +41,7 @@ test('the signed-in shell keeps the same account trigger and supports returning 
 
   await header.getByRole('link', { name: 'Repositories', exact: true }).click();
   await expect(page).toHaveURL(/\/repositories/);
+  await expect(page).toHaveTitle('Repositories · Sneat.dev | Cockpit');
   await expect(account).toBeVisible();
   await expect(header.getByRole('button', { name: 'Back' })).toHaveCount(0);
   await assertNotClipped();
