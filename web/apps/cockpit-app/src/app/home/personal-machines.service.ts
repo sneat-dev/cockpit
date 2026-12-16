@@ -31,7 +31,20 @@ type FleetMachine = {
       branch?: string;
       lifecycle?: string;
     }[];
-    agents?: { id: string; state: string; kind: string; task?: string }[];
+    agents?: {
+      id: string;
+      state: string;
+      kind: string;
+      task?: string;
+      activity?: string;
+      model?: string;
+      runtime?: string;
+      repository?: string;
+      started_at?: string;
+      finished_at?: string;
+      exit_code?: number;
+    }[];
+    agents_truncated?: boolean;
   };
   machine_id: string;
   name: string;
@@ -125,6 +138,7 @@ function snapshotDetails(machine: FleetMachine) {
   const { repositories, worktrees } = machine.fleet ?? {};
   return {
     summary,
+    truncated: machine.fleet?.agents_truncated === true,
     repositories: Array.isArray(repositories) ? repositories : undefined,
     worktrees: Array.isArray(worktrees) ? worktrees : undefined,
     agents: Array.isArray(agents)

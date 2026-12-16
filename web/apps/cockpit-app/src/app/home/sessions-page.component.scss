@@ -1,0 +1,35 @@
+@use '../shared/root/root';
+select {
+  color: var(--ink);
+  background: var(--surface);
+  min-height: 44px;
+  max-width: 100%;
+  border: none;
+  border-radius: 9px;
+  padding-inline: 0.75rem;
+  font: inherit;
+}
+.entry,
+.overview p {
+  overflow-wrap: anywhere;
+}
+.overview .shared .group {
+  align-items: center;
+  padding-inline: 0.25rem;
+}
+.shared .totals {
+  padding: 0;
+  gap: 0.25rem;
+  flex-direction: row;
+  justify-content: center;
+}
+.overview .shared .group[aria-expanded='true'] .group-name {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+@container (max-width: 22rem) {
+  .overview .group-name {
+    font-size: 1rem;
+  }
+}

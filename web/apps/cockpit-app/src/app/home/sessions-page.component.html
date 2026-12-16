@@ -1,0 +1,203 @@
+<main class="overview page-width">
+  <header class="overview-header">
+    <h1>Sessions</h1>
+    <div class="tools">
+      @if (rows().length > 1) {
+        <select
+          aria-label="Filter by machine"
+          [value]="machineId()"
+          (change)="selectMachine($event)"
+        >
+          <option value="">All machines</option>
+          @for (m of rows(); track m.id) {
+            <option [value]="m.id">{{ m.name }}</option>
+          }
+        </select>
+      }
+      <button (click)="refresh()" [disabled]="machines.isLoading()">
+        Refresh
+      </button>
+    </div>
+  </header>
+  @if (machines.error()) {
+    <p role="alert">
+      Couldn’t load session reports. <button (click)="refresh()">Retry</button>
+    </p>
+  } @else if (!machines.hasValue()) {
+    <p role="status">Loading session reports…</p>
+  } @else if (!rows().length) {
+    <p>Connect Workbench to see running sessions, blockers and failed runs.</p>
+    <a class="primary-action" routerLink="/connect">Connect machine</a>
+  } @else {
+    <div class="split">
+      <div class="queue">
+        <section class="shared" aria-label="Session reports">
+          <div class="headings" role="group" aria-label="Session status">
+            @for (name of filters; track name) {
+              <h2>
+                <button
+                  class="group"
+                  [attr.aria-expanded]="filter() === name"
+                  [attr.aria-disabled]="filter() === name || null"
+                  aria-controls="session-results"
+                  (click)="changeFilter(name)"
+                >
+                  <span class="group-name">{{ name }}</span>
+                  <span class="totals"
+                    ><b>{{ groups()[name].length }}</b> reported</span
+                  >
+                </button>
+              </h2>
+            }
+          </div>
+          <div
+            id="session-results"
+            class="items"
+            role="region"
+            [attr.aria-label]="filter()"
+          >
+            @if (filter() === 'Questions') {
+              <p>
+                Workbench flags these sessions as blocked. Question text and
+                replies aren’t available yet.
+              </p>
+            }
+            @for (item of groups()[filter()]; track item.key) {
+              <ng-container
+                *ngTemplateOutlet="row; context: { $implicit: item }"
+              />
+            } @empty {
+              <p role="status">
+                @switch (filter()) {
+                  @case ('Active') {
+                    No active sessions reported by online machines.
+                  }
+                  @case ('Questions') {
+                    No blocked sessions reported by online machines.
+                  }
+                  @case ('Died') {
+                    No failed, timed-out or abandoned runs reported.
+                  }
+                }
+              </p>
+            }
+          </div>
+        </section>
+        @if (partial()) {
+          <p>
+            Some machines only share totals or have incomplete reports. Counts
+            cover individual reports only.
+            <a routerLink="/machines">Check machines →</a>
+          </p>
+        }
+        @if (groups().Other.length) {
+          <details>
+            <summary>Other reports · {{ groups().Other.length }}</summary>
+            <p>Includes completed, parked and unconfirmed sessions.</p>
+            @for (item of groups().Other; track item.key) {
+              <ng-container
+                *ngTemplateOutlet="row; context: { $implicit: item }"
+              />
+            }
+          </details>
+        }
+      </div>
+      @if (detail(); as item) {
+        <aside
+          class="inspector"
+          cockpitDetail
+          [paneKey]="item.key"
+          (dismiss)="selected.set('')"
+          aria-label="Session details"
+        >
+          <div class="pane-head">
+            <small class="label">{{ item.group }} · {{ item.status }}</small
+            ><button (click)="selected.set('')">Close ×</button>
+          </div>
+          <h2>{{ item.title }}</h2>
+          @if (item.repo && item.repo !== item.title) {
+            <p>{{ item.repo }}</p>
+          }
+          <p>
+            {{ item.machine.name }} · {{ item.machine.state }}<br />Reported
+            {{ item.machine.snapshot | date: 'medium' }}
+          </p>
+          @if (item.machine.state !== 'online' || item.machine.error) {
+            <p class="risk">Last known report. Current activity is unknown.</p>
+          }
+          @if (item.group === 'Questions') {
+            <h3>Blocked</h3>
+            <p>
+              Open the session on {{ item.machine.name }} to see what’s needed.
+              Question history and replies are coming soon.
+            </p>
+          }
+          @if (item.group === 'Died') {
+            <h3>Run ended · {{ item.agent.state }}</h3>
+            @if (item.agent.exit_code != null) {
+              <p>Exit code {{ item.agent.exit_code }}</p>
+            }
+          }
+          <h3>Session info</h3>
+          @if (item.agent.runtime || item.agent.model) {
+            <p>{{ item.agent.runtime }} {{ item.agent.model }}</p>
+          }
+          @if (time(item.agent.started_at); as started) {
+            <p>Started {{ started | date: 'medium' }}</p>
+          }
+          @if (time(item.agent.finished_at); as finished) {
+            <p>Finished {{ finished | date: 'medium' }}</p>
+          }
+          <details>
+            <summary>Agent ID</summary>
+            <code>{{ item.agent.id }}</code>
+          </details>
+          <p>Steer, move and abort are coming soon.</p>
+        </aside>
+      } @else {
+        <aside class="inspector resting" aria-label="Session summary">
+          <h2>Sessions by machine</h2>
+          @for (m of scope(); track m.id) {
+            <h3>{{ m.name }}</h3>
+            <small
+              >{{ m.state }}
+              @if (m.snapshot) {
+                · {{ m.snapshot | date: 'short' }}
+              }
+            </small>
+            @for (state of m.states; track state.name) {
+              <div class="metric">
+                {{ state.name }} <b>{{ state.count }}</b>
+              </div>
+            } @empty {
+              <p>
+                {{
+                  m.summary
+                    ? 'No agent states reported.'
+                    : 'Snapshot unavailable.'
+                }}
+              </p>
+            }
+          }
+          <a routerLink="/machines">View machines →</a>
+        </aside>
+      }
+    </div>
+  }
+</main>
+<ng-template #row let-item>
+  <button
+    class="entry"
+    [attr.aria-pressed]="selected() === item.key"
+    (click)="selected.set(item.key)"
+  >
+    <span
+      >{{ item.title
+      }}<small
+        >{{ item.machine.name }} · {{ item.machine.state }} ·
+        {{ item.machine.snapshot | date: 'short' }}</small
+      ></span
+    >
+    <small>{{ item.status }} ›</small>
+  </button>
+</ng-template>

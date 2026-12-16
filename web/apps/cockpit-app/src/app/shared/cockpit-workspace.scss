@@ -486,7 +486,8 @@ ion-app [cockpitDetail]:focus {
     overflow: auto;
   }
 }
-cockpit-home-page {
+cockpit-home-page,
+cockpit-sessions-page {
   .overview {
     padding-block: 1.75rem 5rem;
     font-size: 0.94rem;

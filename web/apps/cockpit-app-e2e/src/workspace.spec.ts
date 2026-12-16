@@ -153,8 +153,7 @@ test('following a phone detail link leaves one history entry for the list', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/machines');
   await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('link', { name: 'Overview' })
+    .getByRole('link', { name: 'Sneat.dev | Cockpit home' })
     .click();
   await expect(
     page.getByRole('heading', { name: 'Overview', exact: true }),
