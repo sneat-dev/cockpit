@@ -47,6 +47,8 @@ export class SessionsPageComponent {
   private readonly fleet = inject(PersonalMachinesService);
   protected readonly filters = filters;
   protected readonly filter = signal<Filter>('Active');
+  // Machine badge counts still reflect the chosen filter while rows are hidden.
+  protected readonly resultsOpen = signal(true);
   protected readonly selected = signal('');
   protected readonly machines = rxResource({
     params: () => this.auth.user()?.uid,
@@ -143,7 +145,7 @@ export class SessionsPageComponent {
     this.selected.set('');
   }
   protected changeFilter(name: Filter) {
-    if (name === this.filter()) return;
+    this.resultsOpen.set(name !== this.filter() || !this.resultsOpen());
     this.filter.set(name);
     this.selected.set('');
   }
@@ -154,6 +156,7 @@ export class SessionsPageComponent {
   protected selectMachine(id: string) {
     this.selected.set('');
     this.machineId.set(id);
+    this.resultsOpen.set(true);
   }
   protected time(raw?: string) {
     return raw && Number.isFinite(Date.parse(raw)) ? raw : null;

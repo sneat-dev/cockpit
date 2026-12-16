@@ -115,6 +115,14 @@ for (const { width, dismiss, chooseLaptop } of [
       await status
         .getByRole('button', { name: /Questions.*1 reported/ })
         .click();
+      const questions = status.getByRole('button', {
+        name: /Questions.*1 reported/,
+      });
+      await questions.click();
+      await expect(results).toBeHidden();
+      await expect(questions).toHaveAttribute('aria-expanded', 'false');
+      await questions.press('Space');
+      await expect(results).toBeVisible();
       const question = results.getByRole('button', { name: /Choose layout/ });
       await question.click();
       const detail = page.getByRole('complementary', {
@@ -131,7 +139,24 @@ for (const { width, dismiss, chooseLaptop } of [
       await expect(detail.getByText('Exit code 4')).toBeVisible();
       await detail.getByRole('button', { name: /Close/ }).click();
       await expect(detail).toHaveCount(0);
+      const died = status.getByRole('button', { name: /Died.*3 reported/ });
+      await died.click();
+      await expect(results).toBeHidden();
+      await expect(died).toHaveAttribute('aria-pressed', 'true');
+      if (width === 1440) {
+        await expect(
+          page.getByRole('button', { name: 'Studio 3' }),
+        ).toBeVisible();
+      } else {
+        await expect(
+          page.getByRole('combobox', { name: 'Filter by machine' }),
+        ).toContainText('Studio (3)');
+      }
       await chooseLaptop(page);
+      await expect(results).toBeVisible();
+      await expect(
+        status.getByRole('button', { name: /Died.*0 reported/ }),
+      ).toHaveAttribute('aria-expanded', 'true');
       await expect(results.getByRole('button')).toHaveCount(0);
       await page.getByText(/Other reports · 1/).click();
       await expect(
