@@ -134,7 +134,10 @@
           }
           @if (item.group === 'Died') {
             <h3>Run ended · {{ item.agent.state }}</h3>
-            @if (item.agent.exit_code != null) {
+            @if (
+              item.agent.exit_code !== null &&
+              item.agent.exit_code !== undefined
+            ) {
               <p>Exit code {{ item.agent.exit_code }}</p>
             }
           }
