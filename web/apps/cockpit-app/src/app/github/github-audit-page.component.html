@@ -18,15 +18,16 @@
         </div>
       }
     </header>
-    @if (account() && directoryVisible()) {
+    @if (account() || (directoryVisible() && previews.scope())) {
       <details class="access">
         <summary>GitHub access &amp; settings</summary>
-        <cockpit-github-app-install-card
-          [compact]="true"
-          [installations]="linkedInstallations()"
-        />
-
-        @if (previews.scope()) {
+        @if (account()) {
+          <cockpit-github-app-install-card
+            [compact]="true"
+            [installations]="linkedInstallations()"
+          />
+        }
+        @if (directoryVisible() && previews.scope()) {
           @if (previews.current() || privateAccess()) {
             <div class="preview-choice">
               <label>
@@ -223,6 +224,7 @@
                   @let stat = orgStats()[group.account.login];
                   <h2>
                     <button
+                      #ownerButton
                       class="org-group-header"
                       type="button"
                       [attr.aria-expanded]="expanded"
@@ -230,7 +232,8 @@
                       [attr.aria-controls]="'repos-' + group.account.login"
                       (click)="
                         !expanded && links.close();
-                        !expanded && expandOwner(group.account.login)
+                        !expanded &&
+                          expandOwner(group.account.login, ownerButton)
                       "
                     >
                       <span class="org-group-title">
@@ -292,9 +295,7 @@
                           @for (r of group.filteredRows; track r.name) {
                             <li
                               class="repo-row"
-                              (contextmenu)="
-                                repo.set(undefined); links.open(r, $event)
-                              "
+                              (contextmenu)="showActions(r, $event)"
                             >
                               <div class="repo-main">
                                 <div class="repo-title-line">
@@ -351,9 +352,7 @@
                                     '/' +
                                     r.name
                                   "
-                                  (click)="
-                                    repo.set(undefined); links.open(r, $event)
-                                  "
+                                  (click)="showActions(r, $event)"
                                 >
                                   •••
                                 </button>
@@ -414,6 +413,7 @@
                         <div class="pagination-row">
                           @if (repoPage() > 1) {
                             <button
+                              type="button"
                               class="secondary-btn"
                               (click)="
                                 links.close(); repoPage.set(repoPage() - 1)
@@ -424,6 +424,7 @@
                           }
                           @if (group.more) {
                             <button
+                              type="button"
                               class="secondary-btn"
                               (click)="
                                 links.close();

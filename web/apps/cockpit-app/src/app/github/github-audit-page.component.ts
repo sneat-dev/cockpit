@@ -488,9 +488,26 @@ export class GitHubAuditPageComponent {
     )?.account.login;
   });
 
-  protected expandOwner(login: string): void {
+  protected expandOwner(login: string, button?: HTMLButtonElement): void {
     this.repo.set(undefined);
     this.chosenOwner.set(login);
+    if (button) {
+      // Collapsing a long preceding list moves the new heading above the viewport.
+      afterNextRender(
+        () => {
+          if (button.isConnected) button.scrollIntoView({ block: 'nearest' });
+        },
+        { injector: this.injector },
+      );
+    }
+  }
+
+  private readonly projectLinks = viewChild(ProjectLinksComponent);
+  private readonly content = viewChild(IonContent);
+
+  protected showActions(repo: GitHubRepo, event: Event) {
+    this.expandOwner(repo.owner.login);
+    this.projectLinks()?.open(repo, event);
   }
 
   protected readonly repo = linkedSignal<GitHubRepo | undefined>(() => {
@@ -609,15 +626,30 @@ export class GitHubAuditPageComponent {
   constructor() {
     this.watchPublicPages();
     effect(() => {
+      this.searchQuery();
+      this.hideForks();
+      this.repoPage();
+      void this.content()?.scrollToTop(0);
+    });
+    effect(() => {
       // A refresh can temporarily omit the selected App installation.
       // Only clear a detail after the updated directory has settled.
       const current = this.repo();
-      if (!current || this.refreshing()) return;
+      const links = this.projectLinks();
+      const action = links?.repo();
+      if ((!current && !action) || this.refreshing()) return;
       const group = this.filteredGroups().find(
         (g) => g.account.login === this.expandedOwner(),
       );
-      if (!group?.filteredRows.some((r) => this.isSelectedRepo(r)))
+      if (current && !group?.filteredRows.some((r) => this.isSelectedRepo(r)))
         this.repo.set(undefined);
+      if (
+        action &&
+        !group?.filteredRows.some(
+          (r) => (r.owner.login + '/' + r.name).toLowerCase() === action,
+        )
+      )
+        links?.close();
     });
     effect(() => {
       // GitHubAuditService only returns public rows. Every private row must
@@ -693,6 +725,7 @@ export class GitHubAuditPageComponent {
   }
 
   protected selectRepo(repo: GitHubRepo): void {
+    this.chosenOwner.set(repo.owner.login);
     this.repo.set(repo);
     afterNextRender(() => this.branchHeading()?.nativeElement.focus(), {
       injector: this.injector,

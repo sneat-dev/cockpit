@@ -292,3 +292,64 @@ for (const width of [320, 1440]) {
     },
   );
 }
+
+test('a late owner and clearing the search preserve the chosen detail', async ({
+  page,
+}) => {
+  const slow = gate();
+  await github(page, async (path) => {
+    if (path === '/users/alex/repos') await slow.wait;
+  });
+  await page.goto('/repositories');
+  const search = page.getByRole('searchbox', { name: 'Search repositories' });
+  await search.fill('later');
+  try {
+    await page
+      .getByRole('button', { name: 'Inspect branches for later' })
+      .click();
+  } finally {
+    slow.release();
+  }
+  await search.clear();
+  await expect(
+    page.getByRole('button', { name: /^alex Personal 1 repo/ }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    page.getByRole('heading', { name: 'Branches in later' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Repository actions for open-tools/later' })
+    .click();
+  const pane = page.getByRole('complementary', { name: 'Repository actions' });
+  await expect(pane).toBeVisible();
+  await search.fill('fresh');
+  await expect(pane).toBeHidden();
+  await expect(page.getByRole('link', { name: 'fresh' })).toBeVisible();
+});
+
+test('long account lists keep the selected heading and search results in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await github(page, async () => Promise.resolve());
+  await page.route('https://api.github.com/**/repos*', (r) => {
+    const owner = new URL(r.request().url()).pathname.split('/')[2];
+    return r.fulfill({
+      json: Array.from({ length: 60 }, (_, i) =>
+        repository('repo-' + i, owner),
+      ),
+    });
+  });
+  await page.goto('/repositories');
+  const second = page.getByRole('button', { name: /^open-tools 60 repos/ });
+  await expect(page.getByRole('link', { name: 'repo-59' })).toBeVisible();
+  await second.click();
+  await expect(second).toBeInViewport();
+  await page.getByRole('link', { name: 'repo-59' }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('searchbox', { name: 'Search repositories' })
+    .fill('open-tools/repo-1');
+  await expect(
+    page.getByRole('link', { name: 'repo-1', exact: true }),
+  ).toBeInViewport();
+});

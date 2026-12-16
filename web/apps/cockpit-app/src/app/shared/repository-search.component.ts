@@ -69,7 +69,7 @@ import { RepositorySearch } from './repository-search';
       border-radius: var(--cockpit-tab-radius);
       min-width: 0;
     }
-    form:focus-within {
+    form:has(input:focus) {
       outline: 2px solid var(--cockpit-focus);
     }
     form button {
@@ -125,7 +125,10 @@ export class RepositorySearchComponent {
     event.preventDefault();
     const text = this.query().trim();
     if (this.status() !== 'authenticated') {
-      if (text) await this.publicRepository.open(text);
+      if (text) {
+        field.blur();
+        await this.publicRepository.open(text);
+      }
       return;
     }
     this.query.set(text);
