@@ -70,7 +70,8 @@ export class SessionsPageComponent {
         machine.repositories?.map((repo) => [repo?.id, repo?.name]),
       );
       return machine.agents.map((agent) => {
-        const repo = agent.repository && names.get(agent.repository);
+        const repo =
+          agent.repository && (names.get(agent.repository) || agent.repository);
         const group = sessionGroup(
           agent.state,
           agent.activity,

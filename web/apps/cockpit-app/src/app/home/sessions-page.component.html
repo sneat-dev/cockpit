@@ -38,7 +38,7 @@
                 <button
                   class="group"
                   [attr.aria-expanded]="filter() === name"
-                  [attr.aria-disabled]="filter() === name || null"
+                  [attr.aria-pressed]="filter() === name"
                   aria-controls="session-results"
                   (click)="changeFilter(name)"
                 >
@@ -87,7 +87,9 @@
           <p>
             Some machines only share totals or have incomplete reports. Counts
             cover individual reports only.
-            <a routerLink="/machines">Check machines →</a>
+            <a routerLink="/machines"
+              >Check machines <span aria-hidden="true">→</span></a
+            >
           </p>
         }
         @if (groups().Other.length) {
@@ -112,15 +114,19 @@
         >
           <div class="pane-head">
             <small class="label">{{ item.group }} · {{ item.status }}</small
-            ><button (click)="selected.set('')">Close ×</button>
+            ><button (click)="selected.set('')">
+              Close <span aria-hidden="true">×</span>
+            </button>
           </div>
           <h2>{{ item.title }}</h2>
           @if (item.repo && item.repo !== item.title) {
             <p>{{ item.repo }}</p>
           }
           <p>
-            {{ item.machine.name }} · {{ item.machine.state }}<br />Reported
-            {{ item.machine.snapshot | date: 'medium' }}
+            {{ item.machine.name }} · {{ item.machine.state }}
+            @if (item.machine.snapshot) {
+              <br />Reported {{ item.machine.snapshot | date: 'medium' }}
+            }
           </p>
           @if (item.machine.state !== 'online' || item.machine.error) {
             <p class="risk">Last known report. Current activity is unknown.</p>
@@ -182,7 +188,9 @@
               </p>
             }
           }
-          <a routerLink="/machines">View machines →</a>
+          <a routerLink="/machines"
+            >View machines <span aria-hidden="true">→</span></a
+          >
         </aside>
       }
     </div>
@@ -197,10 +205,12 @@
     <span
       >{{ item.title
       }}<small
-        >{{ item.machine.name }} · {{ item.machine.state }} ·
-        {{ item.machine.snapshot | date: 'short' }}</small
-      ></span
+        >{{ item.machine.name }} · {{ item.machine.state }}
+        @if (item.machine.snapshot) {
+          · {{ item.machine.snapshot | date: 'short' }}
+        }
+      </small></span
     >
-    <small>{{ item.status }} ›</small>
+    <small>{{ item.status }} <span aria-hidden="true">›</span></small>
   </button>
 </ng-template>
