@@ -18,7 +18,11 @@
         </div>
       }
     </header>
-    @if (account() || (directoryVisible() && previews.scope())) {
+    @let canManageNames =
+      directoryVisible() &&
+      previews.scope() &&
+      (previews.current() || privateAccess());
+    @if (account() || canManageNames) {
       <details class="access">
         <summary>GitHub access &amp; settings</summary>
         @if (account()) {
@@ -27,24 +31,22 @@
             [installations]="linkedInstallations()"
           />
         }
-        @if (directoryVisible() && previews.scope()) {
-          @if (previews.current() || privateAccess()) {
-            <div class="preview-choice">
-              <label>
-                <input
-                  type="checkbox"
-                  [checked]="!!previews.current()"
-                  (change)="togglePreviews($event)"
-                  aria-describedby="preview-help"
-                />
-                Remember private repository names on this device
-              </label>
-              <small id="preview-help"
-                >Trusted devices only. Anyone using this browser profile could
-                read up to 100 names for 24 hours after refresh.</small
-              >
-            </div>
-          }
+        @if (canManageNames) {
+          <div class="preview-choice">
+            <label>
+              <input
+                type="checkbox"
+                [checked]="!!previews.current()"
+                (change)="togglePreviews($event)"
+                aria-describedby="preview-help"
+              />
+              Remember private repository names on this device
+            </label>
+            <small id="preview-help"
+              >Trusted devices only. Anyone using this browser profile could
+              read up to 100 names for 24 hours after refresh.</small
+            >
+          </div>
         }
       </details>
     }
