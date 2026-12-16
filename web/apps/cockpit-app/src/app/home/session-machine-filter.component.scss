@@ -20,7 +20,7 @@ select {
   color: var(--ink);
   border: none;
   padding: 0.5rem 0.85rem;
-  border-radius: 999px;
+  border-radius: var(--cockpit-tab-radius);
   min-height: 40px;
   cursor: pointer;
 }
@@ -86,6 +86,5 @@ select {
   }
   .picker select {
     min-height: 44px;
-    border-radius: 9px;
   }
 }

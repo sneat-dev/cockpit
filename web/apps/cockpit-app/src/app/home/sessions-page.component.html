@@ -1,12 +1,16 @@
 <main class="overview page-width">
   <header class="overview-header">
     <h1>Sessions</h1>
-    @if (rows().length) {
+    @if (rows().length > 1) {
       <cockpit-session-machine-filter
         [options]="options()"
         [selected]="machineId()"
         (changed)="selectMachine($event)"
       />
+    } @else if (rows().length === 1) {
+      <span class="single-machine"
+        >{{ rows()[0].name }} <b>{{ options()[0].count }}</b></span
+      >
     }
     <button (click)="refresh()" [disabled]="machines.isLoading()">
       Refresh

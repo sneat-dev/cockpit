@@ -207,6 +207,19 @@ test('machine badges track the view and keep an overflow selection visible on re
     await bar.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThan(2);
   await expect(more).toBeVisible();
+  const radius = await page
+    .getByRole('link', { name: 'Sessions', exact: true })
+    .evaluate((el) => getComputedStyle(el).borderRadius);
+  await expect(bar.getByRole('button').first()).toHaveCSS(
+    'border-radius',
+    radius,
+  );
+  await expect(more).toHaveCSS('border-radius', radius);
+  expect(
+    await more.evaluate(
+      (el) => getComputedStyle(el.parentElement!, '::after').right,
+    ),
+  ).toBe('16px');
   const title = await page
     .getByRole('heading', { name: 'Sessions', exact: true })
     .boundingBox();

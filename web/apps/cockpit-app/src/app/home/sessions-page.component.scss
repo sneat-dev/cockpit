@@ -28,3 +28,14 @@
     font-size: 1rem;
   }
 }
+
+.single-machine {
+  margin-right: auto;
+  padding: 0.6rem 0.85rem;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  border-radius: var(--cockpit-tab-radius);
+  font-size: 0.875rem;
+  max-width: min(60%, 20rem);
+}

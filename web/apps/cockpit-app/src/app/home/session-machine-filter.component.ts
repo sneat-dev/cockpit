@@ -54,11 +54,10 @@ export interface MachineOption {
       <select
         #picker
         aria-label="Filter by machine"
-        [value]="selected()"
         (change)="changed.emit(picker.value)"
       >
         @for (option of options(); track option.id) {
-          <option [value]="option.id">
+          <option [value]="option.id" [selected]="option.id === selected()">
             {{ option.id ? option.name : 'All machines' }} ({{ option.count }})
           </option>
         }
@@ -102,15 +101,20 @@ export class SessionMachineFilterComponent {
         const visible = new Set<string>();
         // Reserve room for All and the selection even when picked from More.
         for (const required of [true, false]) {
-          options.forEach(({ id }, index) => {
-            if ((!id || id === selected) !== required) return;
-            if (required || sizes[index] <= room) {
-              visible.add(id);
-              room -= sizes[index];
-            }
-          });
+          for (const [index, { id }] of options.entries()) {
+            if ((!id || id === selected) !== required) continue;
+            if (!required && sizes[index] > room) break;
+            visible.add(id);
+            room -= sizes[index];
+          }
         }
-        this.shown.set(visible);
+        const previous = this.shown();
+        if (
+          previous.size !== visible.size ||
+          [...visible].some((id) => !previous.has(id))
+        ) {
+          this.shown.set(visible);
+        }
       };
       const observer = new ResizeObserver(layout);
       for (const node of [strip, more, ...buttons]) observer.observe(node);
