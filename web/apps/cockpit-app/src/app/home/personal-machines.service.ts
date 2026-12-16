@@ -20,6 +20,7 @@ type FleetMachine = {
       name: string;
       host?: string;
       default_branch?: string;
+      local_branch_count?: number;
       remote_branch_count?: number;
       error?: string;
     }[];

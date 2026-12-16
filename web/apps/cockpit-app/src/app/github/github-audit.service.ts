@@ -156,7 +156,7 @@ async function github(
     credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
-    cache: 'no-store',
+    cache: path.startsWith('/search/') ? 'default' : 'no-store',
   });
   if (response.status === 304) return response;
   if (!response.ok) {
@@ -439,7 +439,7 @@ export class GitHubAuditService extends PublicGitHubReader {
     });
   }
 
-  // Three small public searches, independent of repository count. Never send
+  // Three small public searches per batch of owners. Never send
   // organization grants to search, or treat a timed-out search as a total.
   private lastTotals?: { scope: string; at: number; values: (number | null)[] };
 
@@ -450,10 +450,18 @@ export class GitHubAuditService extends PublicGitHubReader {
   ) {
     if (![login, ...organizations].every(validOwner))
       throw new Error('Invalid GitHub owner.');
-    const scope = [
-      'user:' + login,
-      ...organizations.map((org) => 'org:' + org),
-    ].join(' ');
+    const batches = ['user:' + login];
+    for (const org of organizations) {
+      const term = 'org:' + org;
+      const last = batches.length - 1;
+      const next = batches[last] + ' ' + term;
+      // Leave space for the longest filter and cap the number of qualifiers.
+      if (next.length > 230 || next.split(' ').length > 16) batches.push(term);
+      else batches[last] = next;
+    }
+    if (batches.length > 3)
+      throw new Error('Too many organizations for a combined GitHub search.');
+    const scope = batches.join('|');
     const cached = this.lastTotals;
     if (cached?.scope === scope && Date.now() - cached.at < CACHE_TTL_MS)
       return cached.values;
@@ -463,21 +471,30 @@ export class GitHubAuditService extends PublicGitHubReader {
         ['issues', 'is:open is:issue'],
         ['issues', 'is:open is:pr'],
       ].map(async ([endpoint, filter]) => {
-        try {
-          const query = encodeURIComponent(scope + ' ' + filter);
-          const response = await github(
-            '/search/' + endpoint + '?per_page=1&q=' + query,
-            signal,
-          );
-          const data = await response.json();
-          return data.incomplete_results === false &&
-            Number.isSafeInteger(data.total_count) &&
-            data.total_count >= 0
-            ? (data.total_count as number)
-            : null;
-        } catch {
-          return null;
+        let total = 0;
+        for (const batch of batches) {
+          signal.throwIfAborted();
+          try {
+            const query = encodeURIComponent(batch + ' ' + filter);
+            const response = await github(
+              '/search/' + endpoint + '?per_page=1&q=' + query,
+              signal,
+            );
+            const data = await response.json();
+            if (
+              data.incomplete_results !== false ||
+              !Number.isSafeInteger(data.total_count) ||
+              data.total_count < 0
+            )
+              return null;
+            total += data.total_count;
+          } catch (error) {
+            if (error instanceof Error && /rate limit/i.test(error.message))
+              throw error;
+            return null;
+          }
         }
+        return total;
       }),
     );
     signal.throwIfAborted();

@@ -75,6 +75,31 @@ describe('GitHub audit access', () => {
     ).rejects.toThrow();
   });
 
+  it('batches long searches and bounds anonymous requests without partial totals', async () => {
+    const signal = new AbortController().signal;
+    const orgs = Array.from(
+      { length: 10 },
+      (_, i) => 'example-with-a-long-org-name-' + i,
+    );
+    transport.mockImplementation(() =>
+      ok({ total_count: 7, incomplete_results: false }),
+    );
+    expect(await api.publicTotals('alex', orgs, signal)).toEqual([14, 14, 14]);
+    expect(transport).toHaveBeenCalledTimes(6);
+    for (const [url] of transport.mock.calls)
+      expect(new URL(String(url)).searchParams.get('q')?.length).toBeLessThan(
+        256,
+      );
+    await expect(
+      api.publicTotals(
+        'alex',
+        Array.from({ length: 60 }, (_, i) => 'org' + i),
+        signal,
+      ),
+    ).rejects.toThrow('Too many');
+    expect(transport).toHaveBeenCalledTimes(6);
+  });
+
   it('uses the organization credential only for the current member and official membership endpoint', async () => {
     transport.mockImplementation(() => ok([]));
     await api.authorizeOrganizations();

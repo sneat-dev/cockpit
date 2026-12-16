@@ -591,6 +591,7 @@ cockpit-home-page {
     border-radius: inherit;
   }
   .shared h2:not(:first-child) {
+    box-shadow: inset 1px 0 color-mix(in srgb, var(--ink) 12%, transparent);
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
@@ -666,8 +667,12 @@ cockpit-home-page {
   .repositories .totals {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
     padding-left: 1.45rem;
+    grid-template-columns: repeat(5, auto);
+    justify-content: space-between;
+  }
+  .branches {
+    grid-column: 1/-1;
   }
   .shared .group {
     flex-flow: column;

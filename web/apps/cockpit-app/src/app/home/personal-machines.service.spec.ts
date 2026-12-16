@@ -92,6 +92,7 @@ describe('My machines', () => {
             name: 'example/app',
             host: 'github.com',
             default_branch: 'trunk',
+            local_branch_count: 3,
             remote_branch_count: count,
           },
           {
@@ -99,6 +100,7 @@ describe('My machines', () => {
             name: 'example/site',
             host: 'github.com',
             default_branch: 'main',
+            local_branch_count: 0,
             remote_branch_count: 1,
           },
         ],
@@ -123,7 +125,8 @@ describe('My machines', () => {
     const data = workspaceMetrics(await list);
     expect(data).toMatchObject({
       worktrees: 6,
-      branches: '≈3',
+      localBranches: '≈4',
+      remoteBranches: '≈3',
       incomplete: true,
     });
     expect(
@@ -134,7 +137,8 @@ describe('My machines', () => {
     ]);
     expect(workspaceMetrics([])).toMatchObject({
       worktrees: null,
-      branches: null,
+      localBranches: null,
+      remoteBranches: null,
       tasks: [],
     });
   });

@@ -267,7 +267,7 @@ export class CockpitHomePageComponent {
     const available = this.machines.hasValue();
     const online = this.rows().filter((m) => m.state === 'online').length;
     const reports = this.rows().filter((m) => m.summary).length;
-    const { worktrees, branches, tasks } = this.inventory();
+    const { worktrees, tasks } = this.inventory();
     const [repos, issues, prs] = this.publicTotals.hasValue()
       ? this.publicTotals.value()
       : [];
@@ -302,7 +302,6 @@ export class CockpitHomePageComponent {
         ['open issues', issues ?? null],
         ['open PRs', prs ?? null],
         ['worktrees', worktrees],
-        ['branches', branches],
       ],
       Efforts: [
         ['active', this.activeEffortsCount()],
@@ -313,7 +312,7 @@ export class CockpitHomePageComponent {
         ['done', this.epics().length - this.activeEpicsCount()],
       ],
       Tasks: [
-        ['named', tasks.length || (worktrees === 0 ? 0 : null)],
+        ['named', worktrees === null ? null : tasks.length],
         ['worktrees', worktrees],
       ],
       History: [

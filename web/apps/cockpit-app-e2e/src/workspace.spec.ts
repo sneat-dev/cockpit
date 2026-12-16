@@ -32,6 +32,7 @@ test.beforeEach(async ({ page }) => {
                 id: 'r',
                 host: 'github.com',
                 default_branch: 'trunk',
+                local_branch_count: 4,
                 remote_branch_count: 5,
               },
             ],
@@ -216,13 +217,14 @@ test('one open section, shared work tabs and distinct counts on narrow and wide 
   await page.goto('/');
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
+  await expect(page.locator('.overview-header .meta')).toHaveCount(0);
   const repo = button('Repositories');
   await expect(button('Needs attention')).toHaveAttribute(
     'aria-expanded',
     'true',
   );
   await expect(repo).toHaveAccessibleDescription(
-    '1 org 16 repos 27 open issues 4 open PRs 2 worktrees ≈4 branches',
+    '1 org 16 repos 27 open issues 4 open PRs 2 worktrees Branches ≈6 local / ≈4 remote',
   );
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });

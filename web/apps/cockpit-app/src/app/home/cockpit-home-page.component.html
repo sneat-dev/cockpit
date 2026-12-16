@@ -3,28 +3,30 @@
     <div class="page-title">
       <h1>{{ machinesOnly() ? 'Machines' : 'Overview' }}</h1>
       <button class="mobile-summary" (click)="show('summary')">Summary</button>
-      <p class="meta">
-        @if (machines.hasValue()) {
-          @if (!rows().length) {
-            Connect a machine to start monitoring your workspace.
-          } @else {
-            {{ rows().length }}
-            {{ rows().length === 1 ? 'machine' : 'machines' }} ·
-            @if (reportedCount()) {
-              {{ reportedCount() }} last reported
-              {{ reportedCount() === 1 ? 'agent' : 'agents' }}
+      @if (machinesOnly()) {
+        <p class="meta">
+          @if (machines.hasValue()) {
+            @if (!rows().length) {
+              Connect a machine to start monitoring your workspace.
             } @else {
-              No agent reports
+              {{ rows().length }}
+              {{ rows().length === 1 ? 'machine' : 'machines' }} ·
+              @if (reportedCount()) {
+                {{ reportedCount() }} last reported
+                {{ reportedCount() === 1 ? 'agent' : 'agents' }}
+              } @else {
+                No agent reports
+              }
             }
+          } @else {
+            {{
+              machines.error()
+                ? 'Machine status unavailable'
+                : 'Checking machines…'
+            }}
           }
-        } @else {
-          {{
-            machines.error()
-              ? 'Machine status unavailable'
-              : 'Checking machines…'
-          }}
-        }
-      </p>
+        </p>
+      }
     </div>
     <div class="tools">
       <button (click)="show('chat')">AI chat <small>Coming soon</small></button>
@@ -64,6 +66,10 @@
                   class="group"
                   [class.repositories]="title === 'Repositories'"
                   [attr.aria-expanded]="title === group"
+                  [attr.aria-controls]="
+                    prefix + 'panel-' + line[0].replace(' ', '-')
+                  "
+                  [id]="prefix + 'button-' + title.replace(' ', '-')"
                   [attr.aria-disabled]="title === group || null"
                   [attr.aria-label]="title"
                   [attr.aria-describedby]="prefix + title.replace(' ', '-')"
@@ -98,13 +104,31 @@
                     } @empty {
                       Coming soon
                     }
+                    @if (title === 'Repositories') {
+                      <span class="branches"
+                        >Branches
+                        <b>{{ inventory().localBranches ?? '—' }}</b> local /
+                        <b>{{ inventory().remoteBranches ?? '—' }}</b>
+                        remote</span
+                      >
+                    }
                   </span>
                 </button>
               </h2>
             }
           </div>
-          @if (line.includes(group)) {
-            <div class="items">
+          <div
+            [class.items]="line.includes(group)"
+            [id]="prefix + 'panel-' + line[0].replace(' ', '-')"
+            [hidden]="!line.includes(group)"
+            role="group"
+            [attr.aria-labelledby]="
+              line.includes(group)
+                ? prefix + 'button-' + group.replace(' ', '-')
+                : null
+            "
+          >
+            @if (line.includes(group)) {
               @switch (group) {
                 @case ('Needs attention') {
                   @if (machines.error()) {
@@ -331,9 +355,10 @@
                       means unavailable.
                     </p>
                     <p>
-                      Worktrees come from machine snapshots. Branches estimate
-                      remote branches using the latest report per repository,
-                      subtracting one default branch. Reports can be out of
+                      Worktrees and local branches count each machine
+                      separately. Remote branches use the newest snapshot per
+                      repository. Both branch counts are estimates, subtracting
+                      one default branch where reported. Reports can be out of
                       date.
                     </p>
                     @if (inventory().incomplete) {
@@ -352,7 +377,10 @@
                       publicTotals.value().includes(null))
                   ) {
                     <p>
-                      Some GitHub counts are unavailable.
+                      {{
+                        publicTotals.error()?.message ||
+                          'Some GitHub counts are unavailable.'
+                      }}
                       <button (click)="publicTotals.reload()">Retry</button>
                     </p>
                   }
@@ -427,8 +455,8 @@
                   }
                 }
               }
-            </div>
-          }
+            }
+          </div>
         </section>
       }
     </div>
@@ -591,8 +619,10 @@
             @if (task(); as t) {
               <h2>{{ t.name }}</h2>
               <p>
-                {{ t.machine.name }} · {{ t.machine.state }} ·
-                {{ t.machine.snapshot | date: 'medium' }}
+                {{ t.machine.name }} · {{ t.machine.state }}
+                @if (t.machine.snapshot) {
+                  · {{ t.machine.snapshot | date: 'medium' }}
+                }
               </p>
               <h3>Worktrees</h3>
               @for (entry of t.entries; track $index) {
