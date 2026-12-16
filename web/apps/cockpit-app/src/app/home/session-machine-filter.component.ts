@@ -35,34 +35,35 @@ export interface MachineOption {
           <span>{{ option.name }}</span><b>{{ option.count }}</b>
         </button>
       }
+      <span class="dropdown more" [class.measure]="!overflow().length">
+        <select
+          #more
+          aria-label="More machines"
+          (change)="changed.emit(more.value); more.selectedIndex = 0"
+        >
+          <option value="" disabled selected>More…</option>
+          @for (option of overflow(); track option.id) {
+            <option [value]="option.id">
+              {{ option.name }} ({{ option.count }})
+            </option>
+          }
+        </select>
+      </span>
+    </div>
+    <span class="dropdown picker">
       <select
-        #more
-        aria-label="More machines"
-        class="more"
-        [class.measure]="!overflow().length"
-        (change)="changed.emit(more.value); more.selectedIndex = 0"
+        #picker
+        aria-label="Filter by machine"
+        [value]="selected()"
+        (change)="changed.emit(picker.value)"
       >
-        <option value="" disabled selected>More…</option>
-        @for (option of overflow(); track option.id) {
+        @for (option of options(); track option.id) {
           <option [value]="option.id">
-            {{ option.name }} ({{ option.count }})
+            {{ option.id ? option.name : 'All machines' }} ({{ option.count }})
           </option>
         }
       </select>
-    </div>
-    <select
-      #picker
-      class="picker"
-      aria-label="Filter by machine"
-      [value]="selected()"
-      (change)="changed.emit(picker.value)"
-    >
-      @for (option of options(); track option.id) {
-        <option [value]="option.id">
-          {{ option.id ? option.name : 'All machines' }} ({{ option.count }})
-        </option>
-      }
-    </select>
+    </span>
   `,
   styleUrl: './session-machine-filter.component.scss',
 })

@@ -41,24 +41,50 @@ select {
     color: inherit;
   }
 }
-.more {
-  width: 6.25rem;
+.dropdown {
+  position: relative;
+  flex: none;
+  color: var(--ink);
+  max-width: 100%;
+}
+.dropdown::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset-inline-end: 1rem;
+  top: 50%;
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-70%) rotate(45deg);
+}
+select {
+  box-sizing: border-box;
+  appearance: none;
+  padding-inline-end: 2.4rem;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.more select {
+  width: 6.5rem;
 }
 .measure {
   position: absolute;
   left: 0;
   visibility: hidden;
 }
-select.picker {
+.picker {
   display: none;
 }
 @media (max-width: 899px) {
   .strip {
     display: none;
   }
-  select.picker {
-    display: block;
-    max-width: 100%;
+  .picker {
+    display: inline-flex;
+  }
+  .picker select {
     min-height: 44px;
     border-radius: 9px;
   }
