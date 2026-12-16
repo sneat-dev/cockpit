@@ -11,6 +11,17 @@ test('the signed-in shell keeps the same account trigger and supports returning 
   const header = page.getByRole('banner');
   await expect(header).toHaveCount(1);
   await expect(page).toHaveTitle('Sneat.dev | Cockpit');
+  const brand = header.getByRole('link', { name: 'Sneat.dev | Cockpit home' });
+  await expect(brand).toHaveText('Sneat.dev | Cockpit', { useInnerText: true });
+  const original = page.viewportSize();
+  ok(original);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(brand).toBeVisible();
+  expect(await brand.innerText()).toContain('Cockpit');
+  expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize(original);
   const account = header.getByTestId('account-menu-button');
   await expect(account).toBeVisible();
   await expect(account).toHaveAccessibleName('Alex Dev');
