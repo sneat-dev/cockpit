@@ -146,7 +146,15 @@ test('GitHub-linked user audits public branches and switches organization withou
   await expect(
     page.getByRole('link', { name: 'demo', exact: true }),
   ).toHaveAttribute('href', '/repo/github.com/alex/demo');
+  const other = page.getByRole('button', { name: /^open-tools\b/ });
+  await expect(other).toHaveAttribute('aria-expanded', 'false');
+  await other.click();
+  await expect(
+    page.getByRole('link', { name: 'demo', exact: true }),
+  ).toBeHidden();
   await expect(page.getByRole('link', { name: 'open-cli' })).toBeVisible();
+  await page.getByRole('button', { name: /^alex\b/ }).click();
+  await expect(page.getByRole('link', { name: 'forked-lib' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'secret' })).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: /add to repositories/i }),
@@ -163,8 +171,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   await page.getByLabel('Search repositories').fill('');
   await page.getByRole('button', { name: 'Hide forks' }).click();
 
-  // Filter to personal account to paginate
-  await page.getByRole('button', { name: /^alex\b/ }).click();
+  // Paging scopes the directory to the expanded owner.
   await page.getByRole('button', { name: 'Next repositories' }).click();
   await expect(
     page.getByRole('link', { name: 'archive', exact: true }),
@@ -306,7 +313,7 @@ test('GitHub-linked user audits public branches and switches organization withou
   await expect(inspector.locator('codegrapher-comparison')).toHaveCount(0);
   await expect(inspector.locator('specscore-review-links')).toHaveCount(0);
   await page.getByRole('button', { name: 'Grant organization access' }).click();
-  await page.getByRole('button', { name: /^members-only\b/ }).click();
+  await page.getByLabel('Filter by account').selectOption('members-only');
   await expect(
     page.getByRole('link', { name: 'public-org-tool', exact: true }),
   ).toBeVisible();
@@ -342,7 +349,7 @@ test('restores the requested audit after Sneat sign-in', async ({ page }) => {
   await page.getByRole('button', { name: 'Continue with GitHub' }).click();
   await expect(page).toHaveURL(/\/repositories$/);
   await expect(
-    page.getByRole('heading', { name: 'alex', exact: true }),
+    page.getByRole('heading', { name: /^alex Personal 0 repos$/ }),
   ).toBeVisible();
 });
 

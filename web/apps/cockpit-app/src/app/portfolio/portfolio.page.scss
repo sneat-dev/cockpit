@@ -30,7 +30,7 @@ header {
   color: var(--accent);
 }
 h1 {
-  font-size: clamp(2.15rem, 4vw, 3.25rem);
+  font-size: var(--page-title-size);
   font-weight: 730;
   letter-spacing: -0.04em;
   margin: 0.3rem 0;
@@ -128,10 +128,13 @@ select {
   width: 100%;
   gap: 1rem;
   text-align: left;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   padding: 1rem;
   font-weight: 400;
+}
+.entry + .entry {
+  border-top: 1px solid var(--separator);
 }
 .entry:hover {
   background: color-mix(in srgb, var(--accent) 7%, var(--surface));

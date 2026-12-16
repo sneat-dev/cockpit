@@ -10,10 +10,11 @@ cockpit-github-audit-page {
     box-sizing: border-box;
     width: min(100%, var(--cockpit-shell-max-width, 88rem));
     margin-inline: auto;
-    padding: clamp(1.5rem, 3.5vw, 2.5rem)
-      var(--cockpit-shell-gutter, clamp(1rem, 3vw, 2.5rem)) 4rem;
+    padding: 1.75rem var(--cockpit-shell-gutter, clamp(1rem, 3vw, 2.5rem)) 4rem;
     display: grid;
     gap: 1.3rem;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
     color: var(--ink);
   }
   .audit *,
@@ -34,15 +35,35 @@ cockpit-github-audit-page {
     gap: 0.75rem 1.25rem;
   }
   .page-header h1 {
-    font-size: clamp(2.15rem, 4vw, 3.25rem);
+    font-size: var(--page-title-size);
     letter-spacing: -0.03em;
     line-height: 1.1;
     font-weight: 720;
   }
-  .page-subtitle {
-    margin-top: 0.35rem;
+  .access {
+    font-size: 0.875rem;
     color: var(--muted);
-    font-size: 0.96rem;
+  }
+  .access summary {
+    cursor: pointer;
+    width: fit-content;
+    padding: 0.5rem 0;
+    color: var(--accent);
+  }
+  @media (min-width: 46rem) {
+    .audit:has(.access) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+    }
+    .audit > :not(.page-header, .access) {
+      grid-column: 1 / -1;
+    }
+    .access[open] {
+      grid-column: 1 / -1;
+    }
+  }
+  .preview-choice {
+    margin-top: 1rem;
   }
   .connected-pill {
     display: inline-flex;
@@ -70,9 +91,9 @@ cockpit-github-audit-page {
     gap: 0.9rem;
   }
   .org-groups {
-    gap: 1.2rem;
+    gap: 0.65rem;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .org-bar,
   .toolbar,
   .pagination-row,
   .branch-item {
@@ -81,7 +102,7 @@ cockpit-github-audit-page {
     align-items: center;
     gap: 0.5rem;
   }
-  .org-pill,
+  .toolbar select,
   .toggle-btn,
   .branches-btn,
   .secondary-btn {
@@ -95,69 +116,43 @@ cockpit-github-audit-page {
     cursor: pointer;
     white-space: nowrap;
   }
-  .org-pill {
-    min-height: 2.25rem;
-    padding: 0.3rem 0.75rem;
-    border-radius: 999px;
-    font-size: 0.86rem;
-    font-weight: 560;
-    gap: 0.4rem;
+  .scope {
+    flex: 1;
+    min-width: 0;
+    max-width: 16rem;
+    margin-right: auto;
+    position: relative;
   }
-  .org-pill:hover,
+  .scope::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    top: 50%;
+    right: 1rem;
+    width: 0.4rem;
+    height: 0.4rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-70%) rotate(45deg);
+  }
+  .toolbar select {
+    appearance: none;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.35rem 2rem 0.35rem 0.5rem;
+    border-radius: var(--cockpit-tab-radius);
+    font-size: 0.875rem;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1;
+    text-overflow: ellipsis;
+  }
+  .toolbar .secondary-btn {
+    min-height: 2.5rem;
+  }
   .branches-btn:hover,
   .secondary-btn:hover {
     color: var(--accent);
-  }
-  .org-pill[aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--surface);
-
-    font-weight: 650;
-  }
-  .tab-count,
-  .tab-attention {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.25rem;
-    padding: 0.05rem 0.38rem;
-    border-radius: 999px;
-    font-size: 0.74rem;
-    font-weight: 680;
-    font-variant-numeric: tabular-nums;
-  }
-  .tab-count {
-    background: color-mix(in srgb, currentColor 12%, transparent);
-  }
-  .tab-attention {
-    background: color-mix(in srgb, #d98218 22%, transparent);
-    color: var(--risk);
-  }
-  .org-pill[aria-pressed='true'] .tab-attention {
-    background: #e89b32;
-    color: #192b34;
-  }
-  .org-pager {
-    color: var(--accent);
-  }
-  .search-field {
-    flex: 1 1 16rem;
-    min-width: 0;
-  }
-  .search-field input {
-    width: 100%;
-    min-height: 2.5rem;
-    padding: 0.5rem 0.85rem;
-    border-radius: 0.5rem;
-    border: 0;
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    font-size: 0.92rem;
-  }
-  .search-field input::placeholder {
-    color: var(--muted);
-    opacity: 1;
   }
   .toggle-btn {
     gap: 0.5rem;
@@ -218,25 +213,70 @@ cockpit-github-audit-page {
   }
   .org-group-header {
     display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    min-height: 3.4rem;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.65rem 1rem;
-    border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--paper) 65%, var(--surface));
+    gap: 0.4rem 1rem;
+    padding: 0.8rem 1rem;
+    border: 0;
+    background: var(--header-fill);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+  }
+  .org-group-header:focus-visible {
+    outline-offset: -3px;
+  }
+  .org-group-header[aria-expanded='true'] {
+    background: var(--active-fill);
+    cursor: default;
+  }
+  .org-group-header:hover {
+    color: var(--accent);
   }
   .org-group-title {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.5rem;
     min-width: 0;
-  }
-  .org-group-title h2 {
-    font-size: 1.05rem;
-    font-weight: 680;
+    font: 690 1.18rem/1.2 var(--heading);
+    letter-spacing: -0.02em;
     overflow-wrap: anywhere;
   }
-  .org-kind-badge,
+  .org-group-title svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    fill: none;
+    stroke: var(--muted);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.75;
+  }
+  [aria-expanded='true'] .org-group-title svg {
+    transform: rotate(90deg);
+    stroke: var(--accent);
+  }
+  .repo-count,
+  .org-kind-badge {
+    font: 500 0.825rem/1.35 var(--body);
+    color: var(--muted);
+    letter-spacing: 0;
+  }
+  .repo-count {
+    display: flex;
+    gap: 0.75rem;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .repo-count b {
+    color: var(--ink);
+  }
+  .repo-count .failed {
+    color: var(--error);
+  }
   .badge {
     display: inline-flex;
     align-items: center;
@@ -249,16 +289,6 @@ cockpit-github-audit-page {
   }
   .badge-muted {
     opacity: 0.8;
-  }
-  .repo-count {
-    flex: none;
-    font-size: 0.8rem;
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
-    padding: 0.16rem 0.55rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-    color: var(--muted);
   }
   .repo-list,
   .branch-list {
@@ -277,8 +307,10 @@ cockpit-github-audit-page {
     gap: 0.35rem 1rem;
     padding: 0.55rem 1rem;
   }
-  .repo-row + .repo-row {
-    border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  .repo-row + .repo-row,
+  .branch-item + .branch-item,
+  .org-summary + .org-summary {
+    border-top: 1px solid var(--separator);
   }
   .repo-row:hover {
     background: color-mix(in srgb, var(--ink) 3%, var(--surface));
@@ -295,7 +327,7 @@ cockpit-github-audit-page {
     gap: 0.4rem;
   }
   .repo-name {
-    color: var(--ink);
+    color: var(--accent);
     font-weight: 660;
     font-size: 0.94rem;
     text-decoration: none;
@@ -307,6 +339,7 @@ cockpit-github-audit-page {
     text-underline-offset: 0.2em;
   }
   .branch-chip {
+    overflow-wrap: anywhere;
     font-size: 0.74rem;
     padding: 0.08rem 0.4rem;
     border-radius: 0.35rem;
@@ -448,7 +481,7 @@ cockpit-github-audit-page {
 .inspector {
   position: sticky;
   top: 1rem;
-  max-height: calc(100dvh - 8rem);
+  max-height: calc(100dvh - 9rem - var(--ion-safe-area-top, 0px));
   overflow: auto;
   overscroll-behavior: contain;
   min-width: 0;
@@ -521,7 +554,7 @@ cockpit-sessions-page {
     grid-column: 1/-1;
   }
   .overview-header h1 {
-    font: 700 clamp(2.15rem, 4vw, 3.25rem)/1.06 var(--heading);
+    font: 700 var(--page-title-size)/1.06 var(--heading);
     letter-spacing: -0.04em;
   }
   .overview-header .meta {
@@ -571,8 +604,6 @@ cockpit-sessions-page {
     container-type: inline-size;
     display: grid;
     gap: 0.65rem;
-    --header-fill: color-mix(in srgb, var(--ink) 5%, var(--surface));
-    --active-fill: color-mix(in srgb, var(--accent) 15%, var(--surface));
   }
   .queue section {
     background: var(--surface);
@@ -746,8 +777,11 @@ cockpit-sessions-page {
     text-align: left;
     justify-content: space-between;
     color: var(--ink);
-    border-radius: 9px;
-    font-size: 0.97rem;
+    border-radius: 0;
+    font-size: 0.92rem;
+  }
+  .overview .entry + .entry {
+    border-top: 1px solid var(--separator);
   }
   .entry span:first-of-type:not(.dot),
   .dot + span {
@@ -770,7 +804,7 @@ cockpit-sessions-page {
     margin-top: 8px;
   }
   .inspector h2 {
-    font: 690 2rem/1.15 var(--heading);
+    font: 690 1.55rem/1.15 var(--heading);
     letter-spacing: -0.035em;
   }
   .inspector h3 {
@@ -878,20 +912,15 @@ cockpit-github-audit-page {
     grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
   }
-  .org-group {
-    background: transparent;
-  }
-  .org-group-header {
-    border: none;
-    background: var(--surface);
-    border-radius: 8px;
-  }
-  .repo-row + .repo-row {
-    border: none;
-  }
   .repo-row {
-    padding: 0.6rem;
     gap: 0.45rem;
+    padding: 0.72rem 1rem;
+  }
+  .repo-row .branches-btn {
+    background: var(--paper);
+  }
+  .repo-row .branches-btn[aria-pressed='true'] {
+    background: var(--selected);
   }
   .repo-actions {
     gap: 0.4rem;
@@ -917,12 +946,46 @@ cockpit-github-audit-page {
     font-size: 1.65rem;
     letter-spacing: -0.03em;
   }
+  .track {
+    height: 0.45rem;
+    border-radius: 0.3rem;
+    background: var(--header-fill);
+  }
+  .track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+  }
   .org-summary {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(3rem, 40%) minmax(2rem, auto);
+    align-items: center;
+    font-size: 0.9rem;
     gap: 12px;
     padding: 0.65rem 0;
     font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 36rem) {
+    .audit {
+      padding-top: 1rem;
+      gap: 0.65rem;
+    }
+    .org-group-header,
+    .repo-row {
+      padding-inline: 0.75rem;
+    }
+    .toolbar select {
+      font-size: 0.8rem;
+    }
+    .toolbar {
+      gap: 0.3rem;
+    }
+    .toggle-btn,
+    .toolbar .secondary-btn {
+      padding-inline: 0.45rem;
+      font-size: 0.8rem;
+    }
   }
   @media (max-width: 1150px) {
     .repo-row {
@@ -960,7 +1023,7 @@ ion-app cockpit-portfolio .split {
     border-color: color-mix(in srgb, var(--muted) 65%, var(--line));
   }
   .inspector h2 {
-    font-size: 1.9rem;
+    font-size: 1.55rem;
   }
   .inspector summary {
     cursor: pointer;

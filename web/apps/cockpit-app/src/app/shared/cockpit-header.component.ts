@@ -12,13 +12,22 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { filter, map, tap } from 'rxjs';
-import { clearFreshSignIn, CockpitAuthService } from '../auth/cockpit-auth.service';
+import {
+  clearFreshSignIn,
+  CockpitAuthService,
+} from '../auth/cockpit-auth.service';
+import { RepositorySearch } from './repository-search';
+import { RepositorySearchComponent } from './repository-search.component';
 import { CockpitThemeSwitcherComponent } from './cockpit-theme-switcher.component';
 
 @Component({
   selector: 'cockpit-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CockpitThemeSwitcherComponent, RouterLink],
+  imports: [
+    CockpitThemeSwitcherComponent,
+    RouterLink,
+    RepositorySearchComponent,
+  ],
   templateUrl: './cockpit-header.component.html',
   styleUrl: './cockpit-header.component.scss',
   host: {
@@ -29,6 +38,7 @@ import { CockpitThemeSwitcherComponent } from './cockpit-theme-switcher.componen
 export class CockpitHeaderComponent {
   private readonly auth = inject(CockpitAuthService);
   private readonly router = inject(Router);
+  protected readonly query = inject(RepositorySearch).query;
   private readonly menu = viewChild<ElementRef<HTMLDetailsElement>>('menu');
   private readonly menuButton =
     viewChild<ElementRef<HTMLElement>>('menuButton');
@@ -38,13 +48,19 @@ export class CockpitHeaderComponent {
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
       map((event) => event.urlAfterRedirects),
-      tap(() => this.closeMenu()),
+      tap((url) => {
+        this.closeMenu();
+        if (url.split(/[?#]/, 1)[0] !== '/repositories') this.query.set('');
+      }),
     ),
     { initialValue: this.router.url },
   );
   protected readonly path = computed(() => this.url().split(/[?#]/, 1)[0]);
   protected readonly showBack = computed(
-    () => !['/', '/sessions', '/repositories', '/machines', '/portfolio'].includes(this.path()),
+    () =>
+      !['/', '/sessions', '/repositories', '/machines', '/portfolio'].includes(
+        this.path(),
+      ),
   );
   protected readonly overviewLocation = computed(() =>
     this.path() === '/' ? 'page' : null,
