@@ -1,0 +1,65 @@
+:host {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.strip .badge,
+select {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  font: 580 0.875rem/1.25 var(--body);
+  background: var(--surface);
+  color: var(--ink);
+  border: none;
+  padding: 0.5rem 0.85rem;
+  border-radius: 999px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(10rem, 16vw);
+}
+.badge b {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.strip .badge[aria-pressed='true'] {
+  background: var(--action);
+  color: var(--on-action);
+  b {
+    color: inherit;
+  }
+}
+.more {
+  width: 6.25rem;
+}
+.measure {
+  position: absolute;
+  left: 0;
+  visibility: hidden;
+}
+select.picker {
+  display: none;
+}
+@media (max-width: 899px) {
+  .strip {
+    display: none;
+  }
+  select.picker {
+    display: block;
+    max-width: 100%;
+    min-height: 44px;
+    border-radius: 9px;
+  }
+}

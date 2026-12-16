@@ -11,6 +11,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
+import { SessionMachineFilterComponent } from './session-machine-filter.component';
 import { PersonalMachinesService } from './personal-machines.service';
 
 const filters = ['Active', 'Questions', 'Died'] as const;
@@ -30,7 +31,13 @@ export function sessionGroup(
 @Component({
   selector: 'cockpit-sessions-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, DetailPaneDirective],
+  imports: [
+    SessionMachineFilterComponent,
+    DatePipe,
+    NgTemplateOutlet,
+    RouterLink,
+    DetailPaneDirective,
+  ],
   providers: [PersonalMachinesService],
   templateUrl: './sessions-page.component.html',
   styleUrl: './sessions-page.component.scss',
@@ -64,8 +71,8 @@ export class SessionsPageComponent {
         m.agents.length < m.states.reduce((n, state) => n + state.count, 0),
     ),
   );
-  protected readonly reports = computed(() =>
-    this.scope().flatMap((machine) => {
+  private readonly allReports = computed(() =>
+    this.rows().flatMap((machine) => {
       const names = new Map(
         machine.repositories?.map((repo) => [repo?.id, repo?.name]),
       );
@@ -94,6 +101,29 @@ export class SessionsPageComponent {
       });
     }),
   );
+  protected readonly options = computed(() => {
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const report of this.allReports()) {
+      if (report.group !== this.filter()) continue;
+      total++;
+      const id = report.machine.id;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [
+      { id: '', name: 'All', count: total },
+      ...this.rows().map(({ id, name }) => ({
+        id,
+        name,
+        count: counts.get(id) ?? 0,
+      })),
+    ];
+  });
+  private readonly reports = computed(() =>
+    this.allReports().filter(
+      (r) => !this.machineId() || r.machine.id === this.machineId(),
+    ),
+  );
   protected readonly groups = computed(() => ({
     Active: this.reports().filter((r) => r.group === 'Active'),
     Questions: this.reports().filter((r) => r.group === 'Questions'),
@@ -121,9 +151,9 @@ export class SessionsPageComponent {
     this.selected.set('');
     this.machines.reload();
   }
-  protected selectMachine(event: Event) {
+  protected selectMachine(id: string) {
     this.selected.set('');
-    this.machineId.set((event.target as HTMLSelectElement).value);
+    this.machineId.set(id);
   }
   protected time(raw?: string) {
     return raw && Number.isFinite(Date.parse(raw)) ? raw : null;

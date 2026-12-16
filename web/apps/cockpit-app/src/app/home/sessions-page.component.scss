@@ -1,13 +1,8 @@
 @use '../shared/root/root';
-select {
-  color: var(--ink);
-  background: var(--surface);
-  min-height: 44px;
-  max-width: 100%;
-  border: none;
-  border-radius: 9px;
-  padding-inline: 0.75rem;
-  font: inherit;
+@media (max-width: 899px) {
+  .overview-header h1 {
+    width: 100%;
+  }
 }
 .entry,
 .overview p {

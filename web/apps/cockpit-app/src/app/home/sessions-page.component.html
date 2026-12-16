@@ -1,23 +1,16 @@
 <main class="overview page-width">
   <header class="overview-header">
     <h1>Sessions</h1>
-    <div class="tools">
-      @if (rows().length > 1) {
-        <select
-          aria-label="Filter by machine"
-          [value]="machineId()"
-          (change)="selectMachine($event)"
-        >
-          <option value="">All machines</option>
-          @for (m of rows(); track m.id) {
-            <option [value]="m.id">{{ m.name }}</option>
-          }
-        </select>
-      }
-      <button (click)="refresh()" [disabled]="machines.isLoading()">
-        Refresh
-      </button>
-    </div>
+    @if (rows().length) {
+      <cockpit-session-machine-filter
+        [options]="options()"
+        [selected]="machineId()"
+        (changed)="selectMachine($event)"
+      />
+    }
+    <button (click)="refresh()" [disabled]="machines.isLoading()">
+      Refresh
+    </button>
   </header>
   @if (machines.error()) {
     <p role="alert">
