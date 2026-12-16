@@ -39,3 +39,9 @@
   font-size: 0.875rem;
   max-width: min(60%, 20rem);
 }
+
+.resting h3 ~ h3 {
+  border-top: 1px solid var(--separator);
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+}

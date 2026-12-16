@@ -1,10 +1,10 @@
 @use '../shared/root/root';
 main {
-  padding-block: clamp(2rem, 5vw, 4rem);
+  padding-block: 1.75rem;
 }
 h1 {
   margin-bottom: 1.6rem;
-  font-size: clamp(2.4rem, 4vw, 3.5rem);
+  font-size: var(--page-title-size);
 }
 
 p {

@@ -13,6 +13,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { RepositorySearch } from '../shared/repository-search';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
 import { NgTemplateOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -242,18 +243,6 @@ export class GitHubAuditPageComponent {
     return accounts;
   });
 
-  protected readonly extraAppAccounts = computed<GitHubAccount[]>(() => {
-    const publicLogins = new Set<string>();
-    const login = this.login();
-    if (login) publicLogins.add(login.toLowerCase());
-    for (const org of this.organizationPage()?.rows ?? []) {
-      publicLogins.add(org.login.toLowerCase());
-    }
-    return this.allAccounts().filter(
-      (acc) => !publicLogins.has(acc.login.toLowerCase()),
-    );
-  });
-
   private mapAppRepo(repo: GitHubAppRepository): GitHubRepo {
     return {
       name: repo.name,
@@ -299,7 +288,7 @@ export class GitHubAuditPageComponent {
     },
   );
 
-  protected readonly searchQuery = signal('');
+  protected readonly searchQuery = inject(RepositorySearch).query;
   protected readonly hideForks = signal(false);
   protected readonly branchCounts = signal<Record<string, number>>({});
 
@@ -422,9 +411,6 @@ export class GitHubAuditPageComponent {
           }),
     ),
   );
-  protected readonly single = computed(() =>
-    this.selectedAccount() ? this.groups()[0] : undefined,
-  );
   protected readonly refreshing = computed(
     () =>
       this.self.isLoading() ||
@@ -444,12 +430,10 @@ export class GitHubAuditPageComponent {
       { repos: number; more: boolean; attention: number }
     > = {};
     for (const group of this.groups()) {
-      const attention =
-        (group.error ? 1 : 0) +
-        group.rows.reduce(
-          (sum, r) => sum + (r.open_issues_count ? r.open_issues_count : 0),
-          0,
-        );
+      const attention = group.rows.reduce(
+        (sum, r) => sum + (r.open_issues_count ? r.open_issues_count : 0),
+        0,
+      );
       stats[group.account.login] = {
         repos: group.rows.length,
         more: group.more,
@@ -482,20 +466,49 @@ export class GitHubAuditPageComponent {
         };
       })
       .filter((group) => {
-        if (!query && !hideForks) return true;
+        if (this.selectedAccount() || (!query && !hideForks)) return true;
         return group.filteredRows.length > 0 || !!group.error;
       });
   });
 
-  protected readonly filteredSingleOrgRepos = computed(() => {
-    const group = this.single();
-    if (!group) return [];
-    return this.applyFilters(
-      group.rows,
-      this.searchQuery().trim().toLowerCase(),
-      this.hideForks(),
-    );
+  // Opening a different account should never refetch its first page.
+  private readonly chosenOwner = linkedSignal(() => {
+    this.userUid();
+    this.githubId();
+    this.orgPage();
+    return '';
   });
+  protected readonly expandedOwner = computed(() => {
+    const groups = this.filteredGroups();
+    const chosen = this.chosenOwner();
+    return (
+      groups.find((g) => g.account.login === chosen) ??
+      groups.find((g) => g.filteredRows.length) ??
+      groups[0]
+    )?.account.login;
+  });
+
+  protected expandOwner(login: string, button?: HTMLButtonElement): void {
+    this.repo.set(undefined);
+    this.chosenOwner.set(login);
+    if (button) {
+      // Collapsing a long preceding list moves the new heading above the viewport.
+      afterNextRender(
+        () => {
+          if (button.isConnected) button.scrollIntoView({ block: 'nearest' });
+        },
+        { injector: this.injector },
+      );
+    }
+  }
+
+  private readonly projectLinks = viewChild(ProjectLinksComponent);
+  private readonly content = viewChild(IonContent);
+
+  protected showActions(repo: GitHubRepo, event: Event) {
+    this.expandOwner(repo.owner.login);
+    this.projectLinks()?.open(repo, event);
+  }
 
   protected readonly repo = linkedSignal<GitHubRepo | undefined>(() => {
     this.userUid();
@@ -613,6 +626,32 @@ export class GitHubAuditPageComponent {
   constructor() {
     this.watchPublicPages();
     effect(() => {
+      this.searchQuery();
+      this.hideForks();
+      this.repoPage();
+      void this.content()?.scrollToTop(0);
+    });
+    effect(() => {
+      // A refresh can temporarily omit the selected App installation.
+      // Only clear a detail after the updated directory has settled.
+      const current = this.repo();
+      const links = this.projectLinks();
+      const action = links?.repo();
+      if ((!current && !action) || this.refreshing()) return;
+      const group = this.filteredGroups().find(
+        (g) => g.account.login === this.expandedOwner(),
+      );
+      if (current && !group?.filteredRows.some((r) => this.isSelectedRepo(r)))
+        this.repo.set(undefined);
+      if (
+        action &&
+        !group?.filteredRows.some(
+          (r) => (r.owner.login + '/' + r.name).toLowerCase() === action,
+        )
+      )
+        links?.close();
+    });
+    effect(() => {
       // GitHubAuditService only returns public rows. Every private row must
       // still be present in the verified App response after a refresh.
       const active = this.repo();
@@ -674,18 +713,19 @@ export class GitHubAuditPageComponent {
       if (hideForks && r.fork) return false;
       if (!query) return true;
       return (
-        r.name.toLowerCase().includes(query) ||
-        r.owner.login.toLowerCase().includes(query) ||
+        (r.owner.login + '/' + r.name).toLowerCase().includes(query) ||
         (r.description?.toLowerCase().includes(query) ?? false)
       );
     });
   }
 
   protected selectOrg(org: string): void {
+    if (org !== 'all') this.expandOwner(org);
     this.requestedOrg.set(org);
   }
 
   protected selectRepo(repo: GitHubRepo): void {
+    this.chosenOwner.set(repo.owner.login);
     this.repo.set(repo);
     afterNextRender(() => this.branchHeading()?.nativeElement.focus(), {
       injector: this.injector,
@@ -705,10 +745,6 @@ export class GitHubAuditPageComponent {
       active?.name === candidate.name &&
       active?.owner.login === candidate.owner.login
     );
-  }
-
-  protected onSearchInput(event: Event): void {
-    this.searchQuery.set((event.target as HTMLInputElement).value);
   }
 
   protected toggleHideForks(): void {

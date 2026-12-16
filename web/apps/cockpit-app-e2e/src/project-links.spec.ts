@@ -159,7 +159,7 @@ test('directory and owner views show project links, propose a reviewed link and 
   merged = true;
   await page.getByRole('button', { name: 'Refresh projects' }).click();
   await expect(row.locator('.project-label')).toHaveCount(3);
-  await page.getByRole('button', { name: /^alex/ }).first().click();
+  await page.getByLabel('Filter by account').selectOption('alex');
   await expect(row.locator('.project-label')).toHaveCount(3);
   await page.setViewportSize({ width: 390, height: 840 });
   await row.click({ button: 'right' });

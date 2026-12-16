@@ -55,9 +55,12 @@ test('shows saved public rows while even the account request is blocked', async 
   await page.goto('/repositories');
   const rows = page.locator('.repo-row');
   try {
-    await expect(rows).toHaveCount(2, { timeout: 3500 });
+    await expect(page.locator('.org-group')).toHaveCount(2, { timeout: 3500 });
+    await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('saved-self');
-    await expect(rows.last()).toContainText('saved-org');
+    await expect(
+      page.getByRole('button', { name: /^open-tools\b/ }),
+    ).toHaveAttribute('aria-expanded', 'false');
     await page.getByRole('button', { name: /^open-tools\b/ }).click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('saved-org');
@@ -85,7 +88,9 @@ test('one slow organization cannot block the personal list', async ({
   } finally {
     slow.release();
   }
-  await expect(page.locator('.repo-row')).toHaveCount(2);
+  await page.getByRole('button', { name: /^open-tools\b/ }).click();
+  await expect(page.locator('.repo-row')).toHaveCount(1);
+  await expect(page.locator('.repo-row')).toContainText('later');
   expect(requests).toBe(1);
 });
 
@@ -127,6 +132,7 @@ test('trusted device opt-in stores only names, previews without actions and clea
     await route.fulfill({ json: { repositories, installations } });
   });
   await page.goto('/repositories');
+  await page.getByText('GitHub access & settings').click();
   const box = page.getByRole('checkbox', { name: /Remember private/ });
   await expect(box).toBeVisible();
   expect(await inspect()).toBeNull();
@@ -190,7 +196,8 @@ test('keeps an App-only owner and audit across refresh and a branch error', asyn
   );
   await page.goto('/repositories?org=Tools');
   const owner = page.getByRole('button', { name: /^tools\b/ });
-  await expect(owner).toHaveAttribute('aria-pressed', 'true');
+  await expect(owner).toHaveAttribute('aria-expanded', 'true');
+  await page.getByText('GitHub access & settings').click();
   const box = page.getByRole('checkbox', { name: /Remember private/ });
   await box.check();
   await page
@@ -207,14 +214,12 @@ test('keeps an App-only owner and audit across refresh and a branch error', asyn
     await expect(
       page.getByRole('region', { name: 'Recent private repositories' }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('button', { name: /All organizations/ }),
-    ).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByLabel('Filter by account')).toHaveValue('tools');
     await expect(audit).toBeVisible();
   } finally {
     slow.release();
   }
-  await expect(owner).toHaveAttribute('aria-pressed', 'true');
+  await expect(owner).toHaveAttribute('aria-expanded', 'true');
   await expect(audit).toBeVisible();
   await expect(box).toBeChecked();
 });
@@ -232,11 +237,119 @@ test('retry only requests the failed owner', async ({ page }) => {
       : r.fulfill({ json: [repository('recovered', 'open-tools')] });
   });
   await page.goto('/repositories');
+  await page.getByRole('button', { name: /open-tools.*Unavailable/ }).click();
   await page.getByRole('button', { name: 'Retry repositories' }).click();
   await expect(page.getByRole('link', { name: 'recovered' })).toBeVisible();
+  await page.getByRole('button', { name: /^alex\b/ }).click();
   await expect(
     page.getByRole('link', { name: 'fresh', exact: true }),
   ).toBeVisible();
   expect(personalRequests).toBe(1);
   expect(orgRequests).toBe(2);
+});
+
+for (const width of [320, 1440]) {
+  test(
+    'header search opens the matching accordion at ' + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await github(page, async () => Promise.resolve());
+      await page.goto('/sessions');
+      const field = page.getByRole('searchbox', {
+        name: 'Search repositories',
+      });
+      await field.fill('open-tools/later');
+      await field.press('Enter');
+      await expect(page).toHaveURL(/\/repositories$/);
+      await expect(page.getByRole('link', { name: 'later' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'fresh' })).toBeHidden();
+      const nav = page.getByRole('navigation', { name: 'Main navigation' });
+      const form = await field.boundingBox();
+      expect((await nav.boundingBox())?.y).toBeGreaterThan(
+        (form?.y ?? 0) + (form?.height ?? 0),
+      );
+      await field.fill('no-matches-here');
+      await expect(
+        page.getByText('No repositories match your current filters.'),
+      ).toBeVisible();
+      await field.clear();
+      const expanded = page.locator('.org-group-header[aria-expanded=true]');
+      await expect(expanded).toHaveCount(1);
+      await expect(expanded).toHaveAttribute('aria-disabled', 'true');
+      await expect(page.locator('.org-group-header')).toHaveCount(2);
+      await page.getByRole('button', { name: /^open-tools\b/ }).click();
+      await expect(expanded).toHaveCount(1);
+      await expect(expanded).toContainText('open-tools');
+      await expect(page.getByRole('link', { name: 'later' })).toBeVisible();
+      expect(
+        await page
+          .locator('main.audit')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/sessions$/);
+      await expect(field).toHaveValue('');
+    },
+  );
+}
+
+test('a late owner and clearing the search preserve the chosen detail', async ({
+  page,
+}) => {
+  const slow = gate();
+  await github(page, async (path) => {
+    if (path === '/users/alex/repos') await slow.wait;
+  });
+  await page.goto('/repositories');
+  const search = page.getByRole('searchbox', { name: 'Search repositories' });
+  await search.fill('later');
+  try {
+    await page
+      .getByRole('button', { name: 'Inspect branches for later' })
+      .click();
+  } finally {
+    slow.release();
+  }
+  await search.clear();
+  await expect(
+    page.getByRole('button', { name: /^alex Personal 1 repo/ }),
+  ).toHaveAttribute('aria-expanded', 'false');
+  await expect(
+    page.getByRole('heading', { name: 'Branches in later' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Repository actions for open-tools/later' })
+    .click();
+  const pane = page.getByRole('complementary', { name: 'Repository actions' });
+  await expect(pane).toBeVisible();
+  await search.fill('fresh');
+  await expect(pane).toBeHidden();
+  await expect(page.getByRole('link', { name: 'fresh' })).toBeVisible();
+});
+
+test('long account lists keep the selected heading and search results in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await github(page, async () => Promise.resolve());
+  await page.route('https://api.github.com/**/repos*', (r) => {
+    const owner = new URL(r.request().url()).pathname.split('/')[2];
+    return r.fulfill({
+      json: Array.from({ length: 60 }, (_, i) =>
+        repository('repo-' + i, owner),
+      ),
+    });
+  });
+  await page.goto('/repositories');
+  const second = page.getByRole('button', { name: /^open-tools 60 repos/ });
+  await expect(page.getByRole('link', { name: 'repo-59' })).toBeVisible();
+  await second.click();
+  await expect(second).toBeInViewport();
+  await page.getByRole('link', { name: 'repo-59' }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('searchbox', { name: 'Search repositories' })
+    .fill('open-tools/repo-1');
+  await expect(
+    page.getByRole('link', { name: 'repo-1', exact: true }),
+  ).toBeInViewport();
 });
