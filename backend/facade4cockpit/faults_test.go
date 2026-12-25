@@ -112,7 +112,8 @@ func withGitHub(stub githubStub) configOption {
 			PrivateKeyPEM: testRSAKeys().pkcs1,
 			WebhookSecret: "whsec",
 			APIBaseURL:    "https://github.test",
-			HTTPClient:    &http.Client{Transport: stub},
+			OAuthClientID: "Iv1.test", OAuthClientSecret: "oauth-secret", OAuthBaseURL: "https://github.test",
+			HTTPClient: &http.Client{Transport: stub},
 		}
 	}
 }

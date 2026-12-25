@@ -39,6 +39,8 @@ const (
 	EnvGitHubAppID             = "SNEAT_DEV_GITHUB_APP_ID"
 	EnvGitHubAppPrivateKey     = "SNEAT_DEV_GITHUB_APP_PRIVATE_KEY"
 	EnvGitHubWebhookSecret     = "SNEAT_DEV_GITHUB_WEBHOOK_SECRET"
+	EnvGitHubOAuthClientID     = "SNEAT_DEV_GITHUB_OAUTH_CLIENT_ID"
+	EnvGitHubOAuthClientSecret = "SNEAT_DEV_GITHUB_OAUTH_CLIENT_SECRET"
 	DefaultGitHubAppID         = "6107681"
 	HeaderOriginSecret         = "X-Cockpit-Origin-Secret"
 	HeaderCFConnectingIP       = "CF-Connecting-IP"

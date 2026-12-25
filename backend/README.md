@@ -39,6 +39,24 @@ for each Firebase UID. Pending edits retry on reconnect, manual reload or
 the next sign-in to that account. Cross-device updates require a host release
 containing this route.
 
+## GitHub App installations
+
+`POST /v0/cockpit/github/installations/link` takes `{installation_id, code}`. An
+installation ID is not a secret, so the code has to prove the user's access: it
+comes from GitHub's sign-in page, and the backend uses it once to ask GitHub, as
+that user, whether they can see the installation. The user's token is not stored.
+
+- The owner of the account sees all its repositories in the installation.
+  Anyone else sees the public ones and those they could read on GitHub when they
+  linked it. Linking again refreshes that list, for example after somebody gains
+  or loses access to a repository.
+- Links made before this check have no recorded access. They return nothing, and
+  `GET /v0/cockpit/github/installations` lists them in
+  `unverified_installation_ids` so that the web app can ask to link them again.
+- Nobody can link an installation until both OAuth settings below are present.
+  The GitHub App must list `https://cockpit.sneat.dev/github-app/setup` as a
+  callback URL, as well as its setup URL.
+
 ## Hosting & Origin Secret
 
 - **API host:** `api.sneat.cloud` (accepted directly or via Cloud Run forwarding).
@@ -57,6 +75,8 @@ containing this route.
 | `COCKPIT_MACHINE_CREDENTIAL_PEPPER` | Yes (Secret Manager) | Standard base64-encoded random pepper of at least 32 bytes, used for HMAC-SHA256 digests of machine credentials (`scc_...`), device codes, user codes, and log machine digests. |
 | `COCKPIT_MIN_SCHEMA_VERSION` | No | Optional minimum accepted `schema_version` (integer `>= 1`, defaults to `cockpit.SchemaVersion`). Requests outside `[COCKPIT_MIN_SCHEMA_VERSION, cockpit.SchemaVersion]` receive `426 Upgrade Required`. |
 | `COCKPIT_ALLOW_LOCAL_HOSTS` | No (dev only) | Set to `true` only in local development to allow `localhost` / loopback hosts without `X-Cockpit-Origin-Secret`. Must be unset or `false` in production. |
+| `SNEAT_DEV_GITHUB_OAUTH_CLIENT_ID` | No | Client ID of the Sneat.dev GitHub App. |
+| `SNEAT_DEV_GITHUB_OAUTH_CLIENT_SECRET` | Yes (Secret Manager) | Client secret of the same App. |
 
 ## Firestore TTL Policies
 

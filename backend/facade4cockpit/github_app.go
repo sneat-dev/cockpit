@@ -19,7 +19,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,9 +64,14 @@ type GitHubAppConfig struct {
 	AppID         string
 	PrivateKeyPEM string
 	WebhookSecret string
-	APIBaseURL    string
-	HTTPClient    *http.Client
-	PushIndexer   PushIndexer
+	// OAuthClientID and OAuthClientSecret belong to the App. Users can link an
+	// installation only when both are set.
+	OAuthClientID     string
+	OAuthClientSecret string
+	OAuthBaseURL      string
+	APIBaseURL        string
+	HTTPClient        *http.Client
+	PushIndexer       PushIndexer
 }
 
 type cachedInstallationToken struct {
@@ -76,13 +80,14 @@ type cachedInstallationToken struct {
 }
 
 type githubAppClient struct {
-	clock         Clock
-	appID         string
-	privateKey    *rsa.PrivateKey
-	webhookSecret []byte
-	apiBaseURL    string
-	httpClient    *http.Client
-	pushIndexer   PushIndexer
+	clock                                          Clock
+	appID                                          string
+	privateKey                                     *rsa.PrivateKey
+	webhookSecret                                  []byte
+	oauthClientID, oauthClientSecret, oauthBaseURL string
+	apiBaseURL                                     string
+	httpClient                                     *http.Client
+	pushIndexer                                    PushIndexer
 
 	mu     sync.Mutex
 	tokens map[int64]cachedInstallationToken
@@ -97,6 +102,7 @@ func newGitHubAppClient(cfg GitHubAppConfig, clock Clock) *githubAppClient {
 	if baseURL == "" {
 		baseURL = defaultGitHubAPIBaseURL
 	}
+	oauthBaseURL := cmp.Or(strings.TrimRight(strings.TrimSpace(cfg.OAuthBaseURL), "/"), defaultGitHubOAuthBaseURL)
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
@@ -108,14 +114,17 @@ func newGitHubAppClient(cfg GitHubAppConfig, clock Clock) *githubAppClient {
 		}
 	}
 	return &githubAppClient{
-		clock:         clock,
-		appID:         appID,
-		privateKey:    parsedKey,
-		webhookSecret: []byte(strings.TrimSpace(cfg.WebhookSecret)),
-		apiBaseURL:    baseURL,
-		httpClient:    httpClient,
-		pushIndexer:   cfg.PushIndexer,
-		tokens:        make(map[int64]cachedInstallationToken),
+		clock:             clock,
+		appID:             appID,
+		privateKey:        parsedKey,
+		webhookSecret:     []byte(strings.TrimSpace(cfg.WebhookSecret)),
+		oauthClientID:     strings.TrimSpace(cfg.OAuthClientID),
+		oauthClientSecret: strings.TrimSpace(cfg.OAuthClientSecret),
+		oauthBaseURL:      oauthBaseURL,
+		apiBaseURL:        baseURL,
+		httpClient:        httpClient,
+		pushIndexer:       cfg.PushIndexer,
+		tokens:            make(map[int64]cachedInstallationToken),
 	}
 }
 
@@ -200,6 +209,12 @@ func VerifyGitHubWebhookSignature(secret []byte, payload []byte, signatureHeader
 type GitHubInstallationsResponse struct {
 	Configured    bool                             `json:"configured"`
 	Installations []dbo4cockpit.GitHubInstallation `json:"installations"`
+	// OAuthClientID identifies the App on GitHub's sign-in page. It is public,
+	// and empty while linking is not possible.
+	OAuthClientID string `json:"oauth_client_id,omitempty"`
+	// UnverifiedInstallationIDs were linked before users had to prove access.
+	// They give access to nothing until they are linked again.
+	UnverifiedInstallationIDs []int64 `json:"unverified_installation_ids,omitempty"`
 }
 
 // GitHubRepositorySummary describes a repository accessible through a linked GitHub App installation.
@@ -504,99 +519,27 @@ func extractWebhookOwnerRepo(r githubWebhookRepo) (string, string) {
 	return owner, repo
 }
 
-// LinkGitHubInstallation verifies installationID against GitHub and links it to uid.
-func (s *Service) LinkGitHubInstallation(ctx context.Context, uid string, installationID int64) (dbo4cockpit.GitHubInstallation, error) {
-	if !validPreferenceOwner(uid) {
-		return dbo4cockpit.GitHubInstallation{}, ErrUnauthorized
-	}
-	if installationID <= 0 {
-		return dbo4cockpit.GitHubInstallation{}, ErrInvalidInput
-	}
-	if !s.githubApp.isAppConfigured() {
-		return dbo4cockpit.GitHubInstallation{}, ErrGitHubAppNotConfigured
-	}
-
-	var ghInst githubInstallationPayload
-	instURL := fmt.Sprintf("%s/app/installations/%d", s.githubApp.apiBaseURL, installationID)
-	if err := s.githubApp.doAppJSON(ctx, http.MethodGet, instURL, &ghInst); err != nil {
-		return dbo4cockpit.GitHubInstallation{}, err
-	}
-
-	now := s.clock.Now().UTC()
-	var saved dbo4cockpit.GitHubInstallation
-	err := s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		existing, found, err := dal4cockpit.GetGitHubInstallation(ctx, tx, installationID)
-		if err != nil {
-			return err
-		}
-		userInsts, err := dal4cockpit.GetUserGitHubInstallations(ctx, tx, uid)
-		if err != nil {
-			return err
-		}
-		var linked []string
-		if found && existing != nil {
-			linked = append(linked, existing.LinkedUserIDs...)
-		}
-		if !slices.Contains(linked, uid) {
-			linked = append(linked, uid)
-		}
-		saved = dbo4cockpit.GitHubInstallation{
-			InstallationID:      installationID,
-			AccountLogin:        ghInst.Account.Login,
-			AccountID:           ghInst.Account.ID,
-			AccountType:         ghInst.Account.Type,
-			AccountAvatarURL:    ghInst.Account.AvatarURL,
-			RepositorySelection: ghInst.RepositorySelection,
-			Suspended:           ghInst.SuspendedAt != nil,
-			LinkedUserIDs:       linked,
-			UpdatedAt:           now,
-		}
-		if !slices.Contains(userInsts.InstallationIDs, installationID) {
-			userInsts.InstallationIDs = append(userInsts.InstallationIDs, installationID)
-		}
-		userInsts.UserID = uid
-		userInsts.UpdatedAt = now
-		if err := dal4cockpit.SetGitHubInstallation(ctx, tx, &saved); err != nil {
-			return err
-		}
-		return dal4cockpit.SetUserGitHubInstallations(ctx, tx, userInsts)
-	})
-	if err != nil {
-		return dbo4cockpit.GitHubInstallation{}, err
-	}
-	return saved, nil
-}
-
 // ListGitHubInstallations returns the GitHub App installations linked to uid.
 func (s *Service) ListGitHubInstallations(ctx context.Context, uid string) (GitHubInstallationsResponse, error) {
 	if !validPreferenceOwner(uid) {
 		return GitHubInstallationsResponse{}, ErrUnauthorized
 	}
-	userInsts, err := dal4cockpit.GetUserGitHubInstallations(ctx, s.db, uid)
+	installations, _, unverified, err := s.userInstallations(ctx, uid)
 	if err != nil {
 		return GitHubInstallationsResponse{}, err
 	}
-	installations := make([]dbo4cockpit.GitHubInstallation, 0, len(userInsts.InstallationIDs))
-	for _, id := range userInsts.InstallationIDs {
-		inst, found, err := dal4cockpit.GetGitHubInstallation(ctx, s.db, id)
-		if err != nil {
-			return GitHubInstallationsResponse{}, err
-		}
-		if !found {
-			continue
-		}
-		// Omit other users' IDs from the returned summary.
-		sanitized := *inst
-		sanitized.LinkedUserIDs = nil
-		installations = append(installations, sanitized)
+	resp := GitHubInstallationsResponse{
+		Configured:                s.githubApp.isAppConfigured(),
+		Installations:             installations,
+		UnverifiedInstallationIDs: unverified,
 	}
-	return GitHubInstallationsResponse{
-		Configured:    s.githubApp.isAppConfigured(),
-		Installations: installations,
-	}, nil
+	if s.githubApp.isOAuthConfigured() {
+		resp.OAuthClientID = s.githubApp.oauthClientID
+	}
+	return resp, nil
 }
 
-// ListGitHubRepositories fetches repositories across all active GitHub App installations linked to uid.
+// ListGitHubRepositories fetches the repositories that uid may read across all their active GitHub App installations.
 func (s *Service) ListGitHubRepositories(ctx context.Context, uid string) (GitHubRepositoriesResponse, error) {
 	if !validPreferenceOwner(uid) {
 		return GitHubRepositoriesResponse{}, ErrUnauthorized
@@ -604,14 +547,14 @@ func (s *Service) ListGitHubRepositories(ctx context.Context, uid string) (GitHu
 	if !s.githubApp.isAppConfigured() {
 		return GitHubRepositoriesResponse{}, ErrGitHubAppNotConfigured
 	}
-	instResp, err := s.ListGitHubInstallations(ctx, uid)
+	installations, access, _, err := s.userInstallations(ctx, uid)
 	if err != nil {
 		return GitHubRepositoriesResponse{}, err
 	}
 	repos := make([]GitHubRepositorySummary, 0)
 	seen := make(map[int64]struct{})
 
-	for _, inst := range instResp.Installations {
+	for _, inst := range installations {
 		if inst.Suspended {
 			continue
 		}
@@ -619,33 +562,9 @@ func (s *Service) ListGitHubRepositories(ctx context.Context, uid string) (GitHu
 		if err != nil {
 			return GitHubRepositoriesResponse{}, err
 		}
-		for page := 1; page <= maxGitHubRepoPages; page++ {
-			var pageResp struct {
-				TotalCount   int `json:"total_count"`
-				Repositories []struct {
-					ID              int64                `json:"id"`
-					Name            string               `json:"name"`
-					FullName        string               `json:"full_name"`
-					Private         bool                 `json:"private"`
-					Description     string               `json:"description"`
-					HTMLURL         string               `json:"html_url"`
-					DefaultBranch   string               `json:"default_branch"`
-					Archived        bool                 `json:"archived"`
-					Fork            bool                 `json:"fork"`
-					Language        string               `json:"language"`
-					PushedAt        string               `json:"pushed_at"`
-					UpdatedAt       string               `json:"updated_at"`
-					StargazersCount int                  `json:"stargazers_count"`
-					OpenIssuesCount int                  `json:"open_issues_count"`
-					Owner           githubAccountPayload `json:"owner"`
-				} `json:"repositories"`
-			}
-			reposURL := fmt.Sprintf("%s/installation/repositories?per_page=100&page=%d", s.githubApp.apiBaseURL, page)
-			if err := s.githubApp.doJSON(ctx, http.MethodGet, reposURL, token, &pageResp); err != nil {
-				return GitHubRepositoriesResponse{}, err
-			}
-			for _, r := range pageResp.Repositories {
-				if _, dup := seen[r.ID]; dup {
+		err = s.githubApp.eachPage(ctx, "/installation/repositories", token, func(page githubPage) bool {
+			for _, r := range page.Repositories {
+				if _, dup := seen[r.ID]; dup || !access[inst.InstallationID].CanRead(r.ID, r.Private) {
 					continue
 				}
 				seen[r.ID] = struct{}{}
@@ -676,14 +595,15 @@ func (s *Service) ListGitHubRepositories(ctx context.Context, uid string) (GitHu
 					EventState:      eventState,
 				})
 			}
-			if len(pageResp.Repositories) < 100 {
-				break
-			}
+			return true
+		})
+		if err != nil {
+			return GitHubRepositoriesResponse{}, err
 		}
 	}
 
 	return GitHubRepositoriesResponse{
-		Installations: instResp.Installations,
+		Installations: installations,
 		Repositories:  repos,
 	}, nil
 }
@@ -704,12 +624,12 @@ func (s *Service) ListGitHubRepoBranches(ctx context.Context, uid, owner, repo s
 		page = 1
 	}
 
-	instResp, err := s.ListGitHubInstallations(ctx, uid)
+	installations, access, _, err := s.userInstallations(ctx, uid)
 	if err != nil {
 		return GitHubBranchesResponse{}, err
 	}
 	var targetInstallationID int64
-	for _, inst := range instResp.Installations {
+	for _, inst := range installations {
 		if !inst.Suspended && strings.EqualFold(inst.AccountLogin, owner) {
 			targetInstallationID = inst.InstallationID
 			break
@@ -721,6 +641,10 @@ func (s *Service) ListGitHubRepoBranches(ctx context.Context, uid, owner, repo s
 
 	token, err := s.getInstallationToken(ctx, targetInstallationID)
 	if err != nil {
+		return GitHubBranchesResponse{}, err
+	}
+
+	if err = s.authorizeRepository(ctx, access[targetInstallationID], token, ref); err != nil {
 		return GitHubBranchesResponse{}, err
 	}
 
@@ -805,7 +729,9 @@ func (c *githubAppClient) send(
 	if err != nil {
 		return nil, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+bearerToken)
+	if bearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+bearerToken)
+	}
 	req.Header.Set("User-Agent", githubAppUserAgent)
 	for name, value := range headers {
 		req.Header.Set(name, value)

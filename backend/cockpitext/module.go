@@ -19,13 +19,13 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo2firestore"
+	"github.com/sneat-co/sneat-go-core/extension"
+	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/cockpit/backend/api4cockpit"
 	"github.com/sneat-dev/cockpit/backend/const4cockpit"
 	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 	"github.com/sneat-dev/cockpit/backend/spaces4cockpit"
-	"github.com/sneat-co/sneat-go-core/extension"
-	"github.com/sneat-co/sneat-go-core/facade"
-	"github.com/sneat-co/sneat-go-host/firebasehost"
 	"github.com/sneat-dev/wb/api/cockpit"
 )
 
@@ -34,14 +34,14 @@ var (
 	defaultHandler     http.Handler
 	lastInitFailure    time.Time
 	defaultClock       facade4cockpit.Clock = facade4cockpit.RealClock{}
-	defaultEnvLookup                     = os.Getenv
-	newFirestoreClient                   = func(ctx context.Context) (*firestore.Client, error) {
+	defaultEnvLookup                        = os.Getenv
+	newFirestoreClient                      = func(ctx context.Context) (*firestore.Client, error) {
 		return firestore.NewClient(ctx, firebasehost.GetFirebaseProjectID())
 	}
 	protectSneatDB       = facade.ProtectSneatDB
 	closeFirestoreClient = (*firestore.Client).Close
 	newFirestoreDB       = defaultNewFirestoreDB
-	newCockpitService       = facade4cockpit.NewService
+	newCockpitService    = facade4cockpit.NewService
 )
 
 func defaultNewFirestoreDB(ctx context.Context) (dal.DB, io.Closer, error) {
@@ -187,9 +187,11 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		Accounts:         NewFirebaseAccountStatus(),
 		MinSchemaVersion: minSchema,
 		GitHubApp: facade4cockpit.GitHubAppConfig{
-			AppID:         defaultEnvLookup(const4cockpit.EnvGitHubAppID),
-			PrivateKeyPEM: defaultEnvLookup(const4cockpit.EnvGitHubAppPrivateKey),
-			WebhookSecret: defaultEnvLookup(const4cockpit.EnvGitHubWebhookSecret),
+			AppID:             defaultEnvLookup(const4cockpit.EnvGitHubAppID),
+			PrivateKeyPEM:     defaultEnvLookup(const4cockpit.EnvGitHubAppPrivateKey),
+			WebhookSecret:     defaultEnvLookup(const4cockpit.EnvGitHubWebhookSecret),
+			OAuthClientID:     defaultEnvLookup(const4cockpit.EnvGitHubOAuthClientID),
+			OAuthClientSecret: defaultEnvLookup(const4cockpit.EnvGitHubOAuthClientSecret),
 		},
 	})
 	if err != nil {

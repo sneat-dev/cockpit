@@ -250,8 +250,8 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 
 	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/app/installations/777":
-			_ = json.NewEncoder(w).Encode(map[string]any{
+		case r.URL.Path == "/user/installations":
+			_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{map[string]any{
 				"id":                   777,
 				"repository_selection": "all",
 				"account": map[string]any{
@@ -260,7 +260,15 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 					"type":       "Organization",
 					"avatar_url": "https://avatars.githubusercontent.com/u/101",
 				},
-			})
+			}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/login/oauth/access_token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ghu"})
+		case r.URL.Path == "/user":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42})
+		case r.URL.Path == "/user/installations/777/repositories":
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []map[string]any{{"id": 5001}}})
+		case r.URL.Path == "/repos/sneat-dev/cockpit":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 5001, "private": true})
 		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/777/access_tokens":
 			count := tokenMints.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -311,7 +319,8 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 			AppID:         "6107681",
 			PrivateKeyPEM: pkcs8PEM,
 			APIBaseURL:    ghServer.URL,
-			HTTPClient:    ghServer.Client(),
+			OAuthClientID: "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
+			HTTPClient: ghServer.Client(),
 		},
 	})
 	if err != nil {
@@ -319,7 +328,7 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	linked, err := svc.LinkGitHubInstallation(ctx, "user-alice", 777)
+	linked, err := svc.LinkGitHubInstallation(ctx, "user-alice", 777, "code")
 	if err != nil {
 		t.Fatalf("LinkGitHubInstallation: %v", err)
 	}

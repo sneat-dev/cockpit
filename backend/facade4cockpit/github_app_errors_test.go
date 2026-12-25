@@ -19,7 +19,6 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-dev/cockpit/backend/dal4cockpit"
-	"github.com/sneat-dev/cockpit/backend/dbo4cockpit"
 	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
 )
 
@@ -169,7 +168,7 @@ func TestGitHubStorageFaults(t *testing.T) {
 	const pullRequest = `{"action":"opened","repository":{"full_name":"org/repo"}}`
 	ctx := t.Context()
 	seed := func(svc *facade4cockpit.Service, _ *fakeClock) error {
-		_, err := svc.LinkGitHubInstallation(ctx, "u1", 5)
+		_, err := svc.LinkGitHubInstallation(ctx, "u1", 5, "code")
 		return err
 	}
 	for name, run := range map[string]func(*facade4cockpit.Service, *fakeClock) error{
@@ -203,10 +202,15 @@ func TestGitHubStorageFaults(t *testing.T) {
 	}
 }
 
-// workingGitHub serves installation 5 of org, which has the repositories 1 and 2.
+// workingGitHub serves installation 5 of org, which has the private repositories
+// 1 and 2. Everyone who signs in may read both.
 func workingGitHub() githubStub {
 	return githubStub{
-		"GET /app/installations/5":                githubInstallation(5),
+		"POST /login/oauth/access_token":          map[string]any{"access_token": "ghu"},
+		"GET /user":                               map[string]any{"id": 42, "login": "someone"},
+		"GET /user/installations":                 map[string]any{"installations": []any{githubInstallation(5)}},
+		"GET /user/installations/5/repositories":  map[string]any{"repositories": []any{githubRepository(1), githubRepository(2)}},
+		"GET /repos/org/repo":                     githubRepository(1),
 		"POST /app/installations/5/access_tokens": map[string]any{"token": "ghs", "expires_at": "2030-01-01T00:00:00Z"},
 		"GET /installation/repositories":          map[string]any{"repositories": []any{githubRepository(1), githubRepository(2)}},
 		"GET /repos/org/repo/branches":            []any{},
@@ -218,14 +222,14 @@ func githubInstallation(id int) map[string]any {
 }
 
 func githubRepository(id int) map[string]any {
-	return map[string]any{"id": id, "name": fmt.Sprintf("repo%d", id), "owner": map[string]any{"login": "org"}}
+	return map[string]any{"id": id, "private": true, "name": fmt.Sprintf("repo%d", id), "owner": map[string]any{"login": "org"}}
 }
 
 func TestLinkGitHubInstallationKeepsOtherUsers(t *testing.T) {
 	t.Parallel()
 	svc, db, _, _ := newTestService(t, withGitHub(workingGitHub()))
 	for _, uid := range []string{"u1", "u2", "u1"} {
-		if _, err := svc.LinkGitHubInstallation(t.Context(), uid, 5); err != nil {
+		if _, err := svc.LinkGitHubInstallation(t.Context(), uid, 5, "code"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -246,7 +250,7 @@ func TestGitHubCallsRejectBadRequests(t *testing.T) {
 	unconfigured, _, _, _ := newTestService(t)
 	calls := map[string]func(svc *facade4cockpit.Service, uid string) error{
 		"link": func(svc *facade4cockpit.Service, uid string) error {
-			_, err := svc.LinkGitHubInstallation(ctx, uid, 5)
+			_, err := svc.LinkGitHubInstallation(ctx, uid, 5, "code")
 			return err
 		},
 		"repositories": func(svc *facade4cockpit.Service, uid string) error {
@@ -269,7 +273,7 @@ func TestGitHubCallsRejectBadRequests(t *testing.T) {
 	if _, err := configured.ListGitHubInstallations(ctx, ""); !errors.Is(err, facade4cockpit.ErrUnauthorized) {
 		t.Errorf("installations with a bad user: %v", err)
 	}
-	if _, err := configured.LinkGitHubInstallation(ctx, "u1", 0); !errors.Is(err, facade4cockpit.ErrInvalidInput) {
+	if _, err := configured.LinkGitHubInstallation(ctx, "u1", 0, "code"); !errors.Is(err, facade4cockpit.ErrInvalidInput) {
 		t.Errorf("installation 0: %v", err)
 	}
 	if _, err := configured.ListGitHubRepoBranches(ctx, "u1", "org", "..", 1); !errors.Is(err, facade4cockpit.ErrInvalidInput) {
@@ -280,7 +284,9 @@ func TestGitHubCallsRejectBadRequests(t *testing.T) {
 func TestListGitHubRepositories(t *testing.T) {
 	t.Parallel()
 	stub := workingGitHub()
-	stub["GET /app/installations/6"] = githubInstallation(6)
+	stub["GET /user/installations"] = map[string]any{"installations": []any{githubInstallation(5), githubInstallation(6)}}
+	// The user owns the account, so GitHub is not asked for each repository.
+	stub["GET /user"] = map[string]any{"id": 7}
 	stub["POST /app/installations/6/access_tokens"] = map[string]any{"token": "ghs6"}
 	// 100 repositories make a full page; the second page repeats the last one.
 	var pages []string
@@ -298,7 +304,7 @@ func TestListGitHubRepositories(t *testing.T) {
 	}
 	svc, db, _, _ := newTestService(t, withGitHub(stub))
 	for _, id := range []int64{5, 6} {
-		if _, err := svc.LinkGitHubInstallation(t.Context(), "u1", id); err != nil {
+		if _, err := svc.LinkGitHubInstallation(t.Context(), "u1", id, "code"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -310,7 +316,9 @@ func TestListGitHubRepositories(t *testing.T) {
 	}
 	// A link can outlive its installation.
 	if err := db.RunReadwriteTransaction(t.Context(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return dal4cockpit.SetUserGitHubInstallations(ctx, tx, dbo4cockpit.UserGitHubInstallations{UserID: "u1", InstallationIDs: []int64{404, 5, 6}})
+		user, err := dal4cockpit.GetUserGitHubInstallations(ctx, tx, "u1")
+		user.InstallationIDs = []int64{404, 5, 6}
+		return errors.Join(err, dal4cockpit.SetUserGitHubInstallations(ctx, tx, user))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -334,13 +342,17 @@ func TestGitHubUpstreamErrors(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	const (
-		installation = "GET /app/installations/5"
+		exchange     = "POST /login/oauth/access_token"
+		user         = "GET /user"
+		installation = "GET /user/installations"
+		readable     = "GET /user/installations/5/repositories"
+		repository   = "GET /repos/org/repo"
 		token        = "POST /app/installations/5/access_tokens"
 		repositories = "GET /installation/repositories"
 		branches     = "GET /repos/org/repo/branches"
 	)
 	link := func(svc *facade4cockpit.Service) error {
-		_, err := svc.LinkGitHubInstallation(ctx, "u1", 5)
+		_, err := svc.LinkGitHubInstallation(ctx, "u1", 5, "code")
 		return err
 	}
 	listRepos := func(svc *facade4cockpit.Service) error { _, err := svc.ListGitHubRepositories(ctx, "u1"); return err }
@@ -359,6 +371,17 @@ func TestGitHubUpstreamErrors(t *testing.T) {
 		"link connection":      {installation, errInjected, link, facade4cockpit.ErrGitHubUpstream, "injected failure"},
 		"link body":            {installation, failingReader{}, link, facade4cockpit.ErrGitHubUpstream, "read body"},
 		"link malformed":       {installation, "{", link, facade4cockpit.ErrGitHubUpstream, "decode response"},
+		"code refused":         {exchange, map[string]any{"error": "bad_verification_code"}, link, facade4cockpit.ErrGitHubCodeRejected, "code rejected"},
+		"code secret":          {exchange, map[string]any{"error": "incorrect_client_credentials"}, link, facade4cockpit.ErrGitHubUpstream, "incorrect_client_credentials"},
+		"code no token":        {exchange, "{}", link, facade4cockpit.ErrGitHubUpstream, "refused"},
+		"code status":          {exchange, http.StatusBadGateway, link, facade4cockpit.ErrGitHubUpstream, "status 502"},
+		"code malformed":       {exchange, "{", link, facade4cockpit.ErrGitHubUpstream, "decode OAuth response"},
+		"code connection":      {exchange, errInjected, link, facade4cockpit.ErrGitHubUpstream, "injected failure"},
+		"user listing":         {user, http.StatusBadGateway, link, facade4cockpit.ErrGitHubUpstream, "status 502"},
+		"user unknown":         {user, "{}", link, facade4cockpit.ErrGitHubUpstream, "upstream"},
+		"readable listing":     {readable, http.StatusBadGateway, link, facade4cockpit.ErrGitHubUpstream, "status 502"},
+		"branches repository":  {repository, http.StatusNotFound, listBranches, facade4cockpit.ErrNotFound, "not found"},
+		"branches incomplete":  {repository, "{}", listBranches, facade4cockpit.ErrNotFound, "not found"},
 		"repositories token":   {token, http.StatusBadGateway, listRepos, facade4cockpit.ErrGitHubUpstream, "status 502"},
 		"repositories empty":   {token, "{}", listRepos, facade4cockpit.ErrGitHubUpstream, "upstream"},
 		"repositories listing": {repositories, http.StatusBadGateway, listRepos, facade4cockpit.ErrGitHubUpstream, "status 502"},
@@ -378,9 +401,9 @@ func TestGitHubUpstreamErrors(t *testing.T) {
 			}
 		})
 	}
-	malformed, _, _, _ := newTestService(t, withGitHub(nil), func(c *facade4cockpit.Config) { c.GitHubApp.APIBaseURL = "://" })
+	malformed, _, _, _ := newTestService(t, withGitHub(nil), func(c *facade4cockpit.Config) { c.GitHubApp.OAuthBaseURL = "://" })
 	if err := link(malformed); err == nil || errors.Is(err, facade4cockpit.ErrGitHubUpstream) {
-		t.Fatalf("malformed API URL: %v", err)
+		t.Fatalf("malformed OAuth URL: %v", err)
 	}
 }
 
@@ -403,7 +426,7 @@ func TestInstallationTokenWithoutExpiryIsCachedForAnHour(t *testing.T) {
 		return map[string]any{"token": "ghs"}
 	}
 	svc, _, clock, _ := newTestService(t, withGitHub(stub))
-	if _, err := svc.LinkGitHubInstallation(t.Context(), "u1", 5); err != nil {
+	if _, err := svc.LinkGitHubInstallation(t.Context(), "u1", 5, "code"); err != nil {
 		t.Fatal(err)
 	}
 	for i, want := range []int{1, 1, 2} {

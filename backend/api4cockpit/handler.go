@@ -718,6 +718,8 @@ func (h *Handler) writeServiceError(w http.ResponseWriter, meta *requestMeta, er
 		writeError(w, meta, http.StatusForbidden, "forbidden")
 	case errors.Is(err, facade4cockpit.ErrGitHubAppNotConfigured):
 		writeError(w, meta, http.StatusServiceUnavailable, "github_app_not_configured")
+	case errors.Is(err, facade4cockpit.ErrGitHubCodeRejected):
+		writeError(w, meta, http.StatusUnprocessableEntity, "github_code_rejected")
 	case errors.Is(err, facade4cockpit.ErrInvalidWebhookSignature):
 		writeError(w, meta, http.StatusUnauthorized, "invalid_signature")
 	case errors.Is(err, facade4cockpit.ErrGitHubUpstream):

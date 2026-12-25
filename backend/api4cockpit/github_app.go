@@ -90,7 +90,8 @@ func (h *Handler) handleGitHubInstallationsLink(w http.ResponseWriter, r *http.R
 		return
 	}
 	var req struct {
-		InstallationID int64 `json:"installation_id"`
+		InstallationID int64  `json:"installation_id"`
+		Code           string `json:"code"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
@@ -98,7 +99,7 @@ func (h *Handler) handleGitHubInstallationsLink(w http.ResponseWriter, r *http.R
 		writeDecodeError(w, meta, body)
 		return
 	}
-	inst, err := h.service.LinkGitHubInstallation(r.Context(), viewer.UserID, req.InstallationID)
+	inst, err := h.service.LinkGitHubInstallation(r.Context(), viewer.UserID, req.InstallationID, req.Code)
 	if err != nil {
 		h.writeServiceError(w, meta, err)
 		return
