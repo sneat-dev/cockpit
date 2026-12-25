@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,24 +28,35 @@ import (
 
 func generateTestRSAKeys(t *testing.T) (*rsa.PrivateKey, string, string) {
 	t.Helper()
+	return newTestRSAKeys()
+}
+
+// newTestRSAKeys returns one key pair for the whole test binary: generating it is slow.
+func newTestRSAKeys() (*rsa.PrivateKey, string, string) {
+	keys := testRSAKeys()
+	return keys.key, keys.pkcs1, keys.pkcs8
+}
+
+type rsaKeys struct {
+	key          *rsa.PrivateKey
+	pkcs1, pkcs8 string
+}
+
+var testRSAKeys = sync.OnceValue(func() rsaKeys {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		t.Fatalf("generate rsa key: %v", err)
+		panic(err)
 	}
-	pkcs1 := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(key),
-	})
-	pkcs8Bytes, err := x509.MarshalPKCS8PrivateKey(key)
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		t.Fatalf("marshal pkcs8: %v", err)
+		panic(err)
 	}
-	pkcs8 := pem.EncodeToMemory(&pem.Block{
-		Type:  "PRIVATE KEY",
-		Bytes: pkcs8Bytes,
-	})
-	return key, string(pkcs1), string(pkcs8)
-}
+	return rsaKeys{
+		key:   key,
+		pkcs1: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+		pkcs8: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})),
+	}
+})
 
 func signWebhook(secret, payload []byte) string {
 	mac := hmac.New(sha256.New, secret)

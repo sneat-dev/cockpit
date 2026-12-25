@@ -135,6 +135,7 @@ func seedContactusMembership(
 	includeInUserIDs bool,
 	writeContactDoc bool,
 	now time.Time,
+	otherUserIDs ...string,
 ) {
 	t.Helper()
 	sid := coretypes.SpaceID(spaceID)
@@ -144,6 +145,9 @@ func seedContactusMembership(
 	}
 	if includeInUserIDs {
 		cs.Data.AddUserID(userID)
+	}
+	for _, id := range otherUserIDs {
+		cs.Data.AddUserID(id)
 	}
 	err := db.RunReadwriteTransaction(context.Background(), func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		if err := tx.Set(txCtx, cs.Record); err != nil {
