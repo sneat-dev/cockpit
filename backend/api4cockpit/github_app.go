@@ -49,7 +49,8 @@ func sanitizeLogValue(v string, maxLen int) string {
 		return r
 	}, v)
 	if len(v) > maxLen {
-		return v[:maxLen]
+		// Do not leave half of a multi-byte character at the cut.
+		return strings.ToValidUTF8(v[:maxLen], "")
 	}
 	return v
 }
