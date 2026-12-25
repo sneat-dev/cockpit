@@ -1,6 +1,7 @@
 package facade4cockpit
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/hmac"
@@ -158,24 +159,15 @@ func SignGitHubAppJWT(appID string, key *rsa.PrivateKey, now time.Time) (string,
 	if strings.TrimSpace(appID) == "" || key == nil {
 		return "", ErrGitHubAppNotConfigured
 	}
-	headerJSON, err := json.Marshal(map[string]string{
-		"alg": "RS256",
-		"typ": "JWT",
-	})
-	if err != nil {
-		return "", err
-	}
 	issuedAt := now.UTC().Add(-60 * time.Second).Unix()
 	expiresAt := now.UTC().Add(9 * time.Minute).Unix()
-	payloadJSON, err := json.Marshal(map[string]any{
+	// Marshaling numbers and a string cannot fail.
+	payloadJSON, _ := json.Marshal(map[string]any{
 		"iat": issuedAt,
 		"exp": expiresAt,
 		"iss": strings.TrimSpace(appID),
 	})
-	if err != nil {
-		return "", err
-	}
-	signingInput := base64.RawURLEncoding.EncodeToString(headerJSON) + "." +
+	signingInput := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." +
 		base64.RawURLEncoding.EncodeToString(payloadJSON)
 	digest := sha256.Sum256([]byte(signingInput))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
@@ -283,15 +275,7 @@ func (s *Service) HandleGitHubWebhook(ctx context.Context, eventType, deliveryID
 		return res, s.handleInstallationRepositoriesWebhook(ctx, payload, now)
 	case "push":
 		return res, s.handlePushWebhook(ctx, deliveryID, payload, now)
-	case "create", "delete":
-		return res, s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
-	case "pull_request":
-		return res, s.handlePullRequestWebhook(ctx, deliveryID, payload, now)
-	case "pull_request_review":
-		return res, s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
-	case "check_suite":
-		return res, s.handleCheckSuiteWebhook(ctx, deliveryID, payload, now)
-	case "repository":
+	case "create", "delete", "pull_request", "pull_request_review", "check_suite", "repository":
 		return res, s.handleRepoEventWebhook(ctx, eventType, deliveryID, payload, now)
 	default:
 		var env struct {
@@ -383,7 +367,7 @@ func (s *Service) handleInstallationRepositoriesWebhook(ctx context.Context, pay
 		if err != nil {
 			return err
 		}
-		if !found || existing == nil {
+		if !found {
 			existing = &dbo4cockpit.GitHubInstallation{
 				InstallationID:   body.Installation.ID,
 				AccountLogin:     body.Installation.Account.Login,
@@ -409,6 +393,34 @@ type githubWebhookRepo struct {
 	Owner         githubAccountPayload `json:"owner"`
 }
 
+// updateGitHubRepoState applies one webhook event to the state of the repository it names.
+func (s *Service) updateGitHubRepoState(
+	ctx context.Context, eventType, deliveryID string, repository githubWebhookRepo, now time.Time,
+	apply func(state *dbo4cockpit.GitHubRepoEventState),
+) error {
+	owner, repo := extractWebhookOwnerRepo(repository)
+	if owner == "" || repo == "" {
+		return ErrInvalidInput
+	}
+	return s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		state, found, err := dal4cockpit.GetGitHubRepoState(ctx, tx, owner, repo)
+		if err != nil {
+			return err
+		}
+		if !found {
+			state = &dbo4cockpit.GitHubRepoEventState{Owner: owner, Repo: repo}
+		}
+		if repository.DefaultBranch != "" {
+			state.DefaultBranch = repository.DefaultBranch
+		}
+		apply(state)
+		state.LastWebhookEvent = eventType
+		state.LastDeliveryID = deliveryID
+		state.UpdatedAt = now
+		return dal4cockpit.SetGitHubRepoState(ctx, tx, state)
+	})
+}
+
 func (s *Service) handlePushWebhook(ctx context.Context, deliveryID string, payload []byte, now time.Time) error {
 	var body struct {
 		Ref          string            `json:"ref"`
@@ -422,33 +434,16 @@ func (s *Service) handlePushWebhook(ctx context.Context, deliveryID string, payl
 	if err := json.Unmarshal(payload, &body); err != nil {
 		return ErrInvalidInput
 	}
-	owner, repo := extractWebhookOwnerRepo(body.Repository)
-	if owner == "" || repo == "" {
-		return ErrInvalidInput
-	}
-	if err := s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		state, found, err := dal4cockpit.GetGitHubRepoState(ctx, tx, owner, repo)
-		if err != nil {
-			return err
-		}
-		if !found || state == nil {
-			state = &dbo4cockpit.GitHubRepoEventState{Owner: owner, Repo: repo}
-		}
-		if body.Repository.DefaultBranch != "" {
-			state.DefaultBranch = body.Repository.DefaultBranch
-		}
+	if err := s.updateGitHubRepoState(ctx, "push", deliveryID, body.Repository, now, func(state *dbo4cockpit.GitHubRepoEventState) {
 		if body.After != "" {
 			state.LastPushSHA = body.After
 		}
 		state.LastPushedAt = now
-		state.LastWebhookEvent = "push"
-		state.LastDeliveryID = deliveryID
-		state.UpdatedAt = now
-		return dal4cockpit.SetGitHubRepoState(ctx, tx, state)
 	}); err != nil {
 		return err
 	}
 	if s.githubApp.pushIndexer != nil {
+		owner, repo := extractWebhookOwnerRepo(body.Repository)
 		fullName := body.Repository.FullName
 		if fullName == "" {
 			fullName = owner + "/" + repo
@@ -469,45 +464,9 @@ func (s *Service) handlePushWebhook(ctx context.Context, deliveryID string, payl
 	return nil
 }
 
-func (s *Service) handlePullRequestWebhook(ctx context.Context, deliveryID string, payload []byte, now time.Time) error {
-	var body struct {
-		Action     string            `json:"action"`
-		Repository githubWebhookRepo `json:"repository"`
-	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return ErrInvalidInput
-	}
-	owner, repo := extractWebhookOwnerRepo(body.Repository)
-	if owner == "" || repo == "" {
-		return ErrInvalidInput
-	}
-	return s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		state, found, err := dal4cockpit.GetGitHubRepoState(ctx, tx, owner, repo)
-		if err != nil {
-			return err
-		}
-		if !found || state == nil {
-			state = &dbo4cockpit.GitHubRepoEventState{Owner: owner, Repo: repo}
-		}
-		if body.Repository.DefaultBranch != "" {
-			state.DefaultBranch = body.Repository.DefaultBranch
-		}
-		switch body.Action {
-		case "opened", "reopened":
-			state.OpenPRCount++
-		case "closed":
-			if state.OpenPRCount > 0 {
-				state.OpenPRCount--
-			}
-		}
-		state.LastWebhookEvent = "pull_request"
-		state.LastDeliveryID = deliveryID
-		state.UpdatedAt = now
-		return dal4cockpit.SetGitHubRepoState(ctx, tx, state)
-	})
-}
-
-func (s *Service) handleCheckSuiteWebhook(ctx context.Context, deliveryID string, payload []byte, now time.Time) error {
+// handleRepoEventWebhook processes the repository events that need no more than their
+// action and check conclusion.
+func (s *Service) handleRepoEventWebhook(ctx context.Context, eventType, deliveryID string, payload []byte, now time.Time) error {
 	var body struct {
 		Action     string            `json:"action"`
 		Repository githubWebhookRepo `json:"repository"`
@@ -518,80 +477,29 @@ func (s *Service) handleCheckSuiteWebhook(ctx context.Context, deliveryID string
 	if err := json.Unmarshal(payload, &body); err != nil {
 		return ErrInvalidInput
 	}
-	owner, repo := extractWebhookOwnerRepo(body.Repository)
-	if owner == "" || repo == "" {
-		return ErrInvalidInput
-	}
-	return s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		state, found, err := dal4cockpit.GetGitHubRepoState(ctx, tx, owner, repo)
-		if err != nil {
-			return err
-		}
-		if !found || state == nil {
-			state = &dbo4cockpit.GitHubRepoEventState{Owner: owner, Repo: repo}
-		}
-		if body.Repository.DefaultBranch != "" {
-			state.DefaultBranch = body.Repository.DefaultBranch
-		}
-		if body.Action == "completed" {
+	return s.updateGitHubRepoState(ctx, eventType, deliveryID, body.Repository, now, func(state *dbo4cockpit.GitHubRepoEventState) {
+		switch {
+		case eventType == "pull_request" && (body.Action == "opened" || body.Action == "reopened"):
+			state.OpenPRCount++
+		case eventType == "pull_request" && body.Action == "closed":
+			state.OpenPRCount = max(0, state.OpenPRCount-1)
+		case eventType == "check_suite" && body.Action == "completed":
 			switch body.CheckSuite.Conclusion {
 			case "failure", "timed_out", "action_required":
 				state.FailingCheckCount++
 			case "success":
-				if state.FailingCheckCount > 0 {
-					state.FailingCheckCount--
-				}
+				state.FailingCheckCount = max(0, state.FailingCheckCount-1)
 			}
 		}
-		state.LastWebhookEvent = "check_suite"
-		state.LastDeliveryID = deliveryID
-		state.UpdatedAt = now
-		return dal4cockpit.SetGitHubRepoState(ctx, tx, state)
-	})
-}
-
-func (s *Service) handleRepoEventWebhook(ctx context.Context, eventType, deliveryID string, payload []byte, now time.Time) error {
-	var body struct {
-		Repository githubWebhookRepo `json:"repository"`
-	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return ErrInvalidInput
-	}
-	owner, repo := extractWebhookOwnerRepo(body.Repository)
-	if owner == "" || repo == "" {
-		return ErrInvalidInput
-	}
-	return s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		state, found, err := dal4cockpit.GetGitHubRepoState(ctx, tx, owner, repo)
-		if err != nil {
-			return err
-		}
-		if !found || state == nil {
-			state = &dbo4cockpit.GitHubRepoEventState{Owner: owner, Repo: repo}
-		}
-		if body.Repository.DefaultBranch != "" {
-			state.DefaultBranch = body.Repository.DefaultBranch
-		}
-		state.LastWebhookEvent = eventType
-		state.LastDeliveryID = deliveryID
-		state.UpdatedAt = now
-		return dal4cockpit.SetGitHubRepoState(ctx, tx, state)
 	})
 }
 
 func extractWebhookOwnerRepo(r githubWebhookRepo) (string, string) {
 	owner := strings.TrimSpace(r.Owner.Login)
 	repo := strings.TrimSpace(r.Name)
-	if (owner == "" || repo == "") && strings.Contains(r.FullName, "/") {
-		o, n, ok := strings.Cut(strings.TrimSpace(r.FullName), "/")
-		if ok {
-			if owner == "" {
-				owner = strings.TrimSpace(o)
-			}
-			if repo == "" {
-				repo = strings.TrimSpace(n)
-			}
-		}
+	if fullOwner, fullRepo, ok := strings.Cut(r.FullName, "/"); ok {
+		owner = cmp.Or(owner, strings.TrimSpace(fullOwner))
+		repo = cmp.Or(repo, strings.TrimSpace(fullRepo))
 	}
 	return owner, repo
 }
@@ -608,20 +516,15 @@ func (s *Service) LinkGitHubInstallation(ctx context.Context, uid string, instal
 		return dbo4cockpit.GitHubInstallation{}, ErrGitHubAppNotConfigured
 	}
 
-	appJWT, err := SignGitHubAppJWT(s.githubApp.appID, s.githubApp.privateKey, s.clock.Now())
-	if err != nil {
-		return dbo4cockpit.GitHubInstallation{}, err
-	}
-
 	var ghInst githubInstallationPayload
 	instURL := fmt.Sprintf("%s/app/installations/%d", s.githubApp.apiBaseURL, installationID)
-	if err := s.githubApp.doJSON(ctx, http.MethodGet, instURL, appJWT, &ghInst); err != nil {
+	if err := s.githubApp.doAppJSON(ctx, http.MethodGet, instURL, &ghInst); err != nil {
 		return dbo4cockpit.GitHubInstallation{}, err
 	}
 
 	now := s.clock.Now().UTC()
 	var saved dbo4cockpit.GitHubInstallation
-	err = s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err := s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		existing, found, err := dal4cockpit.GetGitHubInstallation(ctx, tx, installationID)
 		if err != nil {
 			return err
@@ -679,7 +582,7 @@ func (s *Service) ListGitHubInstallations(ctx context.Context, uid string) (GitH
 		if err != nil {
 			return GitHubInstallationsResponse{}, err
 		}
-		if !found || inst == nil {
+		if !found {
 			continue
 		}
 		// Omit other users' IDs from the returned summary.
@@ -865,16 +768,12 @@ func (s *Service) getInstallationToken(ctx context.Context, installationID int64
 	}
 	s.githubApp.mu.Unlock()
 
-	appJWT, err := SignGitHubAppJWT(s.githubApp.appID, s.githubApp.privateKey, now)
-	if err != nil {
-		return "", err
-	}
 	var tokenResp struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	tokenURL := fmt.Sprintf("%s/app/installations/%d/access_tokens", s.githubApp.apiBaseURL, installationID)
-	if err := s.githubApp.doJSON(ctx, http.MethodPost, tokenURL, appJWT, &tokenResp); err != nil {
+	if err := s.githubApp.doAppJSON(ctx, http.MethodPost, tokenURL, &tokenResp); err != nil {
 		return "", err
 	}
 	if tokenResp.Token == "" {
@@ -893,33 +792,52 @@ func (s *Service) getInstallationToken(ctx context.Context, installationID int64
 }
 
 func (c *githubAppClient) invalidateToken(installationID int64) {
-	if c == nil {
-		return
-	}
 	c.mu.Lock()
 	delete(c.tokens, installationID)
 	c.mu.Unlock()
 }
 
-func (c *githubAppClient) doJSON(ctx context.Context, method, targetURL, bearerToken string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, nil)
+// send performs one GitHub request and reads at most limit bytes of the response.
+func (c *githubAppClient) send(
+	ctx context.Context, method, targetURL, bearerToken string, body io.Reader, headers map[string]string, limit int64,
+) (*http.Response, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, body)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearerToken)
+	req.Header.Set("User-Agent", githubAppUserAgent)
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", ErrGitHubUpstream, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: read body: %v", ErrGitHubUpstream, err)
+	}
+	return resp, data, nil
+}
+
+// doAppJSON calls a GitHub endpoint that authenticates the App itself rather than an installation.
+func (c *githubAppClient) doAppJSON(ctx context.Context, method, targetURL string, out any) error {
+	appJWT, err := SignGitHubAppJWT(c.appID, c.privateKey, c.clock.Now())
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+bearerToken)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	req.Header.Set("User-Agent", githubAppUserAgent)
+	return c.doJSON(ctx, method, targetURL, appJWT, out)
+}
 
-	resp, err := c.httpClient.Do(req)
+func (c *githubAppClient) doJSON(ctx context.Context, method, targetURL, bearerToken string, out any) error {
+	resp, data, err := c.send(ctx, method, targetURL, bearerToken, nil, map[string]string{
+		"Accept":               "application/vnd.github+json",
+		"X-GitHub-Api-Version": githubAPIVersion,
+	}, maxGitHubResponseBytes)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrGitHubUpstream, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGitHubResponseBytes))
-	if err != nil {
-		return fmt.Errorf("%w: read body: %v", ErrGitHubUpstream, err)
+		return err
 	}
 	if gitAppLimited(resp) {
 		return fmt.Errorf("%w: %w", ErrGitHubUpstream, c.providerBackoff(resp))
@@ -932,9 +850,6 @@ func (c *githubAppClient) doJSON(ctx context.Context, method, targetURL, bearerT
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("%w: status %s", ErrGitHubUpstream, strconv.Itoa(resp.StatusCode))
-	}
-	if out == nil {
-		return nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("%w: decode response: %v", ErrGitHubUpstream, err)
