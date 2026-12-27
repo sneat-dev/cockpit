@@ -1,0 +1,58 @@
+name: Cockpit CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cockpit-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Go backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Use the public CI fixture for the private Firebase host
+        run: |
+          cp go.mod "$RUNNER_TEMP/ci.mod"
+          cp go.sum "$RUNNER_TEMP/ci.sum"
+          host="$GITHUB_WORKSPACE/.github/fixtures/go-host"
+          go mod edit -modfile="$RUNNER_TEMP/ci.mod" \
+            -replace="github.com/sneat-co/sneat-go-host=$host"
+          resolved=$(go list -modfile="$RUNNER_TEMP/ci.mod" -mod=readonly -m -f '{{.Dir}}' github.com/sneat-co/sneat-go-host)
+          test "$resolved" = "$host"
+          echo "GOFLAGS=-modfile=$RUNNER_TEMP/ci.mod -mod=readonly" >> "$GITHUB_ENV"
+      - run: go vet ./...
+      - run: go test -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/coverage.out" ./...
+      - name: Enforce backend statement coverage
+        uses: sneat-co/cicd/actions/check-go-coverage@bc0a0e07e6506cce293f0709bd7d2d9cb49f0155
+        with:
+          module: backend
+          profile: ${{ runner.temp }}/coverage.out
+          minimum: '2899/3124'
+      - run: go build ./...
+
+  web:
+    uses: sneat-co/cicd/.github/workflows/nx-ci.yml@bcc62cde756941697ff5154f5dd9bc908ce6a718
+    with:
+      working-directory: web
+      targets: lint test build
