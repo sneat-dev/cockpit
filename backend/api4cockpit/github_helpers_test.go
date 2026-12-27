@@ -1,8 +1,9 @@
 package api4cockpit
 
 import (
-	"github.com/sneat-dev/cockpit/backend/const4cockpit"
 	"testing"
+
+	"github.com/sneat-dev/cockpit/backend/const4cockpit"
 )
 
 func TestSanitizeLogValue(t *testing.T) {
