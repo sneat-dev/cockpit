@@ -113,3 +113,17 @@ Notes:
 - **Storage:** Instead of running the Firestore emulator, the test runs an in-memory `dalgo2memory` (`FirestoreProfile`) database wrapped with `firestorepolicy.ProtectRootCollections` behind the real `facade4cockpit`/`api4cockpit`/`cockpitext` HTTP stack on a loopback `httptest` server (with local hosts allowed, matching `COCKPIT_ALLOW_LOCAL_HOSTS=true`).
 - **`wb` binary:** Built automatically into a temporary directory from the exact `github.com/sneat-dev/wb` module version pinned in `go.mod` (located via `go list -m -f '{{.Dir}}' github.com/sneat-dev/wb`).
 - **Isolation:** The daemon and CLI run with isolated `HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `WB_PROJECTS_ROOT`, loopback listen port, and a tiny temporary git fleet; no network beyond localhost is used, and all child processes are stopped and cleaned up in `t.Cleanup`.
+
+## Public CI
+
+Cockpit CI vets, tests and builds every default Go package. The shared coverage
+check reads the same test profile and enforces 2,899 of 3,124 statements as an
+exact ratio. Raise the workflow minimum when coverage improves.
+
+The public runner uses a temporary copy of the module files and replaces only
+the private Sneat host dependency with `../.github/fixtures/go-host`. The
+fixture supplies a demo project ID and rejects authentication. Tests inject
+their own token verifiers. This verifies Cockpit code, including its host
+adapters, without exposing credentials to pull requests. To check compatibility
+with the real host, run `go test ./...` with private module access. The regular
+module files and deployment builds never select the fixture.
