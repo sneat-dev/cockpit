@@ -35,8 +35,11 @@ jobs:
         run: |
           cp go.mod "$RUNNER_TEMP/ci.mod"
           cp go.sum "$RUNNER_TEMP/ci.sum"
+          host="$GITHUB_WORKSPACE/.github/fixtures/go-host"
           go mod edit -modfile="$RUNNER_TEMP/ci.mod" \
-            -replace=github.com/sneat-co/sneat-go-host=../.github/fixtures/go-host
+            -replace="github.com/sneat-co/sneat-go-host=$host"
+          resolved=$(go list -modfile="$RUNNER_TEMP/ci.mod" -mod=readonly -m -f '{{.Dir}}' github.com/sneat-co/sneat-go-host)
+          test "$resolved" = "$host"
           echo "GOFLAGS=-modfile=$RUNNER_TEMP/ci.mod -mod=readonly" >> "$GITHUB_ENV"
       - run: go vet ./...
       - run: go test -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/coverage.out" ./...
