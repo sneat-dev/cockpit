@@ -53,6 +53,7 @@ func (h *Handler) handleMessageBoard(w http.ResponseWriter, r *http.Request, met
 		return
 	}
 	space, route := segments[0], segments[1]
+	ctx := messageboard.WithSessionAssertion(r.Context(), r.Header.Values("X-WB-Session-ID"))
 	var result messageboard.Result
 	var err error
 	query, queryErr := url.ParseQuery(r.URL.RawQuery)
@@ -78,15 +79,15 @@ func (h *Handler) handleMessageBoard(w http.ResponseWriter, r *http.Request, met
 	}
 	switch {
 	case r.Method == http.MethodGet && len(segments) == 2 && (route == "pending" || route == "history" || route == "inbox"):
-		result, err = h.messageBoard.List(r.Context(), space, credential, route, query.Get("session"), query.Get("page"))
+		result, err = h.messageBoard.List(ctx, space, credential, route, query.Get("session"), query.Get("page"))
 	case r.Method == http.MethodGet && route == "threads" && len(segments) == 3:
-		result, err = h.messageBoard.List(r.Context(), space, credential, "thread", segments[2], query.Get("page"))
+		result, err = h.messageBoard.List(ctx, space, credential, "thread", segments[2], query.Get("page"))
 	case r.Method == http.MethodGet && route == "threads" && len(segments) == 4 && segments[3] == "wait":
 		seconds, parseErr := strconv.Atoi(query.Get("timeout"))
 		if parseErr != nil || !boardWaitSeconds.MatchString(query.Get("timeout")) || seconds > 25 {
 			err = messageboard.ErrInvalid
 		} else {
-			result, err = h.messageBoard.WaitDecision(r.Context(), space, credential, segments[2], time.Duration(seconds)*time.Second)
+			result, err = h.messageBoard.WaitDecision(ctx, space, credential, segments[2], time.Duration(seconds)*time.Second)
 		}
 	case r.Method == http.MethodPost && (route == "ask" && len(segments) == 2 || route == "threads" && len(segments) == 4 && segments[3] != "ask"):
 		var in messageboard.Input
@@ -99,9 +100,9 @@ func (h *Handler) handleMessageBoard(w http.ResponseWriter, r *http.Request, met
 		if !utf8.Valid(data) || decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF {
 			err = messageboard.ErrInvalid
 		} else if route == "ask" {
-			result, err = h.messageBoard.Mutate(r.Context(), space, credential, "ask", "", in)
+			result, err = h.messageBoard.Mutate(ctx, space, credential, "ask", "", in)
 		} else {
-			result, err = h.messageBoard.Mutate(r.Context(), space, credential, segments[3], segments[2], in)
+			result, err = h.messageBoard.Mutate(ctx, space, credential, segments[3], segments[2], in)
 		}
 	default:
 		writeError(w, meta, http.StatusNotFound, "not_found")

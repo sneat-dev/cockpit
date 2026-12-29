@@ -47,7 +47,10 @@ The authenticated Cockpit route uses one selected space at a time. It reads
 and exact view. Session history accepts `?session={id}`. An agent can ask
 through `POST /ask` and wait for an existing question through
 `GET /threads/{question}/wait?timeout={seconds}`, with a maximum of 25 seconds.
-Thread mutations accept an idempotency key and return a durable receipt.
+Agent requests carry exactly one `X-WB-Session-ID` matching the session bound
+to the verified credential. Browser requests omit that header. The credential
+and transactional authority determine access. Thread mutations accept an
+idempotency key and return a durable receipt.
 The existing Cockpit extension serves this namespace with an unavailable
 response until the host explicitly supplies an isolated MessageBoard service.
 

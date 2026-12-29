@@ -349,3 +349,55 @@ test('MessageBoard ignores a delayed pagination denial after changing threads', 
   await denial;
   await expect(thread.getByText('Second question')).toBeVisible();
 });
+
+test('MessageBoard allows editing an invalid UTF-8-sized or rejected message', async ({
+  page,
+}) => {
+  await decisionFixture(page);
+  const keys: string[] = [];
+  const terminal = {
+    id: 'question-7',
+    body: 'Keep the alias?',
+    state: 'answered',
+    answer: 'Keep',
+    decidedAt: '2026-12-29T10:00:00Z',
+  };
+  await page.route(
+    '**/v0/cockpit/messageboard/example/threads/question-7/reply',
+    (route) => {
+      keys.push((route.request().postDataJSON() as { key: string }).key);
+      return route.fulfill(
+        keys.length === 1
+          ? { status: 400, json: { error: 'invalid_request' } }
+          : { status: 409, json: { error: 'conflict', question: terminal } },
+      );
+    },
+  );
+  await page.goto('/messageboard?board=example&thread=question-7');
+  const message = page.getByRole('textbox', { name: 'Message' });
+  const reply = page.getByRole('button', { name: 'Send clarification' });
+  await message.fill('é'.repeat(33000));
+  await reply.click();
+  await expect(
+    page.getByText('Enter a message of at most 64 KiB in UTF-8.'),
+  ).toBeVisible();
+  expect(keys).toHaveLength(0);
+  await message.fill('First clarification');
+  await reply.click();
+  await expect(
+    page.getByText('The board rejected the message. Edit it and submit again.'),
+  ).toBeVisible();
+  await expect(message).toBeEditable();
+  await message.fill('Edited clarification');
+  await reply.click();
+  await expect(
+    page.getByText('The board already recorded a decision.'),
+  ).toBeVisible();
+  expect(new Set(keys).size).toBe(2);
+  const saved = await page.evaluate(() =>
+    Object.keys(sessionStorage).filter((key) =>
+      key.startsWith('cockpit.messageboard.request.'),
+    ),
+  );
+  expect(saved).toHaveLength(0);
+});

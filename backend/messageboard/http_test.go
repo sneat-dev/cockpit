@@ -146,6 +146,9 @@ func TestMessageBoardHTTPJourney(t *testing.T) {
 		r := httptest.NewRequestWithContext(t.Context(), method, "http://localhost"+api4cockpit.MessageBoardPrefix+path, strings.NewReader(body))
 		if credential != "" {
 			r.Header.Set("Authorization", "Bearer "+credential)
+			if credential == "fixture-bound-agent" {
+				r.Header.Set("X-WB-Session-ID", "build-session")
+			}
 		}
 		w := getResponse(r)
 		defer func() { _ = w.Body.Close() }()
@@ -248,5 +251,48 @@ func TestInvalidBoardQuery(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("%s returned %d", path, w.Code)
 		}
+	}
+}
+
+func TestHTTPAgentSessionAssertion(t *testing.T) {
+	h := api4cockpit.NewHandler(api4cockpit.HandlerOptions{MessageBoard: seedFixture(t)})
+	for _, tc := range []struct {
+		name, credential string
+		values           []string
+		status           int
+	}{
+		{"missing", "fixture-bound-agent", nil, 403},
+		{"wrong", "fixture-bound-agent", []string{"other-session"}, 403},
+		{"duplicate", "fixture-bound-agent", []string{"build-session", "build-session"}, 403},
+		{"matching", "fixture-bound-agent", []string{"build-session"}, 200},
+		{"browser cannot assert", "fixture-browser-token", []string{"build-session"}, 403},
+		{"assertion alone", "unknown-bearer", []string{"build-session"}, 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, api4cockpit.MessageBoardPrefix+"example/pending", nil)
+			r.Header.Set("Authorization", "Bearer "+tc.credential)
+			for _, value := range tc.values {
+				r.Header.Add("X-WB-Session-ID", value)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("%d: %s", w.Code, w.Body)
+			}
+		})
+	}
+	ask := func(session string) int {
+		r := httptest.NewRequest(http.MethodPost, api4cockpit.MessageBoardPrefix+"example/ask", strings.NewReader(`{"key":"same-key","assignee":"mira","body":"Keep it?"}`))
+		r.Header.Set("Authorization", "Bearer fixture-bound-agent")
+		r.Header.Set("X-WB-Session-ID", session)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if session == "build-session" && strings.Contains(w.Body.String(), `"replay":true`) {
+			t.Fatal("mismatched session caused an effect")
+		}
+		return w.Code
+	}
+	if ask("different") != 403 || ask("build-session") != 200 {
+		t.Fatal("session assertion did not fence writes")
 	}
 }

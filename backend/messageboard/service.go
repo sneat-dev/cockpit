@@ -55,6 +55,18 @@ func New(db dal.DB, authority Authority, watcher Watcher, cursorKey []byte, depl
 	return &Service{db: db, authority: authority, watcher: watcher, cursors: cursors, deployment: deployment}, nil
 }
 
+type sessionAssertionKey struct{}
+
+type sessionAssertion struct {
+	values []string
+}
+
+// WithSessionAssertion supplies the transport's assertions for comparison with
+// the authenticated principal. The assertion never establishes an identity.
+func WithSessionAssertion(ctx context.Context, values []string) context.Context {
+	return context.WithValue(ctx, sessionAssertionKey{}, sessionAssertion{values: values})
+}
+
 func (s *Service) principal(ctx context.Context, space, credential string) (Principal, error) {
 	if s == nil {
 		return Principal{}, ErrUnavailable
@@ -68,6 +80,12 @@ func (s *Service) principal(ctx context.Context, space, credential string) (Prin
 	}
 	if !validID(p.Actor) || (p.Browser && p.Session != "") || (!p.Browser && !validID(p.Session)) {
 		return Principal{}, ErrDenied
+	}
+	if assertion, fromHTTP := ctx.Value(sessionAssertionKey{}).(sessionAssertion); fromHTTP {
+		values := assertion.values
+		if p.Browser && len(values) != 0 || !p.Browser && (len(values) != 1 || values[0] != p.Session) {
+			return Principal{}, ErrDenied
+		}
 	}
 	return p, nil
 }

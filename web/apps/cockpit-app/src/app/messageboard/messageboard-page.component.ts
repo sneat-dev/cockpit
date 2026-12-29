@@ -330,6 +330,13 @@ export class MessageBoardPageComponent {
         body,
         entry: prior?.entry ?? entry,
       };
+      if (
+        submission.body !== undefined &&
+        new TextEncoder().encode(submission.body).byteLength > 64 * 1024
+      ) {
+        this.issue.set('Enter a message of at most 64 KiB in UTF-8.');
+        return;
+      }
       const bodyDigest = await digestBody(submission.body);
       if (this.scopeKey() !== key) return;
       if (prior && prior.bodyDigest !== bodyDigest) {
@@ -373,10 +380,19 @@ export class MessageBoardPageComponent {
       if (this.scopeKey() !== key) return;
       if (
         error instanceof HttpErrorResponse &&
+        error.status === 400 &&
+        error.error?.error === 'invalid_request'
+      ) {
+        this.clearRequest(key);
+        this.issue.set(
+          'The board rejected the message. Edit it and submit again.',
+        );
+      } else if (
+        error instanceof HttpErrorResponse &&
         error.status === 409 &&
         error.error?.question &&
         error.error.question.state !== 'pending' &&
-        (action === 'answer' || action === 'cancel')
+        (action === 'answer' || action === 'cancel' || action === 'reply')
       ) {
         this.clearRequest(key);
         this.authoritative.set(error.error.question);
@@ -406,7 +422,7 @@ export class MessageBoardPageComponent {
       this.authoritative.set(result.question);
       const action = this.prior()?.action;
       if (
-        (action === 'answer' || action === 'cancel') &&
+        (action === 'answer' || action === 'cancel' || action === 'reply') &&
         result.question.state !== 'pending'
       ) {
         this.clearRequest(key);
