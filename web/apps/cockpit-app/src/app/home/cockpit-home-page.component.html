@@ -130,6 +130,8 @@
             @if (line.includes(group)) {
               @switch (group) {
                 @case ('Needs attention') {
+                  <cockpit-board-summary mode="pending" />
+
                   @if (machines.error()) {
                     <p role="alert">
                       Couldn’t check your machines.
@@ -196,10 +198,7 @@
                   }
                 }
                 @case ('Blockers') {
-                  <p>
-                    Questions that stop work and need your decision will appear
-                    here.
-                  </p>
+                  <cockpit-board-summary mode="blockers" />
                 }
                 @case ('My machines') {
                   @if (machines.error()) {
@@ -430,7 +429,7 @@
                       ><small>{{ h.at | date: 'short' }}</small>
                     </button>
                   }
-                  <p>Blocker and decision history is coming soon.</p>
+                  <cockpit-board-summary mode="history" />
                 }
                 @default {
                   @for (

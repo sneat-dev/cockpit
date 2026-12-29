@@ -20,6 +20,7 @@ import (
 
 	"github.com/sneat-dev/cockpit/backend/const4cockpit"
 	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
+	"github.com/sneat-dev/cockpit/backend/messageboard"
 	"github.com/sneat-dev/wb/api/cockpit"
 )
 
@@ -39,18 +40,21 @@ func OriginSecretVerified(ctx context.Context) bool {
 
 // HandlerOptions configures an api4cockpit Handler.
 type HandlerOptions struct {
-	Service *facade4cockpit.Service
-	Viewer  facade4cockpit.Viewer
-	Logger  *slog.Logger
-	Clock   facade4cockpit.Clock
+	MessageBoard *messageboard.Service
+	Service      *facade4cockpit.Service
+	Viewer       facade4cockpit.Viewer
+	Logger       *slog.Logger
+	Clock        facade4cockpit.Clock
 }
 
 // Handler serves the Cockpit HTTP API routes.
 type Handler struct {
-	service *facade4cockpit.Service
-	viewer  facade4cockpit.Viewer
-	logger  *slog.Logger
-	clock   facade4cockpit.Clock
+	messageBoard *messageboard.Service
+	boardLimiter facade4cockpit.Limiter
+	service      *facade4cockpit.Service
+	viewer       facade4cockpit.Viewer
+	logger       *slog.Logger
+	clock        facade4cockpit.Clock
 }
 
 // NewHandler builds a Cockpit HTTP Handler.
@@ -64,10 +68,12 @@ func NewHandler(opts HandlerOptions) *Handler {
 		clock = facade4cockpit.RealClock{}
 	}
 	return &Handler{
-		service: opts.Service,
-		viewer:  opts.Viewer,
-		logger:  logger,
-		clock:   clock,
+		service:      opts.Service,
+		messageBoard: opts.MessageBoard,
+		boardLimiter: facade4cockpit.NewTokenBucketLimiter(clock),
+		viewer:       opts.Viewer,
+		logger:       logger,
+		clock:        clock,
 	}
 }
 
@@ -100,6 +106,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"latency_ms", latency.Milliseconds(),
 		)
 	}()
+
+	if strings.HasPrefix(r.URL.Path, MessageBoardPrefix) && r.Method != http.MethodOptions {
+		route = MessageBoardPrefix + "{space}/{operation}"
+		h.handleMessageBoard(w, r, meta)
+		return
+	}
 
 	if h.service == nil {
 		route = "unconfigured"

@@ -56,8 +56,8 @@
           >
             @if (filter() === 'Questions') {
               <p>
-                Workbench flags these sessions as blocked. Question text and
-                replies aren’t available yet.
+                Workbench flags these sessions as blocked. Each session can have
+                separate questions on a shared board.
               </p>
             }
             @for (item of groups()[filter()]; track item.key) {
@@ -133,7 +133,6 @@
             <h3>Blocked</h3>
             <p>
               Open the session on {{ item.machine.name }} to see what’s needed.
-              Question history and replies are coming soon.
             </p>
           }
           @if (item.group === 'Died') {
@@ -145,6 +144,10 @@
               <p>Exit code {{ item.agent.exit_code }}</p>
             }
           }
+          <h3>Questions and decisions</h3>
+          <a routerLink="/messageboard" [queryParams]="{ view: 'history', session: item.agent.id }">
+            Find questions from this session
+          </a>
           <h3>Session info</h3>
           @if (item.agent.runtime || item.agent.model) {
             <p>{{ item.agent.runtime }} {{ item.agent.model }}</p>

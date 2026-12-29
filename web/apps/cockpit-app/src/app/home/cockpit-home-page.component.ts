@@ -27,6 +27,7 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
 import { workspaceMetrics } from './workspace-metrics';
 import { PersonalMachinesService } from './personal-machines.service';
+import { BoardSummaryComponent } from '../messageboard/board-summary.component';
 
 interface AttentionItem {
   readonly id: string;
@@ -74,6 +75,7 @@ const SESSIONS_STORAGE_KEY = 'sneat.cockpit.sessions';
     DatePipe,
     NgTemplateOutlet,
     DetailPaneDirective,
+    BoardSummaryComponent,
   ],
   providers: [PersonalMachinesService],
   templateUrl: './cockpit-home-page.component.html',

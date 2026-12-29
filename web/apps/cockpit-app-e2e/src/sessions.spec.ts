@@ -12,12 +12,14 @@ test('signed-out Sessions returns to the page after authentication', async ({
   await expect(page.getByRole('heading', { name: 'Sessions' })).toHaveCount(0);
 });
 
-for (const { width, dismiss, chooseLaptop } of [
+for (const { width, dismiss, chooseLaptop, expectStudioCount } of [
   {
     width: 1440,
     chooseLaptop: (page: Page) =>
       page.getByRole('button', { name: 'Laptop 0' }).click(),
     dismiss: (page: Page) => page.keyboard.press('Escape'),
+    expectStudioCount: (page: Page) =>
+      expect(page.getByRole('button', { name: 'Studio 3' })).toBeVisible(),
   },
   {
     width: 320,
@@ -26,6 +28,10 @@ for (const { width, dismiss, chooseLaptop } of [
         .getByRole('combobox', { name: 'Filter by machine' })
         .selectOption('s'),
     dismiss: (page: Page) => page.goBack(),
+    expectStudioCount: (page: Page) =>
+      expect(
+        page.getByRole('combobox', { name: 'Filter by machine' }),
+      ).toContainText('Studio (3)'),
   },
 ]) {
   test(
@@ -143,15 +149,7 @@ for (const { width, dismiss, chooseLaptop } of [
       await died.click();
       await expect(results).toBeHidden();
       await expect(died).toHaveAttribute('aria-pressed', 'true');
-      if (width === 1440) {
-        await expect(
-          page.getByRole('button', { name: 'Studio 3' }),
-        ).toBeVisible();
-      } else {
-        await expect(
-          page.getByRole('combobox', { name: 'Filter by machine' }),
-        ).toContainText('Studio (3)');
-      }
+      await expectStudioCount(page);
       await chooseLaptop(page);
       await expect(results).toBeVisible();
       await expect(

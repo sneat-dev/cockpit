@@ -1,0 +1,123 @@
+:host {
+  display: block;
+  height: 100%;
+  overflow-y: auto;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.5 var(--body);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+a {
+  color: var(--accent);
+}
+
+:is(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid var(--cockpit-focus);
+  outline-offset: 3px;
+}
+
+main {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+}
+
+nav,
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+nav {
+  margin-block: 1.5rem;
+}
+
+[aria-current] {
+  font-weight: 700;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: clamp(1rem, 3vw, 3rem);
+}
+
+section {
+  min-width: 0;
+  border-top: 1px solid currentColor;
+}
+
+ul,
+ol {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  margin-block: 0.5rem;
+}
+
+li a {
+  display: block;
+  padding-block: 0.5rem;
+}
+
+small {
+  display: block;
+  margin-block-start: 0.25rem;
+}
+
+time {
+  margin-inline-start: 0.5rem;
+}
+
+.body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+button,
+select,
+textarea {
+  color: inherit;
+  background: inherit;
+  border: 1px solid currentColor;
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.75rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+}
+
+button {
+  margin: 0.25rem 0.25rem 0.25rem 0;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+}
+
+fieldset {
+  margin-block: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 47rem) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  section[aria-label='Question thread'] {
+    grid-row: 1;
+  }
+}

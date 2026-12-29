@@ -39,6 +39,35 @@ for each Firebase UID. Pending edits retry on reconnect, manual reload or
 the next sign-in to that account. Cross-device updates require a host release
 containing this route.
 
+## MessageBoard decisions pilot
+
+The authenticated Cockpit route uses one selected space at a time. It reads
+`GET /v0/cockpit/messageboard/{space}/pending`, `/history`, `/inbox` and
+`/threads/{question}`. List cursors are bound to the caller's effective grant
+and exact view. Session history accepts `?session={id}`. An agent can ask
+through `POST /ask` and wait for an existing question through
+`GET /threads/{question}/wait?timeout={seconds}`, with a maximum of 25 seconds.
+Agent requests carry exactly one `X-WB-Session-ID` matching the session bound
+to the verified credential. Browser requests omit that header. The credential
+and transactional authority determine access. Thread mutations accept an
+idempotency key and return a durable receipt.
+The existing Cockpit extension serves this namespace with an unavailable
+response until the host explicitly supplies an isolated MessageBoard service.
+
+The host prerequisite is an independently qualified DALgo driver, a same-
+transaction authority for space continuity, agent delegation and browser
+sessions, and a commit and revocation listener that covers every writer.
+The existing Cockpit space-role check alone cannot establish continuity.
+The pilot service is limited to direct questions, clarification, decisions,
+history and entry notifications. Human CLI confirmations, enrollment, group
+delivery and provider activation require their own integration work.
+
+The synthetic contract suite exercises the same extension, route and service
+in process. Set `COCKPIT_MESSAGEBOARD_LOOPBACK=1` for the HTTP journey over an
+OS-assigned loopback port. Its DALgo memory adapter is a test fixture.
+The repository's prepared Firestore adapter still requires isolated driver
+and authority qualification for MessageBoard.
+
 ## Hosting & Origin Secret
 
 - **API host:** `api.sneat.cloud` (accepted directly or via Cloud Run forwarding).
