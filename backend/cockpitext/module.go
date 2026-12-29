@@ -19,13 +19,14 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo2firestore"
-	"github.com/sneat-dev/cockpit/backend/api4cockpit"
-	"github.com/sneat-dev/cockpit/backend/const4cockpit"
-	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
-	"github.com/sneat-dev/cockpit/backend/spaces4cockpit"
 	"github.com/sneat-co/sneat-go-core/extension"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-host/firebasehost"
+	"github.com/sneat-dev/cockpit/backend/api4cockpit"
+	"github.com/sneat-dev/cockpit/backend/const4cockpit"
+	"github.com/sneat-dev/cockpit/backend/facade4cockpit"
+	"github.com/sneat-dev/cockpit/backend/messageboard"
+	"github.com/sneat-dev/cockpit/backend/spaces4cockpit"
 	"github.com/sneat-dev/wb/api/cockpit"
 )
 
@@ -34,14 +35,14 @@ var (
 	defaultHandler     http.Handler
 	lastInitFailure    time.Time
 	defaultClock       facade4cockpit.Clock = facade4cockpit.RealClock{}
-	defaultEnvLookup                     = os.Getenv
-	newFirestoreClient                   = func(ctx context.Context) (*firestore.Client, error) {
+	defaultEnvLookup                        = os.Getenv
+	newFirestoreClient                      = func(ctx context.Context) (*firestore.Client, error) {
 		return firestore.NewClient(ctx, firebasehost.GetFirebaseProjectID())
 	}
 	protectSneatDB       = facade.ProtectSneatDB
 	closeFirestoreClient = (*firestore.Client).Close
 	newFirestoreDB       = defaultNewFirestoreDB
-	newCockpitService       = facade4cockpit.NewService
+	newCockpitService    = facade4cockpit.NewService
 )
 
 func defaultNewFirestoreDB(ctx context.Context) (dal.DB, io.Closer, error) {
@@ -217,13 +218,17 @@ func serve(w http.ResponseWriter, r *http.Request) {
 // OPTIONS is intentionally omitted so httprouter delegates browser CORS
 // preflight requests to GlobalOPTIONS in sneat-go-host.
 func RegisterHttpRoutes(register extension.HTTPHandleFunc) {
+	registerRoutes(register, serve)
+}
+
+func registerRoutes(register extension.HTTPHandleFunc, handler http.HandlerFunc) {
 	for _, method := range []string{
 		http.MethodGet,
 		http.MethodPost,
 		http.MethodPut,
 		http.MethodDelete,
 	} {
-		register(method, const4cockpit.RoutePrefix+"/*path", serve)
+		register(method, const4cockpit.RoutePrefix+"/*path", handler)
 	}
 }
 
@@ -232,6 +237,31 @@ func Extension() extension.Config {
 	return extension.NewExtension(
 		const4cockpit.ExtensionID,
 		extension.RegisterRoutes(RegisterHttpRoutes),
+		extension.RegisterKnownHosts(const4cockpit.KnownHost),
+	)
+}
+
+// ExtensionWithMessageBoard mounts an isolated, qualified MessageBoard service
+// with the existing origin policy. Ordinary Extension leaves it disabled.
+func ExtensionWithMessageBoard(board *messageboard.Service) extension.Config {
+	if board == nil {
+		return Extension()
+	}
+	pilot := WrapWithHostCheck(
+		api4cockpit.NewHandler(api4cockpit.HandlerOptions{MessageBoard: board}),
+		[]byte(defaultEnvLookup(const4cockpit.EnvOriginSecret)), AllowLocalHostsFromEnv(defaultEnvLookup),
+	)
+	return extension.NewExtension(
+		const4cockpit.ExtensionID,
+		extension.RegisterRoutes(func(register extension.HTTPHandleFunc) {
+			registerRoutes(register, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, api4cockpit.MessageBoardPrefix) {
+					pilot.ServeHTTP(w, r)
+					return
+				}
+				serve(w, r)
+			})
+		}),
 		extension.RegisterKnownHosts(const4cockpit.KnownHost),
 	)
 }

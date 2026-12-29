@@ -1,0 +1,143 @@
+import { expect, test, type Page } from '@playwright/test';
+
+for (const width of [1440, 360]) {
+  test(`MessageBoard decisions reconcile on a ${width}px viewport`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 860 });
+    const submissions = await decisionFixture(page);
+    await page.goto('/messageboard?view=blockers');
+    await page.getByLabel('Shared board').selectOption('example');
+    await expect(page.getByText('1 open · 1 blocking')).toBeVisible();
+    await page.getByRole('link', { name: /Keep the alias/ }).click();
+    const thread = page.getByRole('region', { name: 'Question thread' });
+    await expect(
+      thread.getByRole('radio', { name: 'Remove' }),
+    ).not.toBeChecked();
+    await thread.getByRole('button', { name: 'Dismiss notification' }).click();
+    await expect(
+      thread.getByRole('button', { name: 'Dismiss notification' }),
+    ).toHaveCount(0);
+    await expect(page.getByText('1 open · 1 blocking')).toBeVisible();
+    await thread.getByRole('radio', { name: 'Keep' }).check();
+    await thread.getByRole('button', { name: 'Submit decision' }).click();
+    await expect(
+      page.getByText('The result is uncertain.', { exact: false }),
+    ).toBeVisible();
+    await expect(
+      thread.getByRole('button', { name: 'Retry original submission' }),
+    ).toHaveCount(0);
+    await thread.getByRole('button', { name: 'Check the board' }).click();
+    await thread
+      .getByRole('button', { name: 'Retry original submission' })
+      .click();
+    await expect(page.getByText('0 open · 0 blocking')).toBeVisible();
+    await expect(thread.getByRole('heading', { name: 'Answer' })).toBeVisible();
+    expect(submissions).toHaveLength(2);
+    expect(submissions.map(({ body }) => body)).toEqual(['Keep', 'Keep']);
+    expect(submissions[0].key).toBe(submissions[1].key);
+    await page
+      .getByRole('link', { name: 'Questions from this session' })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Session questions and decisions' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /Keep the alias/ }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  });
+}
+
+async function decisionFixture(page: Page) {
+  const submissions: { key: string; body: string }[] = [];
+  let resolved = false;
+  let unread = true;
+  const at = '2026-12-29T10:00:00Z';
+  const pending = {
+    id: 'question-7',
+    author: 'builder',
+    assignee: 'reviewer',
+    body: 'Keep the alias?',
+    choices: ['Keep', 'Remove'],
+    recommended: 'Remove',
+    session: 'build-session',
+    blocking: true,
+    at,
+    state: 'pending',
+    canAnswer: true,
+    canReply: true,
+    canCancel: false,
+  };
+  const question = () =>
+    resolved
+      ? {
+          ...pending,
+          state: 'answered',
+          answer: 'Keep',
+          canAnswer: false,
+          canReply: false,
+          decidedBy: 'reviewer',
+          decidedAt: at,
+        }
+      : pending;
+  await page.route('**/v0/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    switch (path) {
+      case '/v0/cockpit/spaces':
+        return route.fulfill({
+          json: { spaces: [{ id: 'example', title: 'Pilot space' }] },
+        });
+      case '/v0/cockpit/messageboard/example/pending':
+        return route.fulfill({
+          json: {
+            questions: resolved ? [] : [question()],
+            counts: { open: resolved ? 0 : 1, blocking: resolved ? 0 : 1 },
+          },
+        });
+      case '/v0/cockpit/messageboard/example/history':
+        return route.fulfill({ json: { questions: [question()] } });
+      case '/v0/cockpit/messageboard/example/threads/question-7':
+        return route.fulfill({
+          json: {
+            question: question(),
+            entries: [
+              {
+                id: 'question-7',
+                thread: 'question-7',
+                kind: 'question',
+                author: 'builder',
+                at,
+                body: pending.body,
+                unread,
+              },
+            ],
+          },
+        });
+      case '/v0/cockpit/messageboard/example/threads/question-7/read':
+        unread = false;
+        return route.fulfill({
+          json: { question: question(), receipt: { id: 'question-7' } },
+        });
+      case '/v0/cockpit/messageboard/example/threads/question-7/answer': {
+        const submitted = route.request().postDataJSON() as {
+          key: string;
+          body: string;
+        };
+        submissions.push(submitted);
+        if (submissions.length === 1) return route.abort('connectionreset');
+        resolved = true;
+        return route.fulfill({
+          json: { question: question(), receipt: { id: 'decision' } },
+        });
+      }
+      default:
+        return route.fulfill({ json: {} });
+    }
+  });
+  return submissions;
+}
