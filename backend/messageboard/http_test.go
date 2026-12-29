@@ -41,7 +41,7 @@ func (fixtureIssuer) Authenticate(_ context.Context, space, credential string) (
 	}
 }
 
-func (fixtureIssuer) VerifyCaller(_ context.Context, _ dal.ReadTransaction, _ string, p messageboard.Principal, grant string) error {
+func (fixtureIssuer) VerifyCaller(_ context.Context, _ dal.ReadTransaction, _, _ string, p messageboard.Principal, grant string) error {
 	if p.Actor+"-grant" != grant {
 		return messageboard.ErrDenied
 	}
@@ -171,7 +171,6 @@ func TestMessageBoardHTTPJourney(t *testing.T) {
 	call(http.MethodGet, board+"invalid", browser, "", 404)
 	call(http.MethodGet, board+"too/many/path/segments", browser, "", 404)
 	call(http.MethodGet, board+"pending?page=broken", browser, "", 409)
-	call(http.MethodGet, board+"pending?session=ignored", browser, "", 400)
 	call(http.MethodPost, board+"ask", agent, `{"unexpected":"field"}`, 400)
 	call(http.MethodPost, board+"ask", agent, strings.Repeat("x", 400*1024+1), 413)
 	call(http.MethodGet, board+"threads/absent/wait?timeout=99999999", browser, "", 400)
@@ -235,6 +234,19 @@ func TestMessageBoardRateLimit(t *testing.T) {
 			}
 		} else if w.Code != http.StatusOK {
 			t.Fatalf("allowance attempt %d returned %d", i, w.Code)
+		}
+	}
+}
+
+func TestInvalidBoardQuery(t *testing.T) {
+	h := api4cockpit.NewHandler(api4cockpit.HandlerOptions{MessageBoard: seedFixture(t)})
+	for _, path := range []string{"pending?session=ignored", "history?session=a&session=b", "pending?page=%2F", "pending?page=a&page=b", "threads/fake/wait?timeout=0&timeout=1", "threads/fake/wait?timeout=-0"} {
+		r := httptest.NewRequest(http.MethodGet, api4cockpit.MessageBoardPrefix+"example/"+path, nil)
+		r.Header.Set("Authorization", "Bearer fixture-browser-token")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("%s returned %d", path, w.Code)
 		}
 	}
 }

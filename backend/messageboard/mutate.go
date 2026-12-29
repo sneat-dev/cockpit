@@ -37,7 +37,7 @@ func (s *Service) Mutate(ctx context.Context, space, credential, op, id string, 
 	var result Result
 	err = s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		result = Result{}
-		a, err := s.authorize(ctx, tx, space, p)
+		a, err := s.authorize(ctx, tx, space, credential, p)
 		if err != nil {
 			return err
 		}
@@ -45,16 +45,23 @@ func (s *Service) Mutate(ctx context.Context, space, credential, op, id string, 
 		prior, err := read[receipt](ctx, tx, requestKey)
 		switch {
 		case err == nil:
-			if prior.Actor != p.Actor || prior.Operation != op || prior.Digest != inputDigest {
-				return ErrConflict
+			if prior.Actor != p.Actor {
+				return ErrDenied
 			}
-			rootID := id
-			if op == "ask" {
-				rootID = prior.Result
+			rootID := prior.Result
+			if prior.Operation != "ask" {
+				original, err := read[message](ctx, tx, key(a.board, messages, prior.Result))
+				if err != nil {
+					return ErrDenied
+				}
+				rootID = original.Thread
 			}
 			root, err := loadQuestion(ctx, tx, a, rootID)
 			if err != nil {
 				return err
+			}
+			if prior.Operation != op || prior.Digest != inputDigest {
+				return ErrConflict
 			}
 			result.Question, err = s.view(ctx, tx, a, root)
 			if err != nil {
@@ -292,9 +299,9 @@ func writeEntry(ctx context.Context, tx dal.ReadwriteTransaction, board *record.
 	value.LastSeq++
 	// Modify only the sequence and counters, preserving authority-owned fields.
 	if err := tx.Update(ctx, key(board, actors, actorID), []update.Update{
-		update.ByFieldName("value.lastSeq", value.LastSeq),
-		update.ByFieldName("value.open", value.Open),
-		update.ByFieldName("value.blocking", value.Blocking),
+		update.ByFieldPath(update.FieldPath{"value", "lastSeq"}, value.LastSeq),
+		update.ByFieldPath(update.FieldPath{"value", "open"}, value.Open),
+		update.ByFieldPath(update.FieldPath{"value", "blocking"}, value.Blocking),
 	}); err != nil {
 		return err
 	}

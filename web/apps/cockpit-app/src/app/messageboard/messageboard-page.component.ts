@@ -226,7 +226,34 @@ export class MessageBoardPageComponent {
     });
   }
 
+  protected readonly accessIssue = linkedSignal({
+    source: () => this.space(),
+    computation: () => '',
+  });
+  private redactAccessFailure(error: unknown) {
+    if (
+      !(error instanceof HttpErrorResponse) ||
+      (error.status !== 401 &&
+        error.status !== 403 &&
+        !(error.status === 409 && error.error?.error === 'stale'))
+    )
+      return false;
+    this.listPages.set([]);
+    this.threadPages.set([]);
+    this.authoritative.set(undefined);
+    this.draft.set('');
+    this.choice.set('');
+    this.reconciled.set(false);
+    const key = this.scopeKey();
+    if (key) this.outstanding.delete(key);
+    this.accessIssue.set(boardError(error));
+    return true;
+  }
+
   protected refresh() {
+    this.listPages.set([]);
+    this.threadPages.set([]);
+    this.accessIssue.set('');
     this.board.revision.update((n) => n + 1);
     this.thread.reload();
   }
@@ -250,7 +277,8 @@ export class MessageBoardPageComponent {
         pages.update((current) => [...current, result]);
       }
     } catch (error) {
-      if (this.query() === query) this.issue.set(boardError(error));
+      if (this.query() === query && !this.redactAccessFailure(error))
+        this.issue.set(boardError(error));
     } finally {
       this.pageBusy.set(false);
     }
@@ -319,6 +347,7 @@ export class MessageBoardPageComponent {
       if (this.scopeKey() !== key) return;
       if (
         error instanceof HttpErrorResponse &&
+        error.status !== 429 &&
         error.status >= 400 &&
         error.status < 500
       ) {
@@ -335,7 +364,7 @@ export class MessageBoardPageComponent {
               ? 'The board rejected this submission.'
               : boardError(error),
           );
-          if (error.status === 401 || error.status === 403) this.refresh();
+          this.redactAccessFailure(error);
         }
       } else {
         this.issue.set(
@@ -374,7 +403,8 @@ export class MessageBoardPageComponent {
       }
       this.refresh();
     } catch (error) {
-      if (this.scopeKey() === key) this.issue.set(boardError(error));
+      if (this.scopeKey() === key && !this.redactAccessFailure(error))
+        this.issue.set(boardError(error));
     } finally {
       this.busy.set(false);
     }

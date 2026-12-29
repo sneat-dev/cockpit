@@ -20,7 +20,7 @@ func (s *Service) List(ctx context.Context, space, credential, mode, filter, tok
 	var result Result
 	err = s.db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		result = Result{}
-		a, err := s.authorize(ctx, tx, space, p)
+		a, err := s.authorize(ctx, tx, space, credential, p)
 		if err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func (s *Service) activity(ctx context.Context, tx dal.ReadTransaction, a access
 				return err
 			}
 			rootCache[e.Thread] = question
-			if mode == "inbox" || question.State != "pending" || filter != "" {
+			if mode == "inbox" || mode == "history" {
 				result.Questions = append(result.Questions, *question)
 			}
 		}
@@ -169,12 +169,13 @@ func (s *Service) WaitDecision(ctx context.Context, space, credential, id string
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	expired := false
+	var binding string
 	for {
 		notify, stop, err := s.watcher.Watch(ctx, space, p.Actor, id)
 		if err != nil {
 			return Result{}, err
 		}
-		result, err := s.decision(ctx, space, p, id)
+		result, err := s.decision(ctx, space, credential, p, id, &binding)
 		if err != nil || result.Status != "pending" || expired {
 			stop()
 			if expired && result.Status == "pending" {
@@ -198,13 +199,25 @@ func (s *Service) WaitDecision(ctx context.Context, space, credential, id string
 	}
 }
 
-func (s *Service) decision(ctx context.Context, space string, p Principal, id string) (Result, error) {
+func (s *Service) decision(ctx context.Context, space, credential string, p Principal, id string, binding *string) (Result, error) {
 	var result Result
 	err := s.db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		a, err := s.authorize(ctx, tx, space, p)
+		current, err := s.principal(ctx, space, credential)
 		if err != nil {
 			return err
 		}
+		if current != p {
+			return ErrDenied
+		}
+		a, err := s.authorize(ctx, tx, space, credential, current)
+		if err != nil {
+			return err
+		}
+		snapshot := s.binding(a, "decision-wait", id)
+		if *binding != "" && *binding != snapshot {
+			return ErrStale
+		}
+		*binding = snapshot
 		q, err := loadQuestion(ctx, tx, a, id)
 		if err != nil {
 			return err

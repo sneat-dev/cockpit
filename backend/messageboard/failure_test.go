@@ -387,3 +387,74 @@ func TestInconsistentStorageFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type credentialAuthority struct {
+	*syntheticAuthority
+	deny bool
+}
+
+func (a *credentialAuthority) Authenticate(ctx context.Context, space, credential string) (Principal, error) {
+	if a.deny && credential == "reviewBrowser" {
+		return Principal{}, ErrDenied
+	}
+	return a.syntheticAuthority.Authenticate(ctx, space, credential)
+}
+
+func TestWaitRechecksExactCredentialAndRevision(t *testing.T) {
+	s, authority := setup(t)
+	a := &credentialAuthority{syntheticAuthority: authority}
+	s.authority = a
+	ctx := t.Context()
+	id := ask(t, s, "ask").Question.ID
+	p, err := s.principal(ctx, "example", "reviewBrowser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var binding string
+	if _, err := s.decision(ctx, "example", "reviewBrowser", p, id, &binding); err != nil || binding == "" {
+		t.Fatal(binding, err)
+	}
+	a.deny = true
+	if r, err := s.decision(ctx, "example", "reviewBrowser", p, id, &binding); !errors.Is(err, ErrDenied) || r.Question != nil {
+		t.Fatal(r, err)
+	}
+	a.deny = false
+	err = s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		k := key(boardKey("example"), actors, "reviewer")
+		current, err := read[actor](ctx, tx, k)
+		if err != nil {
+			return err
+		}
+		current.Revision++
+		return tx.Set(ctx, dataRecord(k, current))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.decision(ctx, "example", "reviewBrowser", p, id, &binding); !errors.Is(err, ErrStale) || r.Question != nil {
+		t.Fatal(r, err)
+	}
+}
+
+func TestChangedReceiptAfterGrantRotationDoesNotDiscloseConflict(t *testing.T) {
+	s, _ := setup(t)
+	ctx := t.Context()
+	ask(t, s, "ask")
+	err := s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		k := key(boardKey("example"), actors, "agent")
+		current, err := read[actor](ctx, tx, k)
+		if err != nil {
+			return err
+		}
+		current.Grant = "rotated-grant"
+		current.Revision++
+		return tx.Set(ctx, dataRecord(k, current))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Mutate(ctx, "example", "boundAgent", "ask", "", Input{Key: "ask", Body: "Changed", Assignee: "mira"})
+	if !errors.Is(err, ErrDenied) || r.Receipt != nil || r.Question != nil {
+		t.Fatal(r, err)
+	}
+}

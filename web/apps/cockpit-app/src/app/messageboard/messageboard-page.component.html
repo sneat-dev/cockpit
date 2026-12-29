@@ -37,260 +37,270 @@
       <button type="button" (click)="refresh()">Refresh</button>
     </nav>
 
-    <div class="columns">
-      <section aria-label="Questions">
-        @if (view() === 'history' && session()) {
-          <h2>Session questions and decisions</h2>
-          <a
-            routerLink="/messageboard"
-            [queryParams]="{ board, view: 'history' }"
-            >Show all history</a
-          >
-        } @else {
-          <h2>
-            {{
-              view() === 'inbox'
-                ? 'Notifications'
-                : view() === 'history'
-                  ? 'Decision history'
-                  : view() === 'blockers'
-                    ? 'Blockers'
-                    : 'Needs attention'
-            }}
-          </h2>
-        }
-        @if (list.error(); as error) {
-          <p role="alert">{{ errorLabel(error) }}</p>
-        } @else if (list.isLoading()) {
-          <p role="status">Checking the board…</p>
-        } @else if (list.hasValue()) {
-          @if (list.value().counts; as counts) {
-            <p>{{ counts.open }} open · {{ counts.blocking }} blocking</p>
-          }
-          @if (view() === 'inbox') {
-            <ul>
-              @for (entry of notifications(); track entry.id) {
-                <li>
-                  <a
-                    routerLink="/messageboard"
-                    [queryParams]="{
-                      board,
-                      view: 'inbox',
-                      thread: entry.thread,
-                    }"
-                  >
-                    {{
-                      entry.kind === 'question'
-                        ? 'Decision assigned'
-                        : entry.kind === 'reply'
-                          ? 'Reply'
-                          : 'Decision outcome'
-                    }}
-                    <time>{{ entry.at | date: 'short' }}</time>
-                  </a>
-                </li>
-              } @empty {
-                @if (!listNext()) {
-                  <li>No unread notifications.</li>
-                }
-              }
-            </ul>
-          } @else {
-            <ul>
-              @for (item of questions(); track item.id) {
-                <li>
-                  <a
-                    routerLink="/messageboard"
-                    [queryParams]="{
-                      board,
-                      view: view(),
-                      session: session(),
-                      thread: item.id,
-                    }"
-                    [attr.aria-current]="selected() === item.id ? 'true' : null"
-                  >
-                    <span class="body">{{ item.body }}</span>
-                    <small
-                      >{{
-                        item.blocking && item.state === 'pending'
-                          ? 'Blocking'
-                          : item.state
-                      }}
-                      · {{ item.decidedAt || item.at | date: 'short' }}</small
-                    >
-                  </a>
-                </li>
-              } @empty {
-                @if (!listNext()) {
-                  <li>No questions in this view.</li>
-                }
-              }
-            </ul>
-          }
-          @if (listNext()) {
-            <button
-              type="button"
-              [disabled]="pageBusy()"
-              (click)="loadMore(false)"
+    @if (accessIssue()) {
+      <p role="alert">{{ accessIssue() }}</p>
+    } @else {
+      <div class="columns">
+        <section aria-label="Questions">
+          @if (view() === 'history' && session()) {
+            <h2>Session questions and decisions</h2>
+            <a
+              routerLink="/messageboard"
+              [queryParams]="{ board, view: 'history' }"
+              >Show all history</a
             >
-              Load more
-            </button>
+          } @else {
+            <h2>
+              {{
+                view() === 'inbox'
+                  ? 'Notifications'
+                  : view() === 'history'
+                    ? 'Decision history'
+                    : view() === 'blockers'
+                      ? 'Blockers'
+                      : 'Needs attention'
+              }}
+            </h2>
           }
-        }
-      </section>
-
-      @if (selected()) {
-        <section aria-label="Question thread">
-          @if (thread.error(); as error) {
+          @if (list.error(); as error) {
             <p role="alert">{{ errorLabel(error) }}</p>
-          } @else if (question(); as q) {
-            <h2>Question</h2>
-            <p class="body">{{ q.body }}</p>
-            <p>
-              {{ q.author }} · {{ q.at | date: 'medium' }} ·
-              {{ q.blocking && q.state === 'pending' ? 'Blocking' : q.state }}
-            </p>
-            @if (q.task) {
-              <p>Task {{ q.task }}</p>
+          } @else if (list.isLoading()) {
+            <p role="status">Checking the board…</p>
+          } @else if (list.hasValue()) {
+            @if (list.value().counts; as counts) {
+              <p>{{ counts.open }} open · {{ counts.blocking }} blocking</p>
             }
-            @if (q.session && !session()) {
-              <a
-                routerLink="/messageboard"
-                [queryParams]="{ board, view: 'history', session: q.session }"
-                >Questions from this session</a
-              >
+            @if (view() === 'inbox') {
+              <ul>
+                @for (entry of notifications(); track entry.id) {
+                  <li>
+                    <a
+                      routerLink="/messageboard"
+                      [queryParams]="{
+                        board,
+                        view: 'inbox',
+                        thread: entry.thread,
+                      }"
+                    >
+                      {{
+                        entry.kind === 'question'
+                          ? 'Decision assigned'
+                          : entry.kind === 'reply'
+                            ? 'Reply'
+                            : 'Decision outcome'
+                      }}
+                      <time>{{ entry.at | date: 'short' }}</time>
+                    </a>
+                  </li>
+                } @empty {
+                  @if (!listNext()) {
+                    <li>No unread notifications.</li>
+                  }
+                }
+              </ul>
+            } @else {
+              <ul>
+                @for (item of questions(); track item.id) {
+                  <li>
+                    <a
+                      routerLink="/messageboard"
+                      [queryParams]="{
+                        board,
+                        view: view(),
+                        session: session(),
+                        thread: item.id,
+                      }"
+                      [attr.aria-current]="
+                        selected() === item.id ? 'true' : null
+                      "
+                    >
+                      <span class="body">{{ item.body }}</span>
+                      <small
+                        >{{
+                          item.blocking && item.state === 'pending'
+                            ? 'Blocking'
+                            : item.state
+                        }}
+                        · {{ item.decidedAt || item.at | date: 'short' }}</small
+                      >
+                    </a>
+                  </li>
+                } @empty {
+                  @if (!listNext()) {
+                    <li>No questions in this view.</li>
+                  }
+                }
+              </ul>
             }
-            @if (q.recommended) {
-              <p class="body">Recommendation {{ q.recommended }}</p>
-            }
-            @if (q.decidedAt) {
-              <h3>{{ q.state === 'answered' ? 'Answer' : 'Cancellation' }}</h3>
-              <p class="body">{{ q.answer }}</p>
-              <p>{{ q.decidedBy }} · {{ q.decidedAt | date: 'medium' }}</p>
-            }
-            <h3>Conversation</h3>
-            @if (threadNext()) {
+            @if (listNext()) {
               <button
                 type="button"
                 [disabled]="pageBusy()"
-                (click)="loadMore(true)"
+                (click)="loadMore(false)"
               >
-                Load earlier entries
+                Load more
               </button>
             }
-            <ol>
-              @for (entry of entries(); track entry.id) {
-                @if (entry.kind === 'reply' || entry.unread) {
-                  <li>
-                    <p>{{ entry.author }} · {{ entry.at | date: 'short' }}</p>
-                    @if (entry.kind === 'reply') {
-                      <p class="body">{{ entry.body }}</p>
-                    }
-                    @if (entry.unread) {
-                      <button
-                        type="button"
-                        [disabled]="busy() || !!prior()"
-                        (click)="submit('read', undefined, entry.id)"
-                      >
-                        Dismiss notification
-                      </button>
-                    }
-                  </li>
-                }
-              }
-            </ol>
-            @if (prior(); as request) {
-              <p role="status">
-                A {{ request.action }} request may still be unresolved.
+          }
+        </section>
+
+        @if (selected()) {
+          <section aria-label="Question thread">
+            @if (thread.error(); as error) {
+              <p role="alert">{{ errorLabel(error) }}</p>
+            } @else if (thread.isLoading()) {
+              <p role="status">Checking the thread…</p>
+            } @else if (question(); as q) {
+              <h2>Question</h2>
+              <p class="body">{{ q.body }}</p>
+              <p>
+                {{ q.author }} · {{ q.at | date: 'medium' }} ·
+                {{ q.blocking && q.state === 'pending' ? 'Blocking' : q.state }}
               </p>
-              <button type="button" [disabled]="busy()" (click)="reconcile()">
-                Check the board
-              </button>
-              @if (reconciled()) {
-                @if (requiresOriginalText()) {
-                  <label for="retry-text">Original submission</label>
+              @if (q.task) {
+                <p>Task {{ q.task }}</p>
+              }
+              @if (q.session && !session()) {
+                <a
+                  routerLink="/messageboard"
+                  [queryParams]="{ board, view: 'history', session: q.session }"
+                  >Questions from this session</a
+                >
+              }
+              @if (q.recommended) {
+                <p class="body">Recommendation {{ q.recommended }}</p>
+              }
+              @if (q.decidedAt) {
+                <h3>
+                  {{ q.state === 'answered' ? 'Answer' : 'Cancellation' }}
+                </h3>
+                <p class="body">{{ q.answer }}</p>
+                <p>{{ q.decidedBy }} · {{ q.decidedAt | date: 'medium' }}</p>
+              }
+              <h3>Conversation</h3>
+              @if (threadNext()) {
+                <button
+                  type="button"
+                  [disabled]="pageBusy()"
+                  (click)="loadMore(true)"
+                >
+                  Load earlier entries
+                </button>
+              }
+              <ol>
+                @for (entry of entries(); track entry.id) {
+                  @if (entry.kind === 'reply' || entry.unread) {
+                    <li>
+                      <p>{{ entry.author }} · {{ entry.at | date: 'short' }}</p>
+                      @if (entry.kind === 'reply') {
+                        <p class="body">{{ entry.body }}</p>
+                      }
+                      @if (entry.unread) {
+                        <button
+                          type="button"
+                          [disabled]="busy() || !!prior()"
+                          (click)="submit('read', undefined, entry.id)"
+                        >
+                          Dismiss notification
+                        </button>
+                      }
+                    </li>
+                  }
+                }
+              </ol>
+              @if (prior(); as request) {
+                <p role="status">
+                  A {{ request.action }} request may still be unresolved.
+                </p>
+                <button type="button" [disabled]="busy()" (click)="reconcile()">
+                  Check the board
+                </button>
+                @if (reconciled()) {
+                  @if (requiresOriginalText()) {
+                    <label for="retry-text">Original submission</label>
+                    <textarea
+                      id="retry-text"
+                      #retryText
+                      [value]="draft()"
+                      (input)="draft.set(retryText.value)"
+                      rows="4"
+                      maxlength="65536"
+                    ></textarea>
+                  }
+                  <button type="button" [disabled]="busy()" (click)="retry()">
+                    Retry original submission
+                  </button>
+                }
+              } @else {
+                @if (q.state === 'pending' && !q.canReply) {
+                  <p>The other participant is unavailable.</p>
+                }
+                @if (q.canReply || (q.canAnswer && !q.choices?.length)) {
+                  <label for="decision-text">Message</label>
                   <textarea
-                    id="retry-text"
-                    #retryText
+                    id="decision-text"
+                    #messageText
                     [value]="draft()"
-                    (input)="draft.set(retryText.value)"
+                    (input)="draft.set(messageText.value)"
                     rows="4"
                     maxlength="65536"
                   ></textarea>
                 }
-                <button type="button" [disabled]="busy()" (click)="retry()">
-                  Retry original submission
-                </button>
+                @if (q.canReply) {
+                  <button
+                    type="button"
+                    [disabled]="busy() || !draft().trim()"
+                    (click)="submit('reply', draft())"
+                  >
+                    Send clarification
+                  </button>
+                }
+                @if (q.canAnswer) {
+                  @if (q.choices?.length) {
+                    <fieldset>
+                      <legend>Decision options</legend>
+                      @for (option of q.choices; track option) {
+                        <label class="choice">
+                          <input
+                            type="radio"
+                            name="decision-choice"
+                            [checked]="choice() === option"
+                            (change)="choice.set(option)"
+                          />
+                          <span class="body">{{ option }}</span>
+                        </label>
+                      }
+                    </fieldset>
+                  }
+                  <button
+                    type="button"
+                    [disabled]="
+                      busy() || !(q.choices?.length ? choice() : draft().trim())
+                    "
+                    (click)="
+                      submit('answer', q.choices?.length ? choice() : draft())
+                    "
+                  >
+                    Submit decision
+                  </button>
+                }
+                @if (q.canCancel) {
+                  <button
+                    type="button"
+                    [disabled]="busy()"
+                    (click)="submit('cancel')"
+                  >
+                    Cancel question
+                  </button>
+                }
               }
             } @else {
-              @if (q.state === 'pending' && !q.canReply) {
-                <p>The other participant is unavailable.</p>
-              }
-              @if (q.canReply || (q.canAnswer && !q.choices?.length)) {
-                <label for="decision-text">Message</label>
-                <textarea
-                  id="decision-text"
-                  #messageText
-                  [value]="draft()"
-                  (input)="draft.set(messageText.value)"
-                  rows="4"
-                  maxlength="65536"
-                ></textarea>
-              }
-              @if (q.canReply) {
-                <button
-                  type="button"
-                  [disabled]="busy() || !draft().trim()"
-                  (click)="submit('reply', draft())"
-                >
-                  Send clarification
-                </button>
-              }
-              @if (q.canAnswer) {
-                @if (q.choices?.length) {
-                  <fieldset>
-                    <legend>Decision options</legend>
-                    @for (option of q.choices; track option) {
-                      <label class="choice">
-                        <input
-                          type="radio"
-                          name="decision-choice"
-                          [checked]="choice() === option"
-                          (change)="choice.set(option)"
-                        />
-                        <span class="body">{{ option }}</span>
-                      </label>
-                    }
-                  </fieldset>
-                }
-                <button
-                  type="button"
-                  [disabled]="
-                    busy() || !(q.choices?.length ? choice() : draft().trim())
-                  "
-                  (click)="
-                    submit('answer', q.choices?.length ? choice() : draft())
-                  "
-                >
-                  Submit decision
-                </button>
-              }
-              @if (q.canCancel) {
-                <button
-                  type="button"
-                  [disabled]="busy()"
-                  (click)="submit('cancel')"
-                >
-                  Cancel question
-                </button>
-              }
+              <p role="status">Loading thread…</p>
             }
-          } @else {
-            <p role="status">Loading thread…</p>
-          }
-        </section>
-      }
-    </div>
+          </section>
+        }
+      </div>
+    }
     @if (issue()) {
       <p role="alert">{{ issue() }}</p>
     }

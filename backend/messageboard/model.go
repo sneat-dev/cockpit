@@ -28,10 +28,12 @@ type Principal struct {
 }
 
 // Authority must verify the live grants in the same DALgo transaction as the
-// board operation. VerifyGrant includes owner continuity and current delegation.
+// board operation. VerifyCaller must verify the exact credential, including its
+// independent revocation, against the transaction snapshot. VerifyGrant includes
+// owner continuity and current delegation.
 type Authority interface {
 	Authenticate(ctx context.Context, space, credential string) (Principal, error)
-	VerifyCaller(ctx context.Context, tx dal.ReadTransaction, space string, p Principal, grant string) error
+	VerifyCaller(ctx context.Context, tx dal.ReadTransaction, space, credential string, p Principal, grant string) error
 	VerifyGrant(ctx context.Context, tx dal.ReadTransaction, space, actor, grant string) error
 	VerifyContext(ctx context.Context, tx dal.ReadTransaction, space, actor string, context Context) error
 }

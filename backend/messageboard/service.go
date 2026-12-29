@@ -79,7 +79,7 @@ type access struct {
 	actor actor
 }
 
-func (s *Service) authorize(ctx context.Context, tx dal.ReadTransaction, space string, p Principal) (access, error) {
+func (s *Service) authorize(ctx context.Context, tx dal.ReadTransaction, space, credential string, p Principal) (access, error) {
 	a := access{space: space, board: boardKey(space), p: p}
 	value, err := activeActor(ctx, tx, a.board, p.Actor)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Service) authorize(ctx context.Context, tx dal.ReadTransaction, space s
 	if (value.Kind == "human") != p.Browser {
 		return a, ErrDenied
 	}
-	if err := s.authority.VerifyCaller(ctx, tx, space, p, value.Grant); err != nil {
+	if err := s.authority.VerifyCaller(ctx, tx, space, credential, p, value.Grant); err != nil {
 		return a, err
 	}
 	a.actor = value

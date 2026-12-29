@@ -32,7 +32,7 @@ func (a *syntheticAuthority) Authenticate(_ context.Context, space, credential s
 	}
 }
 
-func (a *syntheticAuthority) VerifyCaller(ctx context.Context, tx dal.ReadTransaction, space string, p Principal, grant string) error {
+func (a *syntheticAuthority) VerifyCaller(ctx context.Context, tx dal.ReadTransaction, space, credential string, p Principal, grant string) error {
 	return a.VerifyGrant(ctx, tx, space, p.Actor, grant)
 }
 

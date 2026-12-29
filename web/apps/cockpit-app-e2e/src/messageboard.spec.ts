@@ -31,11 +31,22 @@ for (const width of [1440, 360]) {
     await thread
       .getByRole('button', { name: 'Retry original submission' })
       .click();
+    await expect(
+      page.getByText('The result is uncertain.', { exact: false }),
+    ).toBeVisible();
+    await thread.getByRole('button', { name: 'Check the board' }).click();
+    await thread
+      .getByRole('button', { name: 'Retry original submission' })
+      .click();
     await expect(page.getByText('0 open · 0 blocking')).toBeVisible();
     await expect(thread.getByRole('heading', { name: 'Answer' })).toBeVisible();
-    expect(submissions).toHaveLength(2);
-    expect(submissions.map(({ body }) => body)).toEqual(['Keep', 'Keep']);
-    expect(submissions[0].key).toBe(submissions[1].key);
+    expect(submissions).toHaveLength(3);
+    expect(submissions.map(({ body }) => body)).toEqual([
+      'Keep',
+      'Keep',
+      'Keep',
+    ]);
+    expect(new Set(submissions.map(({ key }) => key)).size).toBe(1);
     await page
       .getByRole('link', { name: 'Questions from this session' })
       .click();
@@ -130,6 +141,11 @@ async function decisionFixture(page: Page) {
         };
         submissions.push(submitted);
         if (submissions.length === 1) return route.abort('connectionreset');
+        if (submissions.length === 2)
+          return route.fulfill({
+            status: 429,
+            json: { error: 'rate_limited' },
+          });
         resolved = true;
         return route.fulfill({
           json: { question: question(), receipt: { id: 'decision' } },
@@ -141,3 +157,63 @@ async function decisionFixture(page: Page) {
   });
   return submissions;
 }
+
+test('MessageBoard clears the list and thread after an access failure on Load more', async ({
+  page,
+}) => {
+  await decisionFixture(page);
+  await page.route('**/v0/cockpit/messageboard/example/pending', (route) =>
+    route.fulfill({
+      json: {
+        nextPage: 'next',
+        counts: { open: 1, blocking: 1 },
+        questions: [
+          {
+            id: 'question-7',
+            body: 'Private question',
+            blocking: true,
+            state: 'pending',
+            at: '2026-12-29T10:00:00Z',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(
+    '**/v0/cockpit/messageboard/example/pending?page=next',
+    (route) => route.fulfill({ status: 403, json: { error: 'denied' } }),
+  );
+  await page.goto('/messageboard?board=example&thread=question-7');
+  await expect(page.getByText('Private question')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Submit decision' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Load more', exact: true }).click();
+  await expect(page.getByText('Access denied.')).toBeVisible();
+  await expect(page.getByText('Private question')).toHaveCount(0);
+  await expect(page.getByText('Keep the alias?')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Submit decision' }),
+  ).toHaveCount(0);
+});
+
+test('MessageBoard clears a private thread when reconciliation is denied', async ({
+  page,
+}) => {
+  await decisionFixture(page);
+  await page.goto('/messageboard?board=example&thread=question-7');
+  const thread = page.getByRole('region', { name: 'Question thread' });
+  await thread.getByRole('radio', { name: 'Keep' }).check();
+  await thread.getByRole('button', { name: 'Submit decision' }).click();
+  await expect(
+    page.getByText('The result is uncertain.', { exact: false }),
+  ).toBeVisible();
+  await page.route(
+    '**/v0/cockpit/messageboard/example/threads/question-7',
+    (route) => route.fulfill({ status: 403, json: { error: 'denied' } }),
+  );
+  await thread.getByRole('button', { name: 'Check the board' }).click();
+  await expect(page.getByText('Access denied.')).toBeVisible();
+  await expect(thread).toHaveCount(0);
+  await expect(page.getByText('Keep the alias?')).toHaveCount(0);
+});
