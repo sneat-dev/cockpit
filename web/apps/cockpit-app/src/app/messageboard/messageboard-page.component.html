@@ -37,8 +37,10 @@
       <button type="button" (click)="refresh()">Refresh</button>
     </nav>
 
-    @if (accessIssue()) {
-      <p role="alert">{{ accessIssue() }}</p>
+    @if (boardAccessIssue()) {
+      <p role="alert">{{ boardAccessIssue() }}</p>
+    } @else if (list.isLoading() || thread.isLoading()) {
+      <p role="status">Checking the board…</p>
     } @else {
       <div class="columns">
         <section aria-label="Questions">

@@ -8,6 +8,7 @@ import {
   inject,
   linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -79,6 +80,10 @@ export class MessageBoardPageComponent {
       const space = this.space();
       const uid = this.uid();
       if (space && uid) this.board.selected.set({ uid, space });
+    });
+    effect(() => {
+      const error = this.resourceAccessError();
+      if (error) untracked(() => this.redactAccessFailure(error));
     });
   }
   protected readonly space = computed(() => {
@@ -227,17 +232,30 @@ export class MessageBoardPageComponent {
   }
 
   protected readonly accessIssue = linkedSignal({
-    source: () => this.space(),
+    source: () => JSON.stringify([this.uid(), this.space()]),
     computation: () => '',
   });
+  private isAccessFailure(error: unknown) {
+    return (
+      error instanceof HttpErrorResponse &&
+      (error.status === 401 ||
+        error.status === 403 ||
+        (error.status === 409 && error.error?.error === 'stale'))
+    );
+  }
+
+  private readonly resourceAccessError = computed(() =>
+    [this.list.error(), this.thread.error()].find((error) =>
+      this.isAccessFailure(error),
+    ),
+  );
+  protected readonly boardAccessIssue = computed(() => {
+    const error = this.resourceAccessError();
+    return error ? boardError(error) : this.accessIssue();
+  });
+
   private redactAccessFailure(error: unknown) {
-    if (
-      !(error instanceof HttpErrorResponse) ||
-      (error.status !== 401 &&
-        error.status !== 403 &&
-        !(error.status === 409 && error.error?.error === 'stale'))
-    )
-      return false;
+    if (!this.isAccessFailure(error)) return false;
     this.listPages.set([]);
     this.threadPages.set([]);
     this.authoritative.set(undefined);
@@ -272,12 +290,20 @@ export class MessageBoardPageComponent {
           : this.board.list(query.space, query.mode, query.session, next)
         ).pipe(timeout(15000)),
       );
-      if (this.query() === query && (!thread || this.selected() === id)) {
+      if (
+        this.query() === query &&
+        this.selected() === id &&
+        !this.boardAccessIssue()
+      ) {
         const pages = thread ? this.threadPages : this.listPages;
         pages.update((current) => [...current, result]);
       }
     } catch (error) {
-      if (this.query() === query && !this.redactAccessFailure(error))
+      if (
+        this.query() === query &&
+        this.selected() === id &&
+        !this.redactAccessFailure(error)
+      )
         this.issue.set(boardError(error));
     } finally {
       this.pageBusy.set(false);
@@ -347,26 +373,16 @@ export class MessageBoardPageComponent {
       if (this.scopeKey() !== key) return;
       if (
         error instanceof HttpErrorResponse &&
-        error.status !== 429 &&
-        error.status >= 400 &&
-        error.status < 500
+        error.status === 409 &&
+        error.error?.question &&
+        error.error.question.state !== 'pending' &&
+        (action === 'answer' || action === 'cancel')
       ) {
         this.clearRequest(key);
-        if (error.status === 409 && error.error?.question) {
-          this.authoritative.set(error.error.question);
-          this.issue.set(
-            'The board already recorded a decision. The current result is shown.',
-          );
-          this.refresh();
-        } else {
-          this.issue.set(
-            error.status === 400
-              ? 'The board rejected this submission.'
-              : boardError(error),
-          );
-          this.redactAccessFailure(error);
-        }
-      } else {
+        this.authoritative.set(error.error.question);
+        this.issue.set('The board already recorded a decision.');
+        this.refresh();
+      } else if (!this.redactAccessFailure(error)) {
         this.issue.set(
           'The result is uncertain. Check the board before retrying.',
         );

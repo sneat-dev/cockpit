@@ -29,6 +29,8 @@ func (s *Service) Mutate(ctx context.Context, space, credential, op, id string, 
 		return Result{}, ErrInvalid
 	}
 	inputDigest := digest(op, id, string(payload))
+	// The approved request namespace survives a grant rotation. An occupied key
+	// can neither start a second request nor disclose the old grant's receipt.
 	requestID := digest(s.deployment, space, p.Actor, in.Key)
 	rawID := make([]byte, 16)
 	rand.Read(rawID)
@@ -52,7 +54,7 @@ func (s *Service) Mutate(ctx context.Context, space, credential, op, id string, 
 			if prior.Operation != "ask" {
 				original, err := read[message](ctx, tx, key(a.board, messages, prior.Result))
 				if err != nil {
-					return ErrDenied
+					return err
 				}
 				rootID = original.Thread
 			}

@@ -439,7 +439,7 @@ func TestWaitRechecksExactCredentialAndRevision(t *testing.T) {
 func TestChangedReceiptAfterGrantRotationDoesNotDiscloseConflict(t *testing.T) {
 	s, _ := setup(t)
 	ctx := t.Context()
-	ask(t, s, "ask")
+	old := ask(t, s, "ask")
 	err := s.db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		k := key(boardKey("example"), actors, "agent")
 		current, err := read[actor](ctx, tx, k)
@@ -456,5 +456,28 @@ func TestChangedReceiptAfterGrantRotationDoesNotDiscloseConflict(t *testing.T) {
 	r, err := s.Mutate(ctx, "example", "boundAgent", "ask", "", Input{Key: "ask", Body: "Changed", Assignee: "mira"})
 	if !errors.Is(err, ErrDenied) || r.Receipt != nil || r.Question != nil {
 		t.Fatal(r, err)
+	}
+	fresh := ask(t, s, "fresh")
+	if fresh.Question.ID == old.Question.ID || fresh.Receipt.Replay {
+		t.Fatalf("new key did not create an independent question: %+v", fresh)
+	}
+
+}
+
+func TestUnknownPriorPostStorageFailureStaysUnavailable(t *testing.T) {
+	s, _ := setup(t)
+	ctx := t.Context()
+	id := ask(t, s, "ask").Question.ID
+	in := Input{Key: "reply", Body: "Any consumers?"}
+	written, err := s.Mutate(ctx, "example", "reviewBrowser", "reply", id, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.db = interruptedDB{DB: s.db, match: func(op string, k *record.Key) bool {
+		return op == "get" && k.Collection() == messages && k.ID == written.Receipt.ID
+	}}
+	got, err := s.Mutate(ctx, "example", "reviewBrowser", "reply", id, in)
+	if !errors.Is(err, errFixtureStorage) || got.Question != nil || got.Receipt != nil {
+		t.Fatal(got, err)
 	}
 }

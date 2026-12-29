@@ -217,3 +217,135 @@ test('MessageBoard clears a private thread when reconciliation is denied', async
   await expect(thread).toHaveCount(0);
   await expect(page.getByText('Keep the alias?')).toHaveCount(0);
 });
+
+test('MessageBoard redacts both panels on ordinary list denial', async ({
+  page,
+}) => {
+  await decisionFixture(page);
+  await page.goto('/messageboard?board=example&thread=question-7');
+  const thread = page.getByRole('region', { name: 'Question thread' });
+  await expect(
+    thread.getByRole('button', { name: 'Submit decision' }),
+  ).toBeVisible();
+  await page.route('**/v0/cockpit/messageboard/example/pending', (route) =>
+    route.fulfill({ status: 403, json: { error: 'denied' } }),
+  );
+  let release = () => {
+    /* Wait for the delayed thread request. */
+  };
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/v0/cockpit/messageboard/example/threads/question-7',
+    async (route) => {
+      await delayed;
+      await route.fulfill({
+        json: {
+          question: {
+            id: 'question-7',
+            body: 'Delayed private text',
+            canAnswer: true,
+          },
+        },
+      });
+    },
+  );
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Access denied.')).toBeVisible();
+  await expect(thread).toHaveCount(0);
+  await expect(page.getByText('Keep the alias?', { exact: true })).toHaveCount(
+    0,
+  );
+  release();
+  await expect(page.getByText('Access denied.')).toBeVisible();
+  await expect(page.getByText('Delayed private text')).toHaveCount(0);
+});
+
+test('MessageBoard retains its uncertain key when a retry is denied', async ({
+  page,
+}) => {
+  const submitted = await decisionFixture(page);
+  await page.goto('/messageboard?board=example&thread=question-7');
+  const thread = page.getByRole('region', { name: 'Question thread' });
+  await thread.getByRole('radio', { name: 'Keep' }).check();
+  await thread.getByRole('button', { name: 'Submit decision' }).click();
+  await expect(
+    page.getByText('The result is uncertain.', { exact: false }),
+  ).toBeVisible();
+  const retried: string[] = [];
+  await page.route(
+    '**/v0/cockpit/messageboard/example/threads/question-7/answer',
+    (route) => {
+      retried.push((route.request().postDataJSON() as { key: string }).key);
+      return route.fulfill({ status: 403, json: { error: 'denied' } });
+    },
+  );
+  await thread.getByRole('button', { name: 'Check the board' }).click();
+  await thread
+    .getByRole('button', { name: 'Retry original submission' })
+    .click();
+  await expect(page.getByText('Access denied.')).toBeVisible();
+  await expect(thread).toHaveCount(0);
+  const saved = await page.evaluate(() =>
+    Object.keys(sessionStorage)
+      .filter((key) => key.startsWith('cockpit.messageboard.request.'))
+      .map(
+        (key) =>
+          (JSON.parse(sessionStorage.getItem(key) ?? '{}') as { key?: string })
+            .key,
+      ),
+  );
+  expect(retried).toEqual([submitted[0].key]);
+  expect(saved).toEqual(retried);
+});
+
+test('MessageBoard ignores a delayed pagination denial after changing threads', async ({
+  page,
+}) => {
+  const first = {
+    id: 'one',
+    body: 'First question',
+    state: 'pending',
+    at: '2026-12-29T10:00:00Z',
+  };
+  const second = { ...first, id: 'two', body: 'Second question' };
+  await page.route('**/v0/cockpit/spaces', (route) =>
+    route.fulfill({
+      json: { spaces: [{ id: 'example', title: 'Pilot space' }] },
+    }),
+  );
+  await page.route('**/v0/cockpit/messageboard/example/pending', (route) =>
+    route.fulfill({ json: { questions: [first, second] } }),
+  );
+  await page.route('**/v0/cockpit/messageboard/example/threads/one', (route) =>
+    route.fulfill({ json: { question: first, nextPage: 'next' } }),
+  );
+  await page.route('**/v0/cockpit/messageboard/example/threads/two', (route) =>
+    route.fulfill({ json: { question: second } }),
+  );
+  let release = () => {
+    /* Wait for pagination. */
+  };
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/v0/cockpit/messageboard/example/threads/one?page=next',
+    async (route) => {
+      await delayed;
+      await route.fulfill({ status: 403, json: { error: 'denied' } });
+    },
+  );
+  await page.goto('/messageboard?board=example&thread=one');
+  await page.getByRole('button', { name: 'Load earlier entries' }).click();
+  await page.getByRole('link', { name: /Second question/ }).click();
+  const thread = page.getByRole('region', { name: 'Question thread' });
+  await expect(thread.getByText('Second question')).toBeVisible();
+  const denial = page.waitForResponse(
+    '**/v0/cockpit/messageboard/example/threads/one?page=next',
+  );
+  release();
+  await denial;
+  await expect(thread.getByText('Second question')).toBeVisible();
+});
