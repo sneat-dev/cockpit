@@ -246,6 +246,8 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
   });
 
   const LIMIT = 'GitHub rate limit reached. Resets at 14:05 (in 12 min).';
+  const NO_TIME =
+    'GitHub rate limit reached. Try again after the limit resets.';
 
   function scan(github: object, onProgress?: (u: ScanProgressUpdate) => void) {
     TestBed.configureTestingModule({
@@ -304,18 +306,25 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
 
   it('stops at the GitHub limit, reports the reset, and counts every unread repository', async () => {
     const repoList = Array.from({ length: 12 }, (_, i) => makeRepo(`r-${i}`));
+    let finishFirst: () => void = () => undefined;
+    const firstIsRead = new Promise<void>((resolve) => (finishFirst = resolve));
     const branches = vi.fn(async (_owner: string, name: string) => {
-      if (name !== 'r-0') throw new Error(LIMIT);
-      return branchRows(name);
+      if (name === 'r-0') return branchRows(name);
+      await firstIsRead;
+      throw new Error(LIMIT);
     });
-    const analysis = await scan({
-      repos: vi.fn().mockResolvedValue({ rows: repoList, more: false }),
-      branches,
-      readTree: vi.fn().mockResolvedValue({ tree: [{ path: 'README.md' }] }),
-      readTextFile: vi.fn(),
-    });
+    const analysis = await scan(
+      {
+        repos: vi.fn().mockResolvedValue({ rows: repoList, more: false }),
+        branches,
+        readTree: vi.fn().mockResolvedValue({ tree: [{ path: 'README.md' }] }),
+        readTextFile: vi.fn(),
+      },
+      () => finishFirst(),
+    );
 
-    expect(branches.mock.calls.length).toBeLessThanOrEqual(SCAN_CONCURRENCY);
+    // The complete repository, and those in flight when the limit was hit.
+    expect(branches).toHaveBeenCalledTimes(1 + SCAN_CONCURRENCY);
     expect(analysis.limitMessage).toBe(LIMIT);
     expect(analysis.stats.scannedRepos).toBe(1);
     expect(analysis.unreadRepos).toEqual(
@@ -324,11 +333,15 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
   });
 
   it.each([
-    ['branch list', 'readTree'],
-    ['file tree', 'readTextFile'],
+    ['branch list', 'after the limit', 'readTree'],
+    ['branch list', 'with the limit', 'readTree'],
+    ['branch list', 'just before the limit', 'readTree'],
+    ['file tree', 'after the limit', 'readTextFile'],
+    ['file tree', 'with the limit', 'readTextFile'],
+    ['file tree', 'just before the limit', 'readTextFile'],
   ] as const)(
-    'asks for nothing more when the limit is hit while another %s is on its way',
-    async (_, next) => {
+    'asks for nothing more when another %s arrives %s',
+    async (_, order, next) => {
       const gates = new Map<string, (value: unknown) => void>();
       const wait = (key: string) =>
         new Promise<unknown>((resolve) => gates.set(key, resolve));
@@ -362,9 +375,13 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
         expect(scanned).toEqual([1]);
       });
       const before = github[next].mock.calls.length;
+      const answer = () =>
+        gates.get('slow')?.(next === 'readTree' ? branchRows('slow') : tree);
+      if (order === 'just before the limit') answer();
       hitLimit(new Error(LIMIT));
-      await vi.waitFor(() => expect(scanned).toEqual([1, 2]));
-      gates.get('slow')?.(next === 'readTree' ? branchRows('slow') : tree);
+      if (order === 'after the limit')
+        await vi.waitFor(() => expect(scanned).toEqual([1, 2]));
+      answer();
 
       const analysis = await result;
       expect(github[next].mock.calls.length).toBe(before);
@@ -410,4 +427,77 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
       localStorage.clear();
     }
   });
+
+  it.each([
+    ['keeps the known reset time', [LIMIT, NO_TIME], LIMIT],
+    ['takes a reset time that arrives later', [NO_TIME, LIMIT], LIMIT],
+  ])('%s when several limit answers differ', async (_, messages, expected) => {
+    const rejects: ((error: Error) => void)[] = [];
+    const result = scan({
+      repos: vi.fn().mockResolvedValue({
+        rows: [makeRepo('a'), makeRepo('b')],
+        more: false,
+      }),
+      branches: vi.fn(
+        () => new Promise((_resolve, reject) => rejects.push(reject)),
+      ),
+    });
+    await vi.waitFor(() => expect(rejects).toHaveLength(2));
+    messages.forEach((message, i) => rejects[i](new Error(message)));
+    expect((await result).limitMessage).toBe(expected);
+  });
+
+  it.each([
+    ['a filled', ['a', 'b']],
+    ['an empty', []],
+  ])(
+    'reports the limit on the repository list and reads nothing from %s cached list',
+    async (_, names) => {
+      localStorage.clear();
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: Date.parse('2026-12-30T12:00:00Z'),
+      });
+      const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify(
+            names.map((name) => ({ ...makeRepo(name), private: false })),
+          ),
+        ),
+      );
+      vi.stubGlobal('fetch', transport);
+      try {
+        TestBed.configureTestingModule({
+          providers: [
+            OnboardingDiscoveryService,
+            GitHubAuditService,
+            { provide: CockpitAuthService, useValue: { user: signal(null) } },
+          ],
+        });
+        await TestBed.inject(GitHubAuditService).repos(account, 1);
+        vi.setSystemTime(Date.parse('2026-12-30T12:11:00Z'));
+        transport.mockImplementation(
+          async () =>
+            new Response(null, {
+              status: 403,
+              headers: { 'retry-after': '120' },
+            }),
+        );
+
+        const analysis = await TestBed.inject(
+          OnboardingDiscoveryService,
+        ).scanAccount(account);
+        expect(transport).toHaveBeenCalledTimes(2);
+        expect(analysis.limitMessage).toContain('(in 2 min)');
+        expect(analysis.unreadRepos).toEqual(
+          names.map((name) => `sneat-dev/${name}`),
+        );
+        expect(analysis.stats.scannedRepos).toBe(0);
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        localStorage.clear();
+      }
+    },
+  );
 });

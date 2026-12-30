@@ -183,7 +183,11 @@ project:
     expect(detectEcosystemMarkers(['go.mod']).manifests).toEqual(['go.mod']);
   });
 
-  it('leaves an unread repository out of the project that declares it', () => {
+  it.each([
+    'Acme/Unread',
+    'https://github.com/acme/unread',
+    'github.com/acme/unread.git',
+  ])('leaves %s out of the project that declares it when it is unread', (repo) => {
     const declaring: DiscoveredRepo = {
       owner: 'acme',
       name: 'hub',
@@ -194,14 +198,27 @@ project:
       pushedAt: '2026-12-06T00:00:00Z',
       branches: [{ name: 'main', isDefault: true, protected: true }],
       treePaths: ['specscore.yaml'],
-      specscoreYaml:
-        'project:\n  id: hub\n  repositories:\n    - repo: Acme/Unread\n    - repo: acme/elsewhere\n',
+      specscoreYaml: `project:
+  id: hub
+  repositories:
+    - repo: ${repo}
+    - https://github.com/acme/app
+    - https://example.com/acme/elsewhere
+`,
     };
-    const result = analyzeDiscoveredFleet([declaring], {
+    const app: DiscoveredRepo = {
+      ...declaring,
+      name: 'app',
+      fullName: 'acme/app',
+      treePaths: [],
+      specscoreYaml: undefined,
+    };
+    const result = analyzeDiscoveredFleet([declaring, app], {
       unreadRepos: ['acme/unread'],
     });
+    // One identity also keeps 'acme/app' out of a second, inferred project.
     expect(result.projects.map((p) => p.repositories)).toEqual([
-      ['acme/elsewhere', 'acme/hub'],
+      ['acme/app', 'acme/hub', 'https://example.com/acme/elsewhere'],
     ]);
   });
 });

@@ -622,6 +622,18 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     }
   });
 
+  it('warns and shows unknown totals when the limit left no repository list', async () => {
+    const limitMessage =
+      'GitHub rate limit reached. Resets at 14:05 (in 12 min).';
+    const { find } = await render({ analysis: emptyAnalysis({ limitMessage }) });
+    const note = find('[data-testid="unread-repositories"]').textContent;
+    expect(note).toContain(limitMessage);
+    expect(note).toContain('The current list of repositories could not be read');
+    expect(note).not.toContain('0 of 0');
+    const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
+    expect(stats.match(/Unknown/g)).toHaveLength(3);
+  });
+
   it('keeps the totals of the repositories that were read and names the rest', async () => {
     const { find } = await render({
       analysis: emptyAnalysis({ unreadRepos: ['alex/b'] }, 3),

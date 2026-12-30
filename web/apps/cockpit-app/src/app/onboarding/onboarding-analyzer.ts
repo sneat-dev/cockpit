@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml';
+import { parseGitHubTarget } from '../explore/github-target';
 import { CodeGrapherTarget, findCodeGrapherFiles } from './codegrapher-preview';
 import { DataTugTarget, findDataTugProjectFile } from './datatug-preview';
 import { RehearseTarget, findRehearseScenarioFiles } from './rehearse-preview';
@@ -118,6 +119,16 @@ const DEFAULT_IGNORED_BRANCHES = new Set([
   'gh-pages',
 ]);
 
+/** Gives `owner/repo` for a GitHub URL, and any other value unchanged. */
+function repositoryIdentity(value: string): string {
+  try {
+    const { key } = parseGitHubTarget(value);
+    return 'owner' in key ? `${key.owner}/${key.repo}` : value;
+  } catch {
+    return value;
+  }
+}
+
 export function parseSpecscoreProject(
   yamlText?: string,
 ): SpecscoreProjectConfig | null {
@@ -132,11 +143,11 @@ export function parseSpecscoreProject(
     const repositories: string[] = [];
     for (const entry of rawRepos) {
       if (typeof entry === 'string' && entry.trim()) {
-        repositories.push(entry.trim());
+        repositories.push(repositoryIdentity(entry.trim()));
       } else if (entry && typeof entry === 'object') {
         const repoVal = (entry as Record<string, unknown>)['repo'];
         if (typeof repoVal === 'string' && repoVal.trim()) {
-          repositories.push(repoVal.trim());
+          repositories.push(repositoryIdentity(repoVal.trim()));
         }
       }
     }

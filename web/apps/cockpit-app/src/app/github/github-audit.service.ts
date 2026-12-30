@@ -37,6 +37,8 @@ export interface RepoTree {
 export interface Results<T> {
   rows: T[];
   more: boolean;
+  /** Set when GitHub's rate limit refused the read and `rows` are cached ones. */
+  limitMessage?: string;
 }
 
 const API = 'https://api.github.com';
@@ -273,7 +275,7 @@ async function pageOf<T>(
     return result;
   } catch (err) {
     if (cached && err instanceof Error && /rate limit/i.test(err.message)) {
-      return cached.data;
+      return { ...cached.data, limitMessage: err.message };
     }
     throw err;
   }

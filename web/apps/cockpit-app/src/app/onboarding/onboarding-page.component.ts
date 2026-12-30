@@ -184,9 +184,19 @@ export class OnboardingPageComponent {
   protected readonly nothingRead = computed(() => {
     const data = this.analysis();
     return (
-      !!data && data.stats.scannedRepos === 0 && data.unreadRepos.length > 0
+      !!data &&
+      data.stats.scannedRepos === 0 &&
+      (data.unreadRepos.length > 0 || !!data.limitMessage)
     );
   });
+
+  /** GitHub's limit left not even a cached repository to name. */
+  protected readonly nothingListed = computed(
+    () =>
+      this.nothingRead() &&
+      !this.analysis()?.unreadRepos.length &&
+      !this.analysis()?.stats.skippedArchivedRepos,
+  );
 
   protected readonly scanPercent = computed(() => {
     const progress = this.scanProgress();

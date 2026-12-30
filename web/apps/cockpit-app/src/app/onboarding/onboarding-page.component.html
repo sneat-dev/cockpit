@@ -110,17 +110,21 @@
       @if (analysisResource.error()) {
         <p class="error-note" role="alert">{{ analysisResource.error()?.message }}</p>
       } @else if (analysis(); as report) {
-        @if (report.unreadRepos.length > 0) {
+        @if (report.unreadRepos.length > 0 || report.limitMessage) {
           <div class="unread-note" role="status" data-testid="unread-repositories">
             @if (report.limitMessage; as limit) {
               <p><strong>The scan stopped.</strong> {{ limit }}</p>
             }
-            <p>
-              {{ report.unreadRepos.length }} of
-              {{ scanProgress()?.total ?? report.stats.scannedRepos + report.unreadRepos.length }}
-              repositories could not be read. They are unknown, and the totals and suggestions leave them out:
-              {{ report.unreadRepos.join(', ') }}.
-            </p>
+            @if (report.unreadRepos.length > 0) {
+              <p>
+                {{ report.unreadRepos.length }} of
+                {{ scanProgress()?.total ?? report.stats.scannedRepos + report.unreadRepos.length }}
+                repositories could not be read. They are unknown, and the totals and suggestions leave them out:
+                {{ report.unreadRepos.join(', ') }}.
+              </p>
+            } @else {
+              <p>The current list of repositories could not be read, so the totals are unknown.</p>
+            }
           </div>
         }
         <section class="stats-grid" aria-labelledby="stats-heading" data-testid="fleet-stats">
@@ -142,7 +146,9 @@
             <span class="stat-label">SpecsCore coverage</span>
           </div>
           <div class="stat-card">
-            <span class="stat-value">{{ report.stats.skippedArchivedRepos }}</span>
+            <span class="stat-value">{{
+              nothingListed() ? 'Unknown' : report.stats.skippedArchivedRepos
+            }}</span>
             <span class="stat-label">Archived skipped</span>
           </div>
         </section>

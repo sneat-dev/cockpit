@@ -242,6 +242,12 @@ describe('GitHub audit access', () => {
       true,
     );
     expect(fourth.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(fourth.limitMessage).toContain('GitHub rate limit reached.');
+
+    // The limit belongs to that one answer. It is not stored with the rows.
+    const fifth = await api.repos({ login: 'alex', type: 'User' }, 1);
+    expect(fifth.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(fifth.limitMessage).toBeUndefined();
   });
 
   it.each([
