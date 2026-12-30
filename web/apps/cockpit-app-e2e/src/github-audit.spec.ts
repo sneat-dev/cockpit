@@ -36,6 +36,9 @@ test('GitHub-linked user audits public branches and switches organization withou
   const unexpected: string[] = [];
   const organizationHeaders: string[] = [];
   let compareAttempts = 0;
+  await page.route('**/v0/cockpit/github/installations', (route) =>
+    route.fulfill({ json: { configured: false, installations: [] } }),
+  );
   await page.route('https://api.github.com/**', async (route) => {
     const req = route.request(),
       url = new URL(req.url());
@@ -336,6 +339,8 @@ test('restores the requested audit after Sneat sign-in', async ({ page }) => {
     }),
   );
   await page.goto('/');
+  // The header is there first, and the end of a navigation closes its menu.
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await page.getByTestId('account-menu-button').click();
   await page.getByTestId('sign-out-button').click();
   await expect(page).toHaveURL(/\/login/);

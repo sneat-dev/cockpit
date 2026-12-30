@@ -11,6 +11,8 @@ export class PortfolioFocus {
     () => this.drafts().get(this.root()) ?? this.selected()?.items ?? [],
   );
   readonly dirty = computed(() => this.drafts().has(this.root()));
+  /** Whether any source has a draft order, also one that is not selected. */
+  readonly unsaved = computed(() => this.drafts().size > 0);
   readonly rank = computed(
     () => new Map(this.order().map((ref, i) => [ref, i + 1])),
   );

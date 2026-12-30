@@ -9,7 +9,12 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink } from '@angular/router';
+import {
+  NavigationEnd,
+  NavigationStart,
+  Router,
+  RouterLink,
+} from '@angular/router';
 import { IonRouterOutlet } from '@ionic/angular/ion-router-outlet';
 import { filter, map, tap } from 'rxjs';
 import {
@@ -46,10 +51,13 @@ export class CockpitHeaderComponent {
 
   private readonly url = toSignal(
     this.router.events.pipe(
+      // Not at the end: the page that is left can ask a question before.
+      tap((event) => {
+        if (event instanceof NavigationStart) this.closeMenu();
+      }),
       filter((event) => event instanceof NavigationEnd),
       map((event) => event.urlAfterRedirects),
       tap((url) => {
-        this.closeMenu();
         if (url.split(/[?#]/, 1)[0] !== '/repositories') this.query.set('');
       }),
     ),

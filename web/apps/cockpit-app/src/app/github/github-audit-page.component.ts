@@ -143,6 +143,10 @@ export class GitHubAuditPageComponent {
     loader: ({ params, abortSignal }) =>
       this.githubApp.listRepositories(params.uid, abortSignal),
   });
+  protected retryApp() {
+    if (this.appInstallations.error()) this.appInstallations.reload();
+    else this.appRepos.reload();
+  }
   protected readonly privateAccess = computed(() => {
     const data = this.appRepos.hasValue() ? this.appRepos.value() : null;
     return data?.repositories.some((repo) => repo.private === true)

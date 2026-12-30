@@ -3,6 +3,7 @@ import { Route, Router } from '@angular/router';
 import { authRoutes } from '@sneat/auth-ui';
 import { CockpitAuthService } from './auth/cockpit-auth.service';
 import { cockpitAuthGuard } from './auth/cockpit-auth.guard';
+import type { PortfolioPage } from './portfolio/portfolio.page';
 
 import {
   normalizeRepositoryPath,
@@ -39,6 +40,7 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'portfolio',
+    canDeactivate: [(page: PortfolioPage) => page.canLeave()],
     loadComponent: () => import('./portfolio/portfolio.page').then((m) => m.PortfolioPage),
     title: `Portfolio · ${cockpitTitle}`,
   },

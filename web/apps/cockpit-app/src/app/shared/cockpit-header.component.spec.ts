@@ -111,6 +111,35 @@ describe('Cockpit application header', () => {
     expect(nav).toHaveBeenCalledWith(['/login'], { replaceUrl: true });
   });
 
+  it('closes the account menu when a navigation starts, also while the page still asks', async () => {
+    const { fixture, host, router } = setup();
+    // The page that is left can hold the navigation back.
+    router.resetConfig([
+      {
+        path: 'profile',
+        canActivate: [() => new Promise<boolean>(() => undefined)],
+        children: [],
+      },
+      { path: 'sessions', children: [] },
+    ]);
+    fixture.detectChanges();
+    const menu = host.querySelector('details');
+    if (!menu) throw new Error('Missing account menu');
+    menu.open = true;
+    menu.querySelector<HTMLElement>('.menu-panel')?.click();
+    expect(menu.open).toBe(true);
+    menu.querySelector<HTMLElement>('[data-testid="profile-link"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(router.url).toBe('/');
+    expect(menu.open).toBe(false);
+
+    // A menu that opens while the first page still loads stays open.
+    const loaded = router.navigateByUrl('/sessions');
+    menu.open = true;
+    await loaded;
+    expect(menu.open).toBe(true);
+  });
+
   it('offers login on a public deep link and returns a direct entry to the Cockpit root', async () => {
     const { fixture, host, router, outlet, auth } = setup();
     await router.navigateByUrl('/repo/github.com/example/repo?commit=abc');

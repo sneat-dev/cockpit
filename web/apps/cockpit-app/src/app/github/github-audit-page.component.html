@@ -22,18 +22,36 @@
       [installationIds]="unverifiedInstallationIds()"
       [linkingOn]="linkingOn()"
     />
+    @if (appInstallations.error() || appRepos.error()) {
+      <div class="inline-notice inline-error" role="alert">
+        <span>
+          Could not check the Sneat.dev GitHub App. Private repositories may be
+          missing.
+        </span>
+        <button type="button" class="secondary-btn" (click)="retryApp()">
+          Retry
+        </button>
+      </div>
+    }
     @let canManageNames =
       directoryVisible() &&
       previews.scope() &&
       (previews.current() || privateAccess());
-    @if (account() || canManageNames) {
+    @let showAppStatus = account() && !appInstallations.error();
+    @if (showAppStatus || canManageNames) {
       <details class="access">
         <summary>GitHub access &amp; settings</summary>
-        @if (account()) {
-          <cockpit-github-app-install-card
-            [compact]="true"
-            [installations]="linkedInstallations()"
-          />
+        @if (showAppStatus) {
+          @if (appInstallations.hasValue()) {
+            <cockpit-github-app-install-card
+              [compact]="true"
+              [installations]="linkedInstallations()"
+            />
+          } @else {
+            <p class="status-note" role="status">
+              Checking the Sneat.dev GitHub App…
+            </p>
+          }
         }
         @if (canManageNames) {
           <div class="preview-choice">

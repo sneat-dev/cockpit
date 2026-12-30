@@ -1,4 +1,5 @@
 import { downloadReview } from './download';
+import { Location } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,7 +10,9 @@ import {
   Injector,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { IonReorder } from '@ionic/angular/ion-reorder';
 import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
@@ -26,7 +29,16 @@ import { GitHubAppService } from '../github/github-app.service';
 import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
-import { RouterLink } from '@angular/router';
+import { LeaveDialogComponent } from './leave-dialog.component';
+import {
+  NavigationCancel,
+  NavigationCancellationCode,
+  NavigationEnd,
+  NavigationError,
+  NavigationSkipped,
+  Router,
+  RouterLink,
+} from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import {
   actions,
@@ -60,6 +72,7 @@ type Filter = (typeof filters)[number];
   selector: 'cockpit-portfolio',
   imports: [
     DetailPaneDirective,
+    LeaveDialogComponent,
     IonReorder,
     IonReorderGroup,
     IonContent,
@@ -270,8 +283,69 @@ export class PortfolioPage {
     this.confirmation.set(null);
     action?.run();
   }
+  /** What "Stage decision" stores for the open item. */
+  private readonly edit = computed<Review | undefined>(() => {
+    const role = this.responsibility(),
+      action = this.action();
+    if (role === 'Unconfirmed') return undefined;
+    if (role === 'Excluded') return { role };
+    return {
+      role,
+      decision: action ? { action, reason: this.reason().trim() } : undefined,
+      intent: this.intent() || undefined,
+    };
+  });
+  private readonly edited = computed(() => {
+    const item = this.selected();
+    return (
+      !!item &&
+      JSON.stringify(this.edit()) !==
+        JSON.stringify(this.reviews().get(item.id))
+    );
+  });
+  private readonly unsaved = computed(
+    () => this.focus.unsaved() || this.reviews().size > 0 || this.edited(),
+  );
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  private readonly leaveDialog = viewChild(LeaveDialogComponent);
+  /** The user agreed to leave, and that navigation has not ended yet. */
+  private agreed = false;
+  /** Used by the route guard, because leaving clears what is not saved. */
+  async canLeave(): Promise<boolean> {
+    if (!this.unsaved() || this.agreed) return true;
+    const asked = this.router.currentNavigation();
+    const leave = !!(await this.leaveDialog()?.ask());
+    // The answer can also come from a newer navigation that replaced this one.
+    if (asked?.id !== this.router.currentNavigation()?.id) return false;
+    this.agreed = leave;
+    // An entry that was left before its page had opened has no number. The
+    // router cannot undo a Back to it, so this page gets an entry after it.
+    if (!leave && asked?.trigger === 'popstate' && !this.location.getState())
+      this.location.go(this.router.url, '', this.state);
+    return leave;
+  }
+  private state: unknown;
+  private watchNavigation() {
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      const ended =
+        event instanceof NavigationEnd ||
+        event instanceof NavigationError ||
+        event instanceof NavigationSkipped ||
+        // A redirect, such as to Log in, goes on with the same answer.
+        (event instanceof NavigationCancel &&
+          event.code !== NavigationCancellationCode.Redirect);
+      if (!ended) return;
+      this.agreed = false;
+      this.leaveDialog()?.answer(false);
+    });
+  }
+  /** A navigation closes the pane before the guard has asked. */
+  protected closeDetails() {
+    if (!this.router.currentNavigation()) this.resetSelection();
+  }
   private withDiscard(run: () => void, disconnect = false) {
-    const dirty = this.focus.dirty() || this.reviews().size;
+    const dirty = this.unsaved();
     if (!dirty && !disconnect) return run();
     this.confirmation.set({
       question:
@@ -406,6 +480,7 @@ export class PortfolioPage {
     }
   }
   constructor() {
+    this.watchNavigation();
     let previous: { uid: string; githubId?: string } | null = null;
     effect(() => {
       const current =
@@ -436,6 +511,12 @@ export class PortfolioPage {
       }
       previous = current;
     });
+    effect((onCleanup) => {
+      if (!this.unsaved()) return;
+      const ask = (event: Event) => event.preventDefault();
+      window.addEventListener('beforeunload', ask);
+      onCleanup(() => window.removeEventListener('beforeunload', ask));
+    });
     inject(DestroyRef).onDestroy(() => this.clear());
   }
   protected async signIn() {
@@ -454,6 +535,7 @@ export class PortfolioPage {
   }
   ionViewWillEnter() {
     this.visible.set(true);
+    this.state = this.location.getState();
   }
   ionViewWillLeave() {
     this.visible.set(false);
@@ -609,25 +691,19 @@ export class PortfolioPage {
   }
   protected save(i: Item) {
     if (this.selected() !== i) return;
-    const role = this.responsibility(),
-      action = this.action(),
-      reason = this.reason().trim();
-    if (role !== 'Excluded' && action && !reason) return;
+    const edit = this.edit();
+    if (edit?.decision && !edit.decision.reason) return;
     const next = new Map(this.reviews());
-    if (role === 'Unconfirmed') next.delete(i.id);
-    else if (role === 'Excluded') next.set(i.id, { role });
-    else
-      next.set(i.id, {
-        role,
-        decision: action ? { action, reason } : undefined,
-        intent: this.intent() || undefined,
-      });
+    if (edit) next.set(i.id, edit);
+    else next.delete(i.id);
     this.reviews.set(next);
     this.resetSelection();
   }
   protected clear() {
     this.resetCloud();
     this.clearInventory();
+    // Nothing is left to ask about, for example after a sign-out.
+    this.leaveDialog()?.answer(true);
   }
   private clearInventory() {
     this.active?.abort();

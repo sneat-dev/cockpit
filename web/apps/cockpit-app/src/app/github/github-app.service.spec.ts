@@ -36,18 +36,40 @@ describe('GitHubAppService', () => {
     return TestBed.inject(GitHubAppService);
   }
 
-  it('falls back cleanly when installations endpoint returns 503', async () => {
+  const failures: [string, () => Promise<Response>][] = [
+    ['an error response', async () => new Response('{}', { status: 503 })],
+    ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a response that is not JSON', async () => new Response('<html>')],
+  ];
+
+  it.each(failures)(
+    'reports a failed read instead of an empty list after %s',
+    async (_, respond) => {
+      const svc = setup();
+      vi.spyOn(globalThis, 'fetch').mockImplementation(respond);
+      await expect(svc.listInstallations('user-1')).rejects.toThrow(
+        'Could not check the Sneat.dev GitHub App',
+      );
+      await expect(svc.listRepositories('user-1')).rejects.toThrow(
+        'Could not check the Sneat.dev GitHub App',
+      );
+    },
+  );
+
+  it('keeps an empty answer that succeeded empty', async () => {
     const svc = setup();
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ error: 'github_app_not_configured' }), {
-        status: 503,
-      }),
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ configured: true, installations: [], repositories: [] }),
     );
-    const result = await svc.listInstallations('user-1');
-    expect(result).toEqual({
-      configured: false,
-      available: false,
+    expect(await svc.listInstallations('user-1')).toEqual({
+      configured: true,
       installations: [],
+      oauthClientId: undefined,
+      unverifiedInstallationIds: [],
+    });
+    expect(await svc.listRepositories('user-1')).toEqual({
+      installations: [],
+      repositories: [],
     });
   });
 

@@ -131,7 +131,16 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
     reason: 'Useful tutorial',
     renewalIntent: 'Let expire',
   });
-  await page.getByRole('link', { name: 'Machines', exact: true }).click();
+  const machines = page.getByRole('link', { name: 'Machines', exact: true });
+  await machines.click();
+  const prompt = page.getByRole('dialog', { name: 'Leave Portfolio?' });
+  await expect(prompt).toContainText('Unsaved portfolio changes');
+  await prompt.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/\/portfolio$/);
+  await expect(button(/Review drafts/)).toBeVisible();
+  await machines.click();
+  await prompt.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page).toHaveURL(/\/machines$/);
   await page.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await expect(button(/Choose folder/)).toBeVisible();
   await expect(button(/Review drafts/)).toHaveCount(0);
@@ -224,3 +233,170 @@ test('reorders the shared focus list by dragging and using buttons, then exports
   await button('Clear session').click();
   await expect(handles).toHaveCount(0);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+])
+  test(`an edit survives a cancelled leave at ${viewport.width}`, async ({
+    page,
+  }) => {
+    const phone = viewport.width < 900;
+    await page.setViewportSize(viewport);
+    // Not every browser has this API, so nothing may depend on it.
+    await page.addInitScript(() =>
+      Object.defineProperty(window, 'navigation', { value: undefined }),
+    );
+    await page.addInitScript(() => {
+      const f = (name: string, text: string) => ({
+        name,
+        kind: 'file',
+        getFile: async () => new File([text], name),
+      });
+      const d = (name: string, ...entries: unknown[]) => ({
+        name,
+        kind: 'directory',
+        async *values() {
+          yield* entries;
+        },
+      });
+      const records = d(
+        '$records',
+        f('alpha.yaml', 'name: Alpha'),
+        f('beta.yaml', 'name: Beta'),
+      );
+      Object.assign(window, {
+        showDirectoryPicker: async () =>
+          d(
+            'sample',
+            d('.git'),
+            d(
+              'portfolio',
+              f('focus.yaml', 'items: [product/alpha, product/beta]'),
+              d('products', records),
+            ),
+          ),
+      });
+    });
+    const link = (name: string) =>
+      page.getByRole('link', { name, exact: true });
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    const prompt = page.getByRole('dialog', { name: 'Leave Portfolio?' });
+    // Resolves when the router has seen the change, so that the question that
+    // is open is the one for this step.
+    const go = (steps: number) =>
+      page.evaluate(
+        (steps) =>
+          new Promise<void>((done) => {
+            addEventListener('popstate', () => setTimeout(done), {
+              once: true,
+            });
+            history.go(steps);
+          }),
+        steps,
+      );
+    await page.goto('/repositories');
+    // The router numbers an entry when its page has opened.
+    await expect(
+      page.getByRole('heading', { name: 'Repositories', exact: true }),
+    ).toBeVisible();
+    await link('Machines').click();
+    await expect(page).toHaveURL(/\/machines$/);
+    if (phone) {
+      // An open detail has an entry that the router does not know, and the next
+      // page takes its place. The detail covers the header, so no real click.
+      await button('Summary').click();
+      await expect
+        .poll(() => page.evaluate(() => !!history.state?.cockpitPane))
+        .toBe(true);
+      await page
+        .locator('nav a', { hasText: 'Portfolio' })
+        .dispatchEvent('click');
+    } else await link('Portfolio').click();
+    await button('Choose folder').click();
+    await button('Move Beta up').click();
+
+    // Every Back asks: the question itself adds nothing to the history.
+    for (let i = 0; i < 2; i++) {
+      await go(-1);
+      await expect(prompt).toBeVisible();
+      await expect(
+        prompt.getByRole('button', { name: 'Cancel' }),
+      ).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(prompt).toBeHidden();
+      await expect(page).toHaveURL(/\/portfolio$/);
+      await expect(button('Undo changes')).toBeVisible();
+    }
+
+    // Going forward again replaces the navigation that asked.
+    await go(-1);
+    await expect(prompt).toBeVisible();
+    await go(1);
+    await expect(prompt).toBeHidden();
+    await expect(page).toHaveURL(/\/portfolio$/);
+    // A second Back while the question is open asks for its own destination.
+    await go(-1);
+    await expect(page).toHaveURL(/\/machines$/);
+    await expect(prompt).toBeVisible();
+    await go(-1);
+    await expect(page).toHaveURL(/\/repositories$/);
+    await expect(prompt).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(prompt).toBeHidden();
+    await expect(page).toHaveURL(/\/portfolio$/);
+
+    // After all this the history still has every page in its place.
+    await go(-1);
+    await button('Discard changes').click();
+    await expect(
+      page.getByRole('heading', { name: 'Machines', exact: true }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/machines$/);
+    await go(-1);
+    await expect(page).toHaveURL(/\/repositories$/);
+    await go(2);
+    await expect(page).toHaveURL(/\/portfolio$/);
+    await expect(button('Undo changes')).toHaveCount(0);
+    await button('Choose folder').click();
+
+    await page.getByRole('button', { name: /Product .*Alpha/ }).click();
+    const editor = page.getByRole('complementary', {
+      name: 'Portfolio details',
+    });
+    const reason = editor.getByLabel('Reason for this decision');
+    await editor.getByLabel('My role').selectOption({ label: 'Owned' });
+    await editor.getByLabel('Proposed action').selectOption({ label: 'End' });
+    await reason.fill('No demand');
+    const stay = async () => {
+      await expect(prompt).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(prompt).toBeHidden();
+      await expect(page).toHaveURL(/\/portfolio$/);
+      await expect(reason).toHaveValue('No demand');
+    };
+    if (phone) {
+      // The open item covers the links, but the history can jump over it.
+      for (let i = 0; i < 2; i++) {
+        await go(-2);
+        await stay();
+        // The item is open, so it has its entry again.
+        await expect
+          .poll(() => page.evaluate(() => !!history.state?.cockpitPane))
+          .toBe(true);
+      }
+      await go(-2);
+    } else {
+      // The question must get the first Escape, not the menu behind it.
+      await page.getByTestId('account-menu-button').click();
+      await go(-1);
+      await stay();
+      await page.getByTestId('account-menu-button').click();
+      await page.getByTestId('profile-link').click();
+      await stay();
+      await link('Machines').click();
+    }
+    await button('Discard changes').click();
+    await expect(page).toHaveURL(/\/machines$/);
+  });

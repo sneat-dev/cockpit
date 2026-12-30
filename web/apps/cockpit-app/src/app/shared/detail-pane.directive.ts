@@ -7,8 +7,16 @@ import {
   effect,
   output,
 } from '@angular/core';
-import { Router, NavigationStart } from '@angular/router';
+import {
+  GuardsCheckEnd,
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  NavigationStart,
+  Router,
+} from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter, take } from 'rxjs';
 
 // Keep the selection and unsaved form data in the owning page. A mobile drill-in
 // gets one same-URL history entry, containing no repository or session data.
@@ -28,8 +36,17 @@ export class DetailPaneDirective implements OnDestroy {
   private readonly url = location.href;
   private readonly siblings: HTMLElement[] = [];
   private popped = false;
+  private away = false;
   private readonly pop = () => {
-    if (!this.ownsEntry() && !this.element.closest('.ion-page-hidden')) {
+    if (this.ownsEntry() || this.element.closest('.ion-page-hidden')) return;
+    if (location.href !== this.url) {
+      // A jump to another page. The router and its guards decide about it.
+      this.away = true;
+    } else if (this.away) {
+      // The user stayed, so the sheet stays too.
+      this.away = false;
+      this.pushEntry();
+    } else {
       this.popped = true;
       this.dismiss.emit();
     }
@@ -44,11 +61,7 @@ export class DetailPaneDirective implements OnDestroy {
       this.element.showPopover();
     }
     if (!this.ownsEntry()) {
-      history.pushState(
-        { ...history.state, cockpitPane: this.key },
-        '',
-        location.href,
-      );
+      this.pushEntry();
       window.addEventListener('popstate', this.pop);
     }
     for (
@@ -74,6 +87,12 @@ export class DetailPaneDirective implements OnDestroy {
       this.element.scrollTop = 0;
     });
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (event instanceof NavigationEnd && this.away) {
+        // The jump has left this page, which the outlet can keep for later.
+        this.away = false;
+        this.restore();
+        this.dismiss.emit();
+      }
       if (
         event instanceof NavigationStart &&
         this.ownsEntry() &&
@@ -82,8 +101,10 @@ export class DetailPaneDirective implements OnDestroy {
         // The destination takes the sheet's slot. The next Back goes straight
         // to the original list, with no second copy of the list behind it.
         const navigation = this.router.currentNavigation();
-        if (navigation?.trigger === 'imperative')
+        if (navigation?.trigger === 'imperative') {
           navigation.extras.replaceUrl = true;
+          this.numberSlot();
+        }
         this.dismiss.emit();
       }
     });
@@ -99,6 +120,37 @@ export class DetailPaneDirective implements OnDestroy {
       this.element.hidePopover();
     this.element.removeAttribute('popover');
     for (const sibling of this.siblings.splice(0)) sibling.inert = false;
+  }
+  private pushEntry() {
+    history.pushState(
+      { ...history.state, cockpitPane: this.key },
+      '',
+      location.href,
+    );
+  }
+  /**
+   * The router numbers its entries to undo a Back. The sheet has the number of
+   * its list, so the page that takes the slot must get the next one.
+   */
+  private numberSlot() {
+    this.router.events
+      .pipe(
+        filter(
+          (e) =>
+            e instanceof GuardsCheckEnd ||
+            e instanceof NavigationCancel ||
+            e instanceof NavigationError,
+        ),
+        take(1),
+      )
+      .subscribe((e) => {
+        const number = history.state?.ɵrouterPageId;
+        if (e instanceof GuardsCheckEnd && e.shouldActivate && number >= 0)
+          history.replaceState(
+            { ...history.state, ɵrouterPageId: number + 1 },
+            '',
+          );
+      });
   }
   private ownsEntry() {
     return history.state?.cockpitPane === this.key;
