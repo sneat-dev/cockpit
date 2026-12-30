@@ -116,6 +116,7 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
   await expect(page.getByTestId('approved-message')).toHaveText(
     'Machine connected; return to your terminal',
   );
+  await expect(page.getByTestId('approved-message')).toBeFocused();
   expect(decidePayloads[0]).toEqual({
     user_code: 'BCDF-GHJK',
     approve: true,
@@ -131,6 +132,7 @@ test('connect approval page: approve, deny, and expired-code journeys', async ({
   await expect(page.getByTestId('denied-message')).toContainText(
     'Connection request denied',
   );
+  await expect(page.getByTestId('denied-message')).toBeFocused();
   expect(decidePayloads[1]).toEqual({
     user_code: 'LMNP-QRST',
     approve: false,

@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
-import { GitHubAuditService } from './github-audit.service';
+import { GitHubAuditService, watchPublicReadLimit } from './github-audit.service';
 
 const head = 'a'.repeat(40);
 const uid = signal({ uid: 'user-1', githubId: '123' });
@@ -242,6 +242,83 @@ describe('GitHub audit access', () => {
       true,
     );
     expect(fourth.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(fourth.outdated).toBe(true);
+
+    // The mark belongs to that one answer. It is not stored with the rows.
+    const fifth = await api.repos({ login: 'alex', type: 'User' }, 1);
+    expect(fifth.rows.map((r) => r.name)).toEqual(['cached-repo']);
+    expect(fifth.outdated).toBeUndefined();
+  });
+
+  it.each([
+    ['seconds', '120', 'Resets at 12:02 PM (in 2 min).'],
+    ['a date', 'Wed, 30 Dec 2026 12:05:00 GMT', 'Resets at 12:05 PM (in 5 min).'],
+    ['an unusable value', 'soon', 'Resets at 12:50 PM (in 50 min).'],
+    ['nothing', undefined, 'Resets at 12:50 PM (in 50 min).'],
+  ])(
+    'takes the end of the limit from Retry-After first when it holds %s',
+    async (_, retryAfter, expected) => {
+      vi.useFakeTimers({ now: Date.parse('2026-12-30T12:00:00Z') });
+      const time = vi
+        .spyOn(Date.prototype, 'toLocaleTimeString')
+        .mockImplementation(function (this: Date) {
+          return `${this.getUTCHours()}:${String(this.getUTCMinutes()).padStart(2, '0')} PM`;
+        });
+      try {
+        transport.mockResolvedValueOnce(
+          new Response(null, {
+            status: 403,
+            headers: {
+              'x-ratelimit-remaining': '0',
+              'x-ratelimit-reset': String(
+                Date.parse('2026-12-30T12:50:00Z') / 1000,
+              ),
+              ...(retryAfter ? { 'retry-after': retryAfter } : {}),
+            },
+          }),
+        );
+        await expect(api.branches('alex', 'app', 1)).rejects.toThrow(
+          `GitHub rate limit reached. ${expected}`,
+        );
+      } finally {
+        time.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('tells a watcher about a refused anonymous read, but not about a search or a read with a credential', async () => {
+    transport.mockImplementation(
+      async () =>
+        new Response(null, { status: 429, headers: { 'retry-after': '120' } }),
+    );
+    const watch = watchPublicReadLimit();
+    const stopped = watchPublicReadLimit();
+    try {
+      stopped.stop();
+      await expect(
+        api.publicTotals('alex', [], new AbortController().signal),
+      ).rejects.toThrow('rate limit');
+      await api.authorizeOrganizations();
+      await expect(api.organizations('alex', 1)).rejects.toThrow('rate limit');
+      expect(watch.current()).toBeUndefined();
+
+      const earliest = Date.now() + 120_000;
+      await expect(api.branches('alex', 'app', 1)).rejects.toThrow(
+        'rate limit',
+      );
+      expect(watch.current()?.until).toBeGreaterThanOrEqual(earliest);
+      expect(stopped.current()).toBeUndefined();
+    } finally {
+      watch.stop();
+    }
+  });
+
+  it('names no time when GitHub reports none', async () => {
+    transport.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(api.branches('alex', 'app', 1)).rejects.toThrow(
+      'GitHub rate limit reached. Try again after the limit resets.',
+    );
   });
 });
 

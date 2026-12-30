@@ -3,9 +3,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -34,6 +38,7 @@ import {
   savePendingReturnUrl,
 } from '../auth/cockpit-auth.service';
 import {
+  AccountProblem,
   CockpitConnectApiService,
   classifyCockpitApiError,
 } from './cockpit-connect-api.service';
@@ -66,6 +71,7 @@ export type ConnectPageStatus =
   | 'unknown_code'
   | 'rate_limited'
   | 'rejected'
+  | 'account_problem'
   | 'auth_error'
   | 'network_error';
 
@@ -86,6 +92,29 @@ export const REJECTED_REQUEST_MESSAGE =
 
 export const AUTH_VERIFICATION_ERROR_MESSAGE =
   'Sneat Cockpit could not verify your sign-in.';
+
+export const CONNECT_COMMAND = 'wb cockpit connect';
+
+export const ACCOUNT_PROBLEM_TEXT: Record<
+  AccountProblem,
+  { readonly heading: string; readonly message: string }
+> = {
+  account_unavailable: {
+    heading: 'Your Sneat account is not ready',
+    message:
+      'Cockpit found no active Sneat account record for this sign-in. Open Sneat, sign in with the same account to set it up, then try again here.',
+  },
+  personal_space_required: {
+    heading: 'You need a personal space',
+    message:
+      'A machine belongs to your personal space, and Cockpit cannot create that space for your account. Create your personal space in Sneat, then try again here.',
+  },
+  personal_space_unavailable: {
+    heading: 'Your personal space is unavailable',
+    message:
+      'Cockpit cannot use your personal space. It may be archived, deleted, or shared with someone else. Check it in Sneat, then try again here.',
+  },
+};
 
 @Component({
   selector: 'cockpit-connect-page',
@@ -120,6 +149,17 @@ export class ConnectPageComponent {
   private readonly api = inject(CockpitConnectApiService);
   private readonly auth = inject(CockpitAuthService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly resultHeading =
+    viewChild<ElementRef<HTMLHeadingElement>>('resultHeading');
+
+  protected readonly connectCommand = CONNECT_COMMAND;
+  protected readonly copyMessage = signal('');
+  protected readonly accountProblem = signal<AccountProblem | null>(null);
+  protected readonly accountProblemText = computed(() => {
+    const problem = this.accountProblem();
+    return problem && ACCOUNT_PROBLEM_TEXT[problem];
+  });
 
   protected readonly unknownCodeMessage = UNKNOWN_OR_EXPIRED_CODE_MESSAGE;
   protected readonly rejectedRequestMessage = REJECTED_REQUEST_MESSAGE;
@@ -217,6 +257,17 @@ export class ConnectPageComponent {
         this.codeInput.set(normalized);
         void this.loadGrant(normalized);
       });
+  }
+
+  protected async copyCommand(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(CONNECT_COMMAND);
+      this.copyMessage.set('Command copied.');
+    } catch {
+      this.copyMessage.set(
+        'Your browser did not allow copying. Select the command and copy it.',
+      );
+    }
   }
 
   protected onCodeInput(event: Event): void {
@@ -329,6 +380,7 @@ export class ConnectPageComponent {
       this.decideResult.set(result);
       this.pendingRetry = null;
       this.status.set(result.status === 'approved' ? 'approved' : 'denied');
+      this.focusResultHeading();
     } catch (err) {
       if (seq !== this.lookupSeq) return;
       this.handleApiError(err, seq);
@@ -451,6 +503,12 @@ export class ConnectPageComponent {
         this.stopCountdown();
         this.status.set('rejected');
         break;
+      case 'account':
+        clearFreshSignIn();
+        this.accountProblem.set(classified.problem);
+        this.status.set('account_problem');
+        this.focusResultHeading();
+        break;
       case 'unauthorized':
         void this.handleUnauthorized(seq);
         break;
@@ -458,6 +516,22 @@ export class ConnectPageComponent {
         this.status.set('network_error');
         break;
     }
+  }
+
+  // The new card replaces the one with the focused button. The focus on its
+  // heading announces the result and keeps the keyboard position. A new ion-card
+  // shows its content some frames after Angular creates it, and a heading that
+  // is not shown yet cannot take the focus.
+  private focusResultHeading(): void {
+    const attempt = (framesLeft: number): void => {
+      const heading = this.resultHeading()?.nativeElement;
+      if (!heading) return;
+      heading.focus();
+      if (document.activeElement !== heading && framesLeft > 0) {
+        requestAnimationFrame(() => attempt(framesLeft - 1));
+      }
+    };
+    afterNextRender(() => attempt(30), { injector: this.injector });
   }
 
   private async handleUnauthorized(seq: number): Promise<void> {
@@ -505,6 +579,7 @@ export class ConnectPageComponent {
     this.submitting.set(null);
     this.retryAfterSeconds.set(null);
     this.pendingRetry = null;
+    this.copyMessage.set('');
     this.status.set('enter_code');
   }
 

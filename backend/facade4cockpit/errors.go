@@ -24,4 +24,10 @@ var (
 	ErrGitHubCodeRejected      = errors.New("cockpit: github sign-in code rejected")
 	ErrInvalidWebhookSignature = errors.New("cockpit: invalid webhook signature")
 	ErrGitHubUpstream          = errors.New("cockpit: github upstream error")
+	// ErrPersonalSpaceRequired means that the user has no personal space and that
+	// Cockpit may not create it for them: they have to create it in Sneat first.
+	ErrPersonalSpaceRequired = errors.New("cockpit: personal space required")
+	// ErrAccountUnavailable means that the signed-in user has no active Sneat
+	// user record: it was never created, was merged, or is no longer active.
+	ErrAccountUnavailable = errors.New("cockpit: account unavailable")
 )

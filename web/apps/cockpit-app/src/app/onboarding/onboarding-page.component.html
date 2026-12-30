@@ -9,7 +9,8 @@
       </p>
       <div class="trust-banner" role="note" data-testid="privacy-trust-summary">
         <strong>Private by default:</strong> Read-only GitHub scan. Zero repository writes, zero prompt
-        sync, and no suggestions are persisted or shared without your explicit confirmation.
+        sync, and no suggestions are persisted or shared. Your choices on this page last for this
+        visit only.
       </div>
     </header>
 
@@ -18,18 +19,31 @@
         <h2 id="signin-heading">Connect with GitHub to start discovery</h2>
         <p>Sign in with GitHub or try a public repository without signing in.</p>
         <div class="actions">
-          <cockpit-github-sign-in />
+          <cockpit-github-sign-in [openAudit]="false" (showOtherMethods)="openOtherSignIn($event)" />
+          <a
+            routerLink="/login"
+            [queryParams]="otherSignIn"
+            class="secondary"
+            data-testid="other-sign-in-link"
+            >Use another sign-in method</a
+          >
           <a routerLink="/explore" class="secondary">Try public /explore without login →</a>
         </div>
       </section>
+    } @else if (!githubId()) {
+      <section class="signin-card" aria-labelledby="link-github-heading">
+        <h2 id="link-github-heading">Connect GitHub to start discovery</h2>
+        <cockpit-github-connect />
+      </section>
     } @else {
-      <section class="controls" aria-label="Account selection">
-        @if (self.hasValue()) {
+      @if (self.hasValue()) {
+        <section class="controls" aria-label="Account selection">
           <div class="account-pills">
             <button
               type="button"
               class="pill"
               [class.active]="selectedAccount()?.login === self.value().login"
+              [attr.aria-pressed]="selectedAccount()?.login === self.value().login"
               (click)="selectAccount(self.value())"
             >
               {{ self.value().login }} (personal)
@@ -40,6 +54,7 @@
                   type="button"
                   class="pill"
                   [class.active]="selectedAccount()?.login === org.login"
+                  [attr.aria-pressed]="selectedAccount()?.login === org.login"
                   (click)="selectAccount(org)"
                 >
                   {{ org.login }}
@@ -55,8 +70,19 @@
             />
             Include archived repositories
           </label>
-        }
-      </section>
+        </section>
+      } @else if (self.error(); as problem) {
+        <section class="signin-card" role="alert" data-testid="account-lookup-error">
+          <p>Your GitHub account could not be loaded. {{ problem.message }}</p>
+          <div class="actions">
+            <button type="button" class="primary-btn" (click)="self.reload()">
+              {{ self.isLoading() ? 'Retrying…' : 'Retry' }}
+            </button>
+          </div>
+        </section>
+      } @else {
+        <p role="status">Loading your GitHub account…</p>
+      }
 
       @if (analysisResource.isLoading()) {
         <div class="scan-progress" role="status" aria-live="polite" data-testid="scan-progress">
@@ -84,6 +110,28 @@
       @if (analysisResource.error()) {
         <p class="error-note" role="alert">{{ analysisResource.error()?.message }}</p>
       } @else if (analysis(); as report) {
+        @if (report.unreadRepos.length > 0 || report.listOutdated) {
+          <div class="unread-note" role="status" data-testid="unread-repositories">
+            @if (limitMessage(); as limit) {
+              <p><strong>The scan stopped.</strong> {{ limit }}</p>
+            }
+            @if (report.listOutdated) {
+              <p>
+                The current list of repositories could not be read, so the totals are unknown.
+                @if (report.unreadRepos.length > 0) {
+                  An older list names {{ report.unreadRepos.join(', ') }}.
+                }
+              </p>
+            } @else {
+              <p>
+                {{ report.unreadRepos.length }} of
+                {{ scanProgress()?.total ?? report.stats.scannedRepos + report.unreadRepos.length }}
+                repositories could not be read. They are unknown, and the totals and suggestions leave them out:
+                {{ report.unreadRepos.join(', ') }}.
+              </p>
+            }
+          </div>
+        }
         <section class="stats-grid" aria-labelledby="stats-heading" data-testid="fleet-stats">
           <h2 id="stats-heading" class="sr-only">Fleet development statistics</h2>
           <div class="stat-card">
@@ -91,15 +139,21 @@
             <span class="stat-label">Active repos scanned</span>
           </div>
           <div class="stat-card">
-            <span class="stat-value">{{ report.stats.activeNonDefaultBranches }}</span>
+            <span class="stat-value">{{
+              nothingRead() ? 'Unknown' : report.stats.activeNonDefaultBranches
+            }}</span>
             <span class="stat-label">Non-default branches</span>
           </div>
           <div class="stat-card">
-            <span class="stat-value">{{ report.stats.specCoveragePercent }}%</span>
+            <span class="stat-value">{{
+              nothingRead() ? 'Unknown' : report.stats.specCoveragePercent + '%'
+            }}</span>
             <span class="stat-label">SpecsCore coverage</span>
           </div>
           <div class="stat-card">
-            <span class="stat-value">{{ report.stats.skippedArchivedRepos }}</span>
+            <span class="stat-value">{{
+              report.listOutdated ? 'Unknown' : report.stats.skippedArchivedRepos
+            }}</span>
             <span class="stat-label">Archived skipped</span>
           </div>
         </section>
@@ -127,9 +181,16 @@
           <h2 id="projects-heading">Suggested logical projects</h2>
           <p class="panel-note">
             Declared <code>specscore.yaml</code> projects take precedence; remaining repositories are grouped by prefix.
+            Confirm and Dismiss are not saved. They last for this visit only.
           </p>
           @if (visibleProjects().length === 0) {
-            <p class="empty-note">No active project suggestions.</p>
+            <p class="empty-note">
+              {{
+                nothingRead()
+                  ? 'Unknown: no repository could be read.'
+                  : 'No active project suggestions.'
+              }}
+            </p>
           } @else {
             <ul class="item-list">
               @for (project of visibleProjects(); track project.id) {
@@ -164,8 +225,17 @@
 
         <section class="panel" aria-labelledby="efforts-heading" data-testid="inferred-efforts">
           <h2 id="efforts-heading">Detected &amp; inferred efforts</h2>
+          <p class="panel-note">
+            Pin effort and Dismiss are not saved. They last for this visit only.
+          </p>
           @if (visibleEfforts().length === 0) {
-            <p class="empty-note">No in-flight branches or SpecsCore efforts detected in scanned repositories.</p>
+            <p class="empty-note">
+              {{
+                nothingRead()
+                  ? 'Unknown: no repository could be read.'
+                  : 'No in-flight branches or SpecsCore efforts detected in scanned repositories.'
+              }}
+            </p>
           } @else {
             <ul class="item-list">
               @for (effort of visibleEfforts(); track effort.id) {

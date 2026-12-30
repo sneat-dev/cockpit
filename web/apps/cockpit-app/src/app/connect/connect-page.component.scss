@@ -2,6 +2,14 @@
   margin: 0 0 12px;
 }
 
+.cockpit-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
 .cockpit-code-item {
   --padding-start: 0;
 }
@@ -57,6 +65,11 @@
   align-items: center;
   gap: 6px;
   font-size: 0.85rem;
+}
+
+/* Ionic's warning yellow has a contrast of 1.5:1 on the light theme. */
+.cockpit-confirmation-note {
+  color: var(--risk);
 }
 
 .cockpit-eligible-space {

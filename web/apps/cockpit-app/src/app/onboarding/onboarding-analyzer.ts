@@ -1,4 +1,6 @@
 import { parse as parseYaml } from 'yaml';
+import { parseGitHubTarget } from '../explore/github-target';
+import { PublicReadLimit } from '../github/github-audit.service';
 import { CodeGrapherTarget, findCodeGrapherFiles } from './codegrapher-preview';
 import { DataTugTarget, findDataTugProjectFile } from './datatug-preview';
 import { RehearseTarget, findRehearseScenarioFiles } from './rehearse-preview';
@@ -104,6 +106,12 @@ export interface OnboardingAnalysis {
   readonly codegrapherTargets: readonly CodeGrapherTarget[];
   readonly datatugTargets: readonly DataTugTarget[];
   readonly rehearseTargets: readonly RehearseTarget[];
+  /** Repositories with a failed read. No total and no suggestion counts them. */
+  readonly unreadRepos: readonly string[];
+  /** GitHub's limit when it stopped the scan. */
+  readonly limit?: PublicReadLimit;
+  /** The limit refused the repository list, and an older one took its place. */
+  readonly listOutdated?: boolean;
 }
 
 const DEFAULT_IGNORED_BRANCHES = new Set([
@@ -113,6 +121,16 @@ const DEFAULT_IGNORED_BRANCHES = new Set([
   'dev',
   'gh-pages',
 ]);
+
+/** Gives `owner/repo` for a GitHub URL, and any other value unchanged. */
+function repositoryIdentity(value: string): string {
+  try {
+    const { key } = parseGitHubTarget(value);
+    return 'owner' in key ? `${key.owner}/${key.repo}` : value;
+  } catch {
+    return value;
+  }
+}
 
 export function parseSpecscoreProject(
   yamlText?: string,
@@ -128,11 +146,11 @@ export function parseSpecscoreProject(
     const repositories: string[] = [];
     for (const entry of rawRepos) {
       if (typeof entry === 'string' && entry.trim()) {
-        repositories.push(entry.trim());
+        repositories.push(repositoryIdentity(entry.trim()));
       } else if (entry && typeof entry === 'object') {
         const repoVal = (entry as Record<string, unknown>)['repo'];
         if (typeof repoVal === 'string' && repoVal.trim()) {
-          repositories.push(repoVal.trim());
+          repositories.push(repositoryIdentity(repoVal.trim()));
         }
       }
     }
@@ -239,7 +257,12 @@ function inferGroupPrefix(repo: DiscoveredRepo): string {
 
 export function analyzeDiscoveredFleet(
   allRepos: readonly DiscoveredRepo[],
-  options: { includeArchived?: boolean } = {},
+  options: {
+    includeArchived?: boolean;
+    unreadRepos?: readonly string[];
+    limit?: PublicReadLimit;
+    listOutdated?: boolean;
+  } = {},
 ): OnboardingAnalysis {
   const includeArchived = options.includeArchived ?? false;
   const skippedArchivedRepos = includeArchived
@@ -312,11 +335,15 @@ export function analyzeDiscoveredFleet(
   //    then prefix/org clustering for remaining repos (explicitly tagged inferred).
   const projects: SuggestedProject[] = [];
   const assignedRepos = new Set<string>();
+  const unread = new Set(options.unreadRepos?.map((r) => r.toLowerCase()));
 
   for (const repo of activeRepos) {
     const cfg = parseSpecscoreProject(repo.specscoreYaml);
     if (!cfg) continue;
-    const members = new Set<string>([repo.fullName, ...cfg.repositories]);
+    const members = new Set<string>([
+      repo.fullName,
+      ...cfg.repositories.filter((r) => !unread.has(r.toLowerCase())),
+    ]);
     for (const m of members) assignedRepos.add(m);
     const id = (cfg.id || cfg.name || repo.name)
       .toLowerCase()
@@ -466,7 +493,7 @@ export function analyzeDiscoveredFleet(
       severity: 'informational',
       title: `Confirm ${inferredProjectCount} suggested logical project${inferredProjectCount === 1 ? '' : 's'}`,
       detail:
-        'Suggested projects remain private drafts until you explicitly confirm or dismiss them.',
+        'Suggested projects are private to you. Confirm and Dismiss last for this visit only.',
     });
   }
   const inferredEffortCount = efforts.filter(
@@ -551,5 +578,8 @@ export function analyzeDiscoveredFleet(
     rehearseTargets: rehearseTargets.sort((a, b) =>
       a.fullName.localeCompare(b.fullName),
     ),
+    unreadRepos: options.unreadRepos ?? [],
+    limit: options.limit,
+    listOutdated: options.listOutdated,
   };
 }

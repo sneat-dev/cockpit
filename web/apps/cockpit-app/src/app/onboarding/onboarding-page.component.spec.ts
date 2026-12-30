@@ -1,7 +1,11 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { CockpitAuthService } from '../auth/cockpit-auth.service';
+import { Router, UrlTree, provideRouter } from '@angular/router';
+import {
+  CockpitAuthService,
+  CockpitAuthStatus,
+  CockpitAuthUser,
+} from '../auth/cockpit-auth.service';
 import { OnboardingAnalysis } from './onboarding-analyzer';
 import { OnboardingDiscoveryService } from './onboarding-discovery.service';
 import { OnboardingPageComponent } from './onboarding-page.component';
@@ -114,6 +118,7 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
           nodesPath: 'codegraph/nodes/nodes.ingr',
         },
       ],
+      unreadRepos: [],
       datatugTargets: [
         {
           fullName: 'datatug/datatug-demo-project',
@@ -267,6 +272,12 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
       '[data-testid="suggested-projects"] button.primary-btn',
     ) as HTMLButtonElement | null;
     expect(confirmBtn).toBeTruthy();
+    // The page says that the choice is not stored.
+    for (const id of ['suggested-projects', 'inferred-efforts']) {
+      expect(
+        el.querySelector(`[data-testid="${id}"] .panel-note`)?.textContent,
+      ).toContain('for this visit only');
+    }
     confirmBtn?.click();
     fixture.detectChanges();
     expect(
@@ -422,6 +433,7 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
       ],
       datatugTargets: [],
       rehearseTargets: [],
+      unreadRepos: [],
     };
 
     const loadCodeGrapherPreview = vi.fn().mockResolvedValue({
@@ -496,5 +508,288 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     expect(
       el.querySelector('[data-testid="codegrapher-preview"]')?.textContent,
     ).toContain('No readable CodeGrapher');
+  });
+
+  const ALEX = { login: 'alex', type: 'User' as const };
+
+  function emptyAnalysis(
+    overrides: Partial<OnboardingAnalysis> = {},
+    scannedRepos = 0,
+  ): OnboardingAnalysis {
+    return {
+      stats: {
+        scannedRepos,
+        skippedArchivedRepos: 0,
+        activeNonDefaultBranches: 0,
+        reposWithSpecsCore: 0,
+        reposWithCodeGrapher: 0,
+        reposWithDataTug: 0,
+        reposWithRehearse: 0,
+        specCoveragePercent: 0,
+      },
+      projects: [],
+      efforts: [],
+      attention: [],
+      capabilities: [],
+      codegrapherTargets: [],
+      datatugTargets: [],
+      rehearseTargets: [],
+      unreadRepos: [],
+      ...overrides,
+    };
+  }
+
+  async function render(options: {
+    status?: CockpitAuthStatus;
+    user?: CockpitAuthUser | null;
+    auth?: object;
+    account?: ReturnType<typeof vi.fn>;
+    orgs?: object[];
+    analysis?: OnboardingAnalysis;
+  }) {
+    const status = signal<CockpitAuthStatus>(options.status ?? 'authenticated');
+    const user = signal<CockpitAuthUser | null>(
+      options.user === undefined
+        ? { uid: 'u1', githubId: '12345' }
+        : options.user,
+    );
+    const scanAccount = vi
+      .fn()
+      .mockResolvedValue(options.analysis ?? emptyAnalysis());
+    TestBed.configureTestingModule({
+      imports: [OnboardingPageComponent],
+      providers: [
+        provideRouter([]),
+        {
+          provide: CockpitAuthService,
+          useValue: { status, user, ...options.auth },
+        },
+      ],
+    });
+    TestBed.overrideComponent(OnboardingPageComponent, {
+      set: {
+        providers: [
+          {
+            provide: GitHubAuditService,
+            useValue: {
+              account: options.account ?? vi.fn().mockResolvedValue(ALEX),
+              organizations: vi
+                .fn()
+                .mockResolvedValue({ rows: options.orgs ?? [], more: false }),
+            },
+          },
+          { provide: OnboardingDiscoveryService, useValue: { scanAccount } },
+        ],
+      },
+    });
+    const fixture = TestBed.createComponent(OnboardingPageComponent);
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    await settle();
+    const el = fixture.nativeElement as HTMLElement;
+    const find = <T extends HTMLElement>(selector: string): T => {
+      const element = el.querySelector<T>(selector);
+      if (!element) throw new Error(`Missing ${selector}.`);
+      return element;
+    };
+    return { fixture, el, find, settle, status, user, scanAccount };
+  }
+
+  it('shows totals as unknown when no repository could be read, and says when the limit resets', async () => {
+    const { find } = await render({
+      analysis: emptyAnalysis({
+        unreadRepos: ['alex/a', 'alex/b'],
+        limit: { until: Date.now() + 120_000 },
+      }),
+    });
+    const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
+    expect(stats.match(/Unknown/g)).toHaveLength(2);
+    expect(stats).not.toContain('0%');
+    const note = find('[data-testid="unread-repositories"]');
+    expect(note.getAttribute('role')).toBe('status');
+    expect(note.textContent).toMatch(
+      /GitHub rate limit reached\. Resets at .+ \(in 2 min\)\./,
+    );
+    expect(note.textContent).toContain('2 of 2 repositories');
+    expect(note.textContent).toContain('alex/a, alex/b');
+    for (const id of ['suggested-projects', 'inferred-efforts']) {
+      expect(find(`[data-testid="${id}"]`).textContent).toContain(
+        'Unknown: no repository could be read.',
+      );
+    }
+  });
+
+  it.each([
+    ['an empty', []],
+    ['a filled', ['alex/a', 'alex/b']],
+  ])(
+    'shows every total as unknown when the limit left only %s older list',
+    async (_, unreadRepos) => {
+      const analysis = emptyAnalysis({
+        unreadRepos,
+        limit: {},
+        listOutdated: true,
+      });
+      const { find } = await render({
+        analysis: {
+          ...analysis,
+          stats: { ...analysis.stats, skippedArchivedRepos: 7 },
+        },
+      });
+      const note = find('[data-testid="unread-repositories"]').textContent;
+      expect(note).toContain('Try again after the limit resets.');
+      expect(note).toContain(
+        'The current list of repositories could not be read',
+      );
+      // The size of an older list is not the number of repositories now.
+      expect(note).not.toMatch(/\d of \d/);
+      if (unreadRepos.length > 0) expect(note).toContain('alex/a, alex/b');
+      const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
+      expect(stats.match(/Unknown/g)).toHaveLength(3);
+      expect(stats).not.toContain('7');
+    },
+  );
+
+  it('says nothing about a limit that stopped no read of the scan', async () => {
+    const { el } = await render({ analysis: emptyAnalysis({ limit: {} }, 1) });
+    expect(el.querySelector('[data-testid="unread-repositories"]')).toBeNull();
+  });
+
+  it('keeps the totals of the repositories that were read and names the rest', async () => {
+    const { find } = await render({
+      analysis: emptyAnalysis({ unreadRepos: ['alex/b'] }, 3),
+    });
+    const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
+    expect(stats).not.toContain('Unknown');
+    expect(stats).toContain('0%');
+    expect(
+      find('[data-testid="unread-repositories"]').textContent,
+    ).toContain('1 of 4 repositories');
+  });
+
+  it('counts the unread repositories against all candidates while the scan runs', async () => {
+    const { fixture, find, user, scanAccount } = await render({
+      user: { uid: 'u1' },
+    });
+    let finish: (analysis: OnboardingAnalysis) => void = () => undefined;
+    scanAccount.mockImplementation((_account, { onProgress }) => {
+      onProgress({
+        scanned: 1,
+        total: 12,
+        partial: emptyAnalysis({ unreadRepos: ['alex/a'] }),
+      });
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const note = () => {
+      fixture.detectChanges();
+      return find('[data-testid="unread-repositories"]').textContent;
+    };
+    user.set({ uid: 'u1', githubId: '12345' });
+    await vi.waitFor(() => expect(note()).toContain('1 of 12 repositories'));
+
+    finish(emptyAnalysis({ unreadRepos: ['alex/a', 'alex/b'] }, 10));
+    await vi.waitFor(() => expect(note()).toContain('2 of 12 repositories'));
+  });
+
+  it('shows no unread note when every repository was read', async () => {
+    const { el } = await render({ analysis: emptyAnalysis({}, 1) });
+    expect(el.querySelector('[data-testid="unread-repositories"]')).toBeNull();
+  });
+
+  it('offers to connect GitHub to an account without it, then scans', async () => {
+    const linkGitHub = vi.fn();
+    const { el, find, settle, user, scanAccount } = await render({
+      user: { uid: 'u1' },
+      auth: { linkGitHub },
+    });
+    linkGitHub.mockImplementation(async () =>
+      user.set({ uid: 'u1', githubId: '12345' }),
+    );
+    expect(scanAccount).not.toHaveBeenCalled();
+    find<HTMLButtonElement>('cockpit-github-connect button').click();
+    await settle();
+    expect(linkGitHub).toHaveBeenCalledOnce();
+    expect(el.querySelector('cockpit-github-connect')).toBeNull();
+    expect(scanAccount).toHaveBeenCalledOnce();
+  });
+
+  it('explains a failed account lookup and scans after Retry', async () => {
+    const account = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('GitHub could not complete this read.'))
+      .mockResolvedValue(ALEX);
+    const { el, find, settle, scanAccount } = await render({ account });
+    const problem = find('[data-testid="account-lookup-error"]');
+    expect(problem.getAttribute('role')).toBe('alert');
+    expect(problem.textContent).toContain(
+      'GitHub could not complete this read.',
+    );
+    expect(scanAccount).not.toHaveBeenCalled();
+
+    problem.querySelector('button')?.click();
+    await settle();
+    expect(account).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-testid="account-lookup-error"]')).toBeNull();
+    expect(scanAccount).toHaveBeenCalledOnce();
+  });
+
+  it('stays on the page after signing in here and starts the scan', async () => {
+    const signInWithGitHub = vi.fn();
+    const { find, settle, status, user, scanAccount } = await render({
+      status: 'notAuthenticated',
+      user: null,
+      auth: { signInWithGitHub },
+    });
+    signInWithGitHub.mockImplementation(async () => {
+      status.set('authenticated');
+      user.set({ uid: 'u1', githubId: '12345' });
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+    find<HTMLButtonElement>('cockpit-github-sign-in button').click();
+    await settle();
+    expect(signInWithGitHub).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(scanAccount).toHaveBeenCalledOnce();
+  });
+
+  it('opens the other sign-in methods and returns here when GitHub finds an existing account', async () => {
+    const signInWithGitHub = vi.fn().mockRejectedValue({
+      code: 'auth/account-exists-with-different-credential',
+    });
+    const { find, settle } = await render({
+      status: 'notAuthenticated',
+      user: null,
+      auth: { signInWithGitHub },
+    });
+    const other = '/login?returnUrl=%2Fonboarding&method=other';
+    expect(
+      find('[data-testid="other-sign-in-link"]').getAttribute('href'),
+    ).toBe(other);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    find<HTMLButtonElement>('cockpit-github-sign-in button').click();
+    await settle();
+    expect(navigate).not.toHaveBeenCalled();
+    find<HTMLButtonElement>('cockpit-github-sign-in button.primary').click();
+    await settle();
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(router.serializeUrl(navigate.mock.calls[0][0] as UrlTree)).toBe(
+      other,
+    );
+  });
+
+  it('marks only the selected account as pressed', async () => {
+    const { el, settle } = await render({
+      orgs: [{ login: 'sneat-dev', type: 'Organization' }],
+    });
+    const pills = [...el.querySelectorAll<HTMLButtonElement>('.pill')];
+    const pressed = () => pills.map((p) => p.getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['true', 'false']);
+    pills[1].click();
+    await settle();
+    expect(pressed()).toEqual(['false', 'true']);
   });
 });

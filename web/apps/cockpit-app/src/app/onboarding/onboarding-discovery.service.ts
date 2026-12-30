@@ -2,8 +2,9 @@ import { Injectable, inject } from '@angular/core';
 import {
   GitHubAccount,
   GitHubAuditService,
-  GitHubBranch,
   GitHubRepo,
+  PublicReadLimitWatch,
+  watchPublicReadLimit,
 } from '../github/github-audit.service';
 import {
   CodeGrapherPreview,
@@ -32,10 +33,19 @@ export const MAX_ONBOARDING_REPOS = 12;
 /** Bounded parallel repository inspection concurrency to stay fast without bursting rate limits. */
 export const SCAN_CONCURRENCY = 4;
 
+/** Runs one GitHub read of a scan, unless the scan has stopped at the limit. */
+type ScanRead = <T>(request: () => Promise<T>) => Promise<T>;
+
 export interface ScanProgressUpdate {
   readonly scanned: number;
   readonly total: number;
   readonly partial: OnboardingAnalysis;
+}
+
+export interface ScanOptions {
+  includeArchived?: boolean;
+  maxRepos?: number;
+  onProgress?: (update: ScanProgressUpdate) => void;
 }
 
 /**
@@ -45,6 +55,8 @@ export interface ScanProgressUpdate {
  *  - Zero repository writes
  *  - Skips archived repositories by default
  *  - Bounded to MAX_ONBOARDING_REPOS most recently pushed repositories
+ *  - Reports a repository with a failed read as unread, never as empty
+ *  - Stops at GitHub's rate limit
  */
 @Injectable()
 export class OnboardingDiscoveryService {
@@ -52,11 +64,21 @@ export class OnboardingDiscoveryService {
 
   async scanAccount(
     account: GitHubAccount,
-    options: {
-      includeArchived?: boolean;
-      maxRepos?: number;
-      onProgress?: (update: ScanProgressUpdate) => void;
-    } = {},
+    options: ScanOptions = {},
+    signal?: AbortSignal,
+  ): Promise<OnboardingAnalysis> {
+    const watch = watchPublicReadLimit();
+    try {
+      return await this.scan(account, options, watch, signal);
+    } finally {
+      watch.stop();
+    }
+  }
+
+  private async scan(
+    account: GitHubAccount,
+    options: ScanOptions,
+    watch: PublicReadLimitWatch,
     signal?: AbortSignal,
   ): Promise<OnboardingAnalysis> {
     const includeArchived = options.includeArchived ?? false;
@@ -89,28 +111,42 @@ export class OnboardingDiscoveryService {
     // Bounded concurrency pool with progressive streaming so the UI renders
     // meaningful results as soon as the first repositories finish scanning.
     const inspected: DiscoveredRepo[] = [];
+    const failed = new Set<GitHubRepo>();
+    const analyze = (unread: Iterable<GitHubRepo>) =>
+      analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
+        includeArchived,
+        unreadRepos: [...unread].map((r) => `${r.owner.login}/${r.name}`),
+        limit: watch.current(),
+        listOutdated: repoPage.outdated,
+      });
+    const read: ScanRead = async (request) => {
+      if (watch.current()) throw new Error('The scan has stopped.');
+      return request();
+    };
     let nextIndex = 0;
     const workerCount = Math.min(SCAN_CONCURRENCY, candidates.length);
     const workers = Array.from({ length: workerCount }, async () => {
-      while (nextIndex < candidates.length) {
+      while (nextIndex < candidates.length && !watch.current()) {
         if (signal?.aborted) return;
-        const idx = nextIndex++;
-        const result = await this.inspectRepo(candidates[idx], signal);
-        inspected.push(result);
+        const repo = candidates[nextIndex++];
+        try {
+          inspected.push(await this.inspectRepo(repo, read, signal));
+        } catch {
+          if (signal?.aborted) return;
+          failed.add(repo);
+        }
         options.onProgress?.({
-          scanned: inspected.length,
+          scanned: inspected.length + failed.size,
           total: candidates.length,
-          partial: analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
-            includeArchived,
-          }),
+          partial: analyze(failed),
         });
       }
     });
     await Promise.all(workers);
 
-    return analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
-      includeArchived,
-    });
+    return analyze(
+      candidates.filter((r, i) => failed.has(r) || i >= nextIndex),
+    );
   }
 
   /**
@@ -206,19 +242,17 @@ export class OnboardingDiscoveryService {
     return buildRehearsePreview(target.fullName, files);
   }
 
+  /** Rejects when any read fails, so that no partial answer counts as zero. */
   private async inspectRepo(
     repo: GitHubRepo,
+    read: ScanRead,
     signal?: AbortSignal,
   ): Promise<DiscoveredRepo> {
     const owner = repo.owner.login;
     const name = repo.name;
-    let branches: GitHubBranch[];
-    try {
-      const page = await this.github.branches(owner, name, 1, signal);
-      branches = page.rows;
-    } catch {
-      branches = [];
-    }
+    const { rows: branches } = await read(() =>
+      this.github.branches(owner, name, 1, signal),
+    );
 
     const defaultBranchObj = branches.find(
       (b) => b.name === repo.default_branch,
@@ -226,31 +260,17 @@ export class OnboardingDiscoveryService {
     let treePaths: string[] = [];
     let specscoreYaml: string | undefined;
 
-    if (defaultBranchObj?.commit?.sha) {
-      try {
-        const tree = await this.github.readTree(
-          owner,
-          name,
-          defaultBranchObj.commit.sha,
-          signal,
-        );
-        treePaths = tree.tree.map((entry) => entry.path);
-      } catch {
-        treePaths = [];
-      }
+    const sha = defaultBranchObj?.commit?.sha;
+    if (sha) {
+      const tree = await read(() =>
+        this.github.readTree(owner, name, sha, signal),
+      );
+      treePaths = tree.tree.map((entry) => entry.path);
 
       if (treePaths.includes('specscore.yaml')) {
-        try {
-          specscoreYaml = await this.github.readTextFile(
-            owner,
-            name,
-            defaultBranchObj.commit.sha,
-            'specscore.yaml',
-            signal,
-          );
-        } catch {
-          specscoreYaml = undefined;
-        }
+        specscoreYaml = await read(() =>
+          this.github.readTextFile(owner, name, sha, 'specscore.yaml', signal),
+        );
       }
     }
 
@@ -259,7 +279,7 @@ export class OnboardingDiscoveryService {
       name,
       fullName: `${owner}/${name}`,
       defaultBranch: repo.default_branch,
-      defaultBranchSha: defaultBranchObj?.commit?.sha,
+      defaultBranchSha: sha,
       archived: repo.archived,
       fork: repo.fork,
       pushedAt: repo.pushed_at,

@@ -32,8 +32,8 @@ import (
 // ErrPersonalSpaceRequiresAuthorityAdmission is returned when a user enrolled
 // in Sneat's authority system (ext/auth/authorityPrincipals/{uid}) has no
 // personal space yet and the request context carries no verified native
-// authority admission.
-var ErrPersonalSpaceRequiresAuthorityAdmission = errors.New("spaces4cockpit: personal space requires authority admission; create it in Sneat first")
+// authority admission. It wraps facade4cockpit.ErrPersonalSpaceRequired.
+var ErrPersonalSpaceRequiresAuthorityAdmission = fmt.Errorf("%w: spaces4cockpit: personal space requires authority admission; create it in Sneat first", facade4cockpit.ErrPersonalSpaceRequired)
 
 // CreateSpaceFunc matches facade4spaceus.CreateSpace for testability.
 type CreateSpaceFunc func(ctx facade.ContextWithUser, request dto4spaceus.CreateSpaceRequest) (facade4spaceus.CreateSpaceParams, error)
@@ -254,7 +254,7 @@ func (a *Adapter) EnsurePersonalSpace(ctx context.Context, userID string) (strin
 		return "", err
 	}
 	if !found {
-		return "", fmt.Errorf("spaces4cockpit: active user %q not found", userID)
+		return "", fmt.Errorf("%w: spaces4cockpit: active user %q not found", facade4cockpit.ErrAccountUnavailable, userID)
 	}
 	if len(user.GetSpaceBriefsByType(coretypes.SpaceTypePersonal)) > 0 {
 		return a.resolvePersonalSpace(ctx, userID, user)
