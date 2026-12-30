@@ -714,7 +714,7 @@
           class="inspector"
           cockpitDetail
           [paneKey]="report() ? 'report' : selected()?.id"
-          (dismiss)="resetSelection()"
+          (dismiss)="closeDetails()"
           aria-label="Portfolio details"
         >
           @if (report()) {
@@ -1049,4 +1049,5 @@
       }
     </div>
   </main>
+  <cockpit-leave-dialog />
 </ion-content>

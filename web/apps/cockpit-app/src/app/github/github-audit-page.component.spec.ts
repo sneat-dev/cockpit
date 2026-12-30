@@ -36,7 +36,7 @@ describe('GitHub App state on Repositories', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   async function open(api: {
-    installations: () => Response;
+    installations: () => Response | Promise<Response>;
     repositories: () => Response;
   }) {
     vi.stubGlobal(
@@ -92,7 +92,7 @@ describe('GitHub App state on Repositories', () => {
       outage()?.querySelector('button')?.click();
       await settle();
     };
-    return { el, outage, retry };
+    return { el, outage, retry, settle };
   }
 
   it('shows an outage with a Retry instead of an App that is not installed', async () => {
@@ -129,6 +129,21 @@ describe('GitHub App state on Repositories', () => {
     await retry();
     expect(outage()).toBeUndefined();
     expect(el.textContent).toContain('acme');
+  });
+
+  it('offers to install the App only after the answer', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { el, settle } = await open({
+      installations: () => new Promise((resolve) => (answer = resolve)),
+      repositories: failed,
+    });
+    expect(el.textContent).toContain('Checking the Sneat.dev GitHub App');
+    expect(el.textContent).not.toContain('Install the Sneat.dev GitHub App');
+
+    answer(Response.json({ configured: true, installations: [] }));
+    await settle();
+    expect(el.textContent).not.toContain('Checking the Sneat.dev GitHub App');
+    expect(el.textContent).toContain('Install the Sneat.dev GitHub App');
   });
 
   it('keeps an empty answer that succeeded as not installed', async () => {

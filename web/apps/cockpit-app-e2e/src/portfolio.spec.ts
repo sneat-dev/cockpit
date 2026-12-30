@@ -133,9 +133,7 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
   });
   const machines = page.getByRole('link', { name: 'Machines', exact: true });
   await machines.click();
-  const prompt = page.getByRole('complementary', {
-    name: 'Confirm portfolio action',
-  });
+  const prompt = page.getByRole('dialog', { name: 'Leave Portfolio?' });
   await expect(prompt).toContainText('Unsaved portfolio changes');
   await prompt.getByRole('button', { name: 'Cancel' }).click();
   await expect(page).toHaveURL(/\/portfolio$/);
@@ -235,3 +233,89 @@ test('reorders the shared focus list by dragging and using buttons, then exports
   await button('Clear session').click();
   await expect(handles).toHaveCount(0);
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+])
+  test(`an edit survives a cancelled leave at ${viewport.width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => {
+      const f = (name: string, text: string) => ({
+        name,
+        kind: 'file',
+        getFile: async () => new File([text], name),
+      });
+      const d = (name: string, ...entries: unknown[]) => ({
+        name,
+        kind: 'directory',
+        async *values() {
+          yield* entries;
+        },
+      });
+      const records = d(
+        '$records',
+        f('alpha.yaml', 'name: Alpha'),
+        f('beta.yaml', 'name: Beta'),
+      );
+      Object.assign(window, {
+        showDirectoryPicker: async () =>
+          d(
+            'sample',
+            d('.git'),
+            d(
+              'portfolio',
+              f('focus.yaml', 'items: [product/alpha, product/beta]'),
+              d('products', records),
+            ),
+          ),
+      });
+    });
+    const link = (name: string) =>
+      page.getByRole('link', { name, exact: true });
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    const prompt = page.getByRole('dialog', { name: 'Leave Portfolio?' });
+    const back = () => page.evaluate(() => history.back());
+    await page.goto('/repositories');
+    await link('Machines').click();
+    await expect(page).toHaveURL(/\/machines$/);
+    await link('Portfolio').click();
+    await button('Choose folder').click();
+    await button('Move Beta up').click();
+
+    // Every Back asks: the question itself adds nothing to the history.
+    for (let i = 0; i < 2; i++) {
+      await back();
+      await expect(prompt).toBeVisible();
+      await expect(
+        prompt.getByRole('button', { name: 'Cancel' }),
+      ).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(prompt).toBeHidden();
+      await expect(page).toHaveURL(/\/portfolio$/);
+      await expect(button('Undo changes')).toBeVisible();
+    }
+    await button('Undo changes').click();
+
+    if (viewport.width > 899) {
+      // On a phone the open item covers the links.
+      await page.getByRole('button', { name: /Product .*Alpha/ }).click();
+      const editor = page.getByRole('complementary', {
+        name: 'Portfolio details',
+      });
+      const reason = editor.getByLabel('Reason for this decision');
+      await editor.getByLabel('My role').selectOption({ label: 'Owned' });
+      await editor.getByLabel('Proposed action').selectOption({ label: 'End' });
+      await reason.fill('No demand');
+      await link('Machines').click();
+      await page.keyboard.press('Escape');
+      await expect(prompt).toBeHidden();
+      await expect(reason).toHaveValue('No demand');
+      await link('Machines').click();
+      await button('Discard changes').click();
+    } else await link('Machines').click();
+    await expect(page).toHaveURL(/\/machines$/);
+  });

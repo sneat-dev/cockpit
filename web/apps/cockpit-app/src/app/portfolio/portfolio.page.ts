@@ -9,6 +9,7 @@ import {
   Injector,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { IonReorder } from '@ionic/angular/ion-reorder';
@@ -26,7 +27,8 @@ import { GitHubAppService } from '../github/github-app.service';
 import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
-import { RouterLink } from '@angular/router';
+import { LeaveDialogComponent } from './leave-dialog.component';
+import { Router, RouterLink } from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import {
   actions,
@@ -60,6 +62,7 @@ type Filter = (typeof filters)[number];
   selector: 'cockpit-portfolio',
   imports: [
     DetailPaneDirective,
+    LeaveDialogComponent,
     IonReorder,
     IonReorderGroup,
     IonContent,
@@ -270,25 +273,44 @@ export class PortfolioPage {
     this.confirmation.set(null);
     action?.run();
   }
+  /** What "Stage decision" stores for the open item. */
+  private readonly edit = computed<Review | undefined>(() => {
+    const role = this.responsibility(),
+      action = this.action();
+    if (role === 'Unconfirmed') return undefined;
+    if (role === 'Excluded') return { role };
+    return {
+      role,
+      decision: action ? { action, reason: this.reason().trim() } : undefined,
+      intent: this.intent() || undefined,
+    };
+  });
+  private readonly edited = computed(() => {
+    const item = this.selected();
+    return (
+      !!item &&
+      JSON.stringify(this.edit()) !==
+        JSON.stringify(this.reviews().get(item.id))
+    );
+  });
   private readonly unsaved = computed(
-    () => this.focus.unsaved() || this.reviews().size > 0,
+    () => this.focus.unsaved() || this.reviews().size > 0 || this.edited(),
   );
-  /** Used by the route guard: leaving the page clears what is not saved. */
-  canLeave(): boolean | Promise<boolean> {
+  private readonly router = inject(Router);
+  private readonly leaveDialog = viewChild(LeaveDialogComponent);
+  /** Used by the route guard, because leaving clears what is not saved. */
+  async canLeave(): Promise<boolean> {
     if (!this.unsaved()) return true;
-    return new Promise((resolve) => {
-      this.withDiscard(() => resolve(true));
-      const prompt = this.confirmation();
-      const closed = effect(
-        () => {
-          if (this.confirmation() === prompt) return;
-          closed.destroy();
-          // The prompt also closes when a sign-out has cleared the page.
-          resolve(!this.unsaved());
-        },
-        { injector: this.injector },
-      );
-    });
+    if (!(await this.leaveDialog()?.ask())) return false;
+    // Discard now: a redirect, such as to Log in, runs the guard again.
+    this.focus.discard();
+    this.reviews.set(new Map());
+    this.resetSelection();
+    return true;
+  }
+  /** A navigation closes the pane before the guard has asked. */
+  protected closeDetails() {
+    if (!this.router.currentNavigation()) this.resetSelection();
   }
   private withDiscard(run: () => void, disconnect = false) {
     const dirty = this.unsaved();
@@ -635,25 +657,19 @@ export class PortfolioPage {
   }
   protected save(i: Item) {
     if (this.selected() !== i) return;
-    const role = this.responsibility(),
-      action = this.action(),
-      reason = this.reason().trim();
-    if (role !== 'Excluded' && action && !reason) return;
+    const edit = this.edit();
+    if (edit?.decision && !edit.decision.reason) return;
     const next = new Map(this.reviews());
-    if (role === 'Unconfirmed') next.delete(i.id);
-    else if (role === 'Excluded') next.set(i.id, { role });
-    else
-      next.set(i.id, {
-        role,
-        decision: action ? { action, reason } : undefined,
-        intent: this.intent() || undefined,
-      });
+    if (edit) next.set(i.id, edit);
+    else next.delete(i.id);
     this.reviews.set(next);
     this.resetSelection();
   }
   protected clear() {
     this.resetCloud();
     this.clearInventory();
+    // Nothing is left to ask about, for example after a sign-out.
+    this.leaveDialog()?.answer(true);
   }
   private clearInventory() {
     this.active?.abort();

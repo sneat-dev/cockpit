@@ -37,15 +37,21 @@
       directoryVisible() &&
       previews.scope() &&
       (previews.current() || privateAccess());
-    @let showInstallCard = account() && !appInstallations.error();
-    @if (showInstallCard || canManageNames) {
+    @let showAppStatus = account() && !appInstallations.error();
+    @if (showAppStatus || canManageNames) {
       <details class="access">
         <summary>GitHub access &amp; settings</summary>
-        @if (showInstallCard) {
-          <cockpit-github-app-install-card
-            [compact]="true"
-            [installations]="linkedInstallations()"
-          />
+        @if (showAppStatus) {
+          @if (appInstallations.hasValue()) {
+            <cockpit-github-app-install-card
+              [compact]="true"
+              [installations]="linkedInstallations()"
+            />
+          } @else {
+            <p class="status-note" role="status">
+              Checking the Sneat.dev GitHub App…
+            </p>
+          }
         }
         @if (canManageNames) {
           <div class="preview-choice">

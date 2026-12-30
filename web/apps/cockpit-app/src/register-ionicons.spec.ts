@@ -29,16 +29,22 @@ const nameOf = (tag: string) => / name="([^"]+)"/.exec(tag)?.[1];
 describe('registerIonicons', () => {
   const tags = [...iconTags(app), ...iconTags(signIn)];
 
-  it('registers every icon that a screen uses by name', () => {
-    registerIonicons();
+  it('registers exactly the icons that the screens use by name', () => {
     const { Ionicons } = window as unknown as {
-      Ionicons: { map: Map<string, string> };
+      Ionicons?: { map: Map<string, string> };
     };
-    const used = tags.flatMap((tag) => nameOf(tag) ?? []);
+    Ionicons?.map.clear();
+    registerIonicons();
+    const { map } = (
+      window as unknown as { Ionicons: { map: Map<string, string> } }
+    ).Ionicons;
+    // Each icon is stored by its import name too, such as `mailOutline`.
+    const registered = [...map.keys()].filter((name) => !/[A-Z]/.test(name));
+    const used = new Set(tags.flatMap((tag) => nameOf(tag) ?? []));
     // One from Cockpit and one from the library: both folders were read.
     expect(used).toContain('desktop-outline');
     expect(used).toContain('mail-outline');
-    expect(used.filter((name) => !Ionicons.map.has(name))).toEqual([]);
+    expect(registered.sort()).toEqual([...used].sort());
   });
 
   it('can check every icon, because none takes its name from code', () => {

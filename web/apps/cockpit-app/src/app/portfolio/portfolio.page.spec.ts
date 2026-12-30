@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -157,6 +157,19 @@ describe('Personal RenewOn snapshot', () => {
 class MachinesStub {}
 
 describe('leaving Portfolio', () => {
+  beforeAll(() => {
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      if (!this.open) return;
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    };
+  });
+  afterEach(() => vi.restoreAllMocks());
+
   const site = {
     kind: 'Website',
     id: 'site',
@@ -174,6 +187,11 @@ describe('leaving Portfolio', () => {
         provideRouter([
           ...appRoutes.filter((route) => route.path === 'portfolio'),
           { path: 'machines', component: MachinesStub },
+          {
+            path: 'sessions',
+            canActivate: [() => inject(Router).createUrlTree(['/machines'])],
+            component: MachinesStub,
+          },
         ]),
         { provide: SpacePortfolio, useValue: { spaces: async () => [] } },
         { provide: CockpitAuthService, useValue: { user, status } },
@@ -193,6 +211,15 @@ describe('leaving Portfolio', () => {
       page,
       el,
       settle,
+      asking: () => el.querySelector('dialog')?.open ?? false,
+      edit: () => {
+        page['items'].set([site]);
+        page['select'](site);
+        page['responsibility'].set('Owned');
+        page['action'].set('End');
+        page['reason'].set('No demand');
+        harness.detectChanges();
+      },
       router,
       decide: () => {
         page['items'].set([site]);
@@ -204,13 +231,15 @@ describe('leaving Portfolio', () => {
         await settle();
         return left;
       },
-      startLeaving: async () => {
-        const left = router.navigateByUrl('/machines');
+      startLeaving: async (url = '/machines') => {
+        const left = router.navigateByUrl(url);
         await settle();
         return { left };
       },
       click: async (label: string) => {
-        const button = Array.from(el.querySelectorAll('button')).find(
+        // A modal question makes the rest of the page inert.
+        const active = el.querySelector('dialog[open]') ?? el;
+        const button = Array.from(active.querySelectorAll('button')).find(
           (b) => b.textContent.trim() === label,
         );
         if (!button) throw new Error('Missing button ' + label);
@@ -230,17 +259,92 @@ describe('leaving Portfolio', () => {
   };
 
   it('asks first, and staying keeps the unsaved decision', async () => {
-    const { page, el, router, decide, startLeaving, click } = await open();
+    const { page, el, asking, router, decide, startLeaving, click } =
+      await open();
     decide();
     const { left } = await startLeaving();
-    expect(el.textContent).toContain(
+    expect(asking()).toBe(true);
+    expect(el.querySelector('dialog')?.textContent).toContain(
       'Unsaved portfolio changes will be discarded.',
     );
     await click('Cancel');
     expect(await left).toBe(false);
     expect(router.url).toBe('/portfolio');
     expect(page['reviews']().get('site')).toEqual({ role: 'Owned' });
-    expect(el.textContent).not.toContain('will be discarded');
+    expect(asking()).toBe(false);
+  });
+
+  it('asks about an edit that is not staged yet, and staying keeps it', async () => {
+    const { page, el, asking, edit, startLeaving, click } = await open();
+    edit();
+    expect(closeTab()).toBe(true);
+    const { left } = await startLeaving();
+    expect(asking()).toBe(true);
+    await click('Cancel');
+    expect(await left).toBe(false);
+    expect(page['selected']()).toBe(site);
+    expect(page['action']()).toBe('End');
+    expect(el.querySelector('textarea')?.value).toBe('No demand');
+  });
+
+  it('does not ask when an item is only opened, or its edit is taken back', async () => {
+    const { page, edit, decide, settle, leave } = await open();
+    decide();
+    page['select'](site);
+    page['reviews'].set(new Map());
+    page['select'](site);
+    await settle();
+    expect(closeTab()).toBe(false);
+    edit();
+    page['responsibility'].set('Unconfirmed');
+    await settle();
+    expect(closeTab()).toBe(false);
+    expect(await leave()).toBe(true);
+  });
+
+  it('asks once when the destination redirects', async () => {
+    const { router, decide, startLeaving, click } = await open();
+    decide();
+    const { left } = await startLeaving('/sessions');
+    await click('Discard changes');
+    expect(await left).toBe(true);
+    expect(router.url).toBe('/machines');
+  });
+
+  it('closes the question like Cancel on Escape or Back', async () => {
+    const { el, router, decide, startLeaving } = await open();
+    decide();
+    const { left } = await startLeaving();
+    el.querySelector('dialog')?.close();
+    expect(await left).toBe(false);
+    expect(router.url).toBe('/portfolio');
+  });
+
+  it('keeps the browser history and the open edit on a phone', async () => {
+    const original = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      ...original(query),
+      matches: true,
+    }));
+    history.replaceState(null, '');
+    const { page, asking, decide, edit, settle, startLeaving, click } =
+      await open();
+    decide();
+    const { left } = await startLeaving();
+    expect(asking()).toBe(true);
+    expect(history.state).toBeNull();
+    await click('Cancel');
+    expect(await left).toBe(false);
+
+    // The open item has an entry of its own. A navigation closes that pane.
+    edit();
+    await settle();
+    expect(history.state).toHaveProperty('cockpitPane');
+    const again = await startLeaving();
+    expect(asking()).toBe(true);
+    await click('Cancel');
+    expect(await again.left).toBe(false);
+    expect(page['reason']()).toBe('No demand');
   });
 
   it('leaves after the user agrees to discard the decision', async () => {
@@ -260,7 +364,7 @@ describe('leaving Portfolio', () => {
   });
 
   it('asks when the unsaved order belongs to another portfolio source', async () => {
-    const { page, el, startLeaving, click } = await open();
+    const { page, asking, startLeaving, click } = await open();
     const db = new Inventory();
     for (const root of ['one', 'two']) {
       db.read(root + '/portfolio/products/$records/alpha.yaml', 'name: Alpha');
@@ -273,7 +377,7 @@ describe('leaving Portfolio', () => {
     page['focus'].add();
     page['focus'].select('two');
     const { left } = await startLeaving();
-    expect(el.textContent).toContain('will be discarded');
+    expect(asking()).toBe(true);
     await click('Cancel');
     expect(await left).toBe(false);
   });

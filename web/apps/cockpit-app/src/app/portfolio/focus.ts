@@ -88,6 +88,11 @@ export class PortfolioFocus {
     this.drafts.set(new Map());
     this.select(this.sources().size === 1 ? [...this.sources().keys()][0] : '');
   }
+  discard() {
+    this.drafts.set(new Map());
+    this.reviewing.set(false);
+    this.message.set('');
+  }
   select(root: string) {
     this.root.set(root);
     this.message.set('');
