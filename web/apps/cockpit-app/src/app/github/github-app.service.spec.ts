@@ -67,14 +67,28 @@ describe('GitHubAppService', () => {
         { status: 200 },
       ),
     );
-    const linked = await svc.linkInstallation('user-1', 777);
+    const linked = await svc.linkInstallation('user-1', 777, 'code-1');
     expect(linked.account_login).toBe('sneat-dev');
     expect(fetchSpy).toHaveBeenCalledWith(
       'https://api.sneat.cloud/v0/cockpit/github/installations/link',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ installation_id: 777 }),
+        body: JSON.stringify({ installation_id: 777, code: 'code-1' }),
       }),
+    );
+  });
+
+  it.each([
+    [403, 'cannot access that installation'],
+    [422, 'sign-in has expired'],
+    [503, 'not configured'],
+  ])('explains a refused link with status %i', async (status, message) => {
+    const svc = setup();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{}', { status }),
+    );
+    await expect(svc.linkInstallation('user-1', 777, 'code')).rejects.toThrow(
+      message,
     );
   });
 });

@@ -3,6 +3,7 @@ package facade4cockpit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -83,17 +84,9 @@ func levelRank(level cockpit.Level) int {
 	}
 }
 
+// shareLevelRank orders the valid share levels from 1; an unknown level ranks 0.
 func shareLevelRank(level cockpit.ShareLevel) int {
-	switch level {
-	case cockpit.ShareSummary:
-		return 1
-	case cockpit.ShareRepositories:
-		return 2
-	case cockpit.ShareFull:
-		return 3
-	default:
-		return 0
-	}
+	return 1 + slices.Index([]cockpit.ShareLevel{cockpit.ShareSummary, cockpit.ShareRepositories, cockpit.ShareFull}, level)
 }
 
 func shareLevelAllowed(share cockpit.ShareLevel, machine cockpit.Level) bool {

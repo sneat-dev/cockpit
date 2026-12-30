@@ -13,6 +13,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { GitHubAppConfirmAccessComponent } from './github-app-confirm-access.component';
 import { RepositorySearch } from '../shared/repository-search';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
 import { NgTemplateOutlet } from '@angular/common';
@@ -56,6 +57,7 @@ export interface OrgRepoGroup {
     NgTemplateOutlet,
     DetailPaneDirective,
     GitHubAppInstallCardComponent,
+    GitHubAppConfirmAccessComponent,
     ProjectLinksComponent,
     GitHubConnectComponent,
     GitHubSignInComponent,
@@ -109,6 +111,16 @@ export class GitHubAuditPageComponent {
     this.appInstallations.hasValue()
       ? this.appInstallations.value().installations
       : [],
+  );
+  protected readonly unverifiedInstallationIds = computed(() =>
+    this.appInstallations.hasValue()
+      ? (this.appInstallations.value().unverifiedInstallationIds ?? [])
+      : [],
+  );
+  protected readonly linkingOn = computed(() =>
+    this.appInstallations.hasValue()
+      ? !!this.appInstallations.value().oauthClientId
+      : false,
   );
 
   protected readonly hasAppInstallations = computed(() =>

@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  computed,
   effect,
   inject,
   signal,
@@ -21,8 +20,9 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
           <span class="eyebrow">Sneat.dev GitHub App</span>
           <h1 id="setup-heading">Connecting your GitHub installation…</h1>
           <p class="subtitle" role="status">
-            Verifying installation <code>#{{ installationId() }}</code> with
-            GitHub and linking it to your Sneat account.
+            Confirming with GitHub that you can access installation
+            <code>#{{ installationId }}</code> and linking it to your Sneat
+            account.
           </p>
         } @else if (state() === 'success' && linked(); as inst) {
           <span class="eyebrow success">Connected</span>
@@ -30,14 +30,9 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
             Connected {{ inst.account_login }} via Sneat.dev GitHub App
           </h1>
           <p class="subtitle">
-            @if (setupAction() === 'update') {
-              Your repository selection for
-              <strong>{{ inst.account_login }}</strong> has been updated.
-            } @else {
-              Your {{ inst.account_type.toLowerCase() }}
-              <strong>{{ inst.account_login }}</strong> is now linked to Sneat
-              Cockpit with 5,000+ req/hr API access and live webhook updates.
-            }
+            Your {{ inst.account_type.toLowerCase() }}
+            <strong>{{ inst.account_login }}</strong> is now linked to Sneat
+            Cockpit with 5,000+ req/hr API access and live webhook updates.
           </p>
           <div class="actions">
             <a class="primary-btn" routerLink="/repositories">
@@ -50,7 +45,7 @@ import { GitHubAppInstallation, GitHubAppService } from './github-app.service';
           <h1 id="setup-heading">Could not link GitHub App installation</h1>
           <p class="subtitle" role="alert">{{ errorMessage() }}</p>
           <div class="actions">
-            @if (installationId()) {
+            @if (installationId) {
               <button type="button" class="primary-btn" (click)="retry()">
                 Retry
               </button>
@@ -180,15 +175,15 @@ export class GitHubAppSetupPageComponent {
   private readonly githubApp = inject(GitHubAppService);
 
   protected readonly installUrl = this.githubApp.installUrl;
-  protected readonly setupAction = computed(
-    () => this.route.snapshot.queryParamMap.get('setup_action') ?? 'install',
+  private readonly query = this.route.snapshot.queryParamMap;
+  // Set when GitHub returns the user from a sign-in that this page started.
+  private readonly confirmedId = this.githubApp.takePendingLink(
+    this.query.get('state'),
   );
-  protected readonly installationId = computed<number | null>(() => {
-    const raw = this.route.snapshot.queryParamMap.get('installation_id');
-    if (!raw || !/^\d+$/.test(raw.trim())) return null;
-    const parsed = Number(raw.trim());
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-  });
+  // A code that this page did not ask for is not used. It works only once.
+  private code = this.confirmedId ? this.query.get('code') : null;
+  protected readonly installationId =
+    this.confirmedId ?? this.requestedInstallationId();
 
   protected readonly state = signal<'loading' | 'success' | 'error'>('loading');
   protected readonly linked = signal<GitHubAppInstallation | null>(null);
@@ -198,13 +193,13 @@ export class GitHubAppSetupPageComponent {
   constructor() {
     effect((onCleanup) => {
       const uid = this.auth.user()?.uid;
-      const instId = this.installationId();
+      const instId = this.installationId;
       this.attempt();
 
       if (!instId) {
         this.state.set('error');
         this.errorMessage.set(
-          'Missing or invalid installation_id from GitHub. Install or reconfigure the Sneat.dev GitHub App to continue.',
+          'Missing or invalid installation from GitHub. Install or reconfigure the Sneat.dev GitHub App to continue.',
         );
         return;
       }
@@ -213,15 +208,27 @@ export class GitHubAppSetupPageComponent {
         return;
       }
 
+      if (this.confirmedId && !this.code && this.attempt() === 0) {
+        this.state.set('error');
+        this.errorMessage.set(
+          'GitHub did not confirm your access. Retry to sign in to GitHub again.',
+        );
+        return;
+      }
+
       const controller = new AbortController();
       onCleanup(() => controller.abort());
       this.state.set('loading');
       this.errorMessage.set('');
 
-      void this.githubApp
-        .linkInstallation(uid, instId, controller.signal)
+      const code = this.code;
+      this.code = null;
+      const linking = code
+        ? this.githubApp.linkInstallation(uid, instId, code, controller.signal)
+        : this.githubApp.signInToLink(uid, instId, controller.signal);
+      void linking
         .then((result) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || !result) return;
           this.linked.set(result);
           this.state.set('success');
         })
@@ -235,6 +242,12 @@ export class GitHubAppSetupPageComponent {
           );
         });
     });
+  }
+
+  private requestedInstallationId(): number | null {
+    const raw = this.query.get('installation_id')?.trim() ?? '';
+    const parsed = /^\d+$/.test(raw) ? Number(raw) : 0;
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
   }
 
   protected retry(): void {

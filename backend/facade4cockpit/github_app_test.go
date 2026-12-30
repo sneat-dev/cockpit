@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,24 +28,35 @@ import (
 
 func generateTestRSAKeys(t *testing.T) (*rsa.PrivateKey, string, string) {
 	t.Helper()
+	return newTestRSAKeys()
+}
+
+// newTestRSAKeys returns one key pair for the whole test binary: generating it is slow.
+func newTestRSAKeys() (*rsa.PrivateKey, string, string) {
+	keys := testRSAKeys()
+	return keys.key, keys.pkcs1, keys.pkcs8
+}
+
+type rsaKeys struct {
+	key          *rsa.PrivateKey
+	pkcs1, pkcs8 string
+}
+
+var testRSAKeys = sync.OnceValue(func() rsaKeys {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
-		t.Fatalf("generate rsa key: %v", err)
+		panic(err)
 	}
-	pkcs1 := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(key),
-	})
-	pkcs8Bytes, err := x509.MarshalPKCS8PrivateKey(key)
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		t.Fatalf("marshal pkcs8: %v", err)
+		panic(err)
 	}
-	pkcs8 := pem.EncodeToMemory(&pem.Block{
-		Type:  "PRIVATE KEY",
-		Bytes: pkcs8Bytes,
-	})
-	return key, string(pkcs1), string(pkcs8)
-}
+	return rsaKeys{
+		key:   key,
+		pkcs1: string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})),
+		pkcs8: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8})),
+	}
+})
 
 func signWebhook(secret, payload []byte) string {
 	mac := hmac.New(sha256.New, secret)
@@ -238,8 +250,8 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 
 	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/app/installations/777":
-			_ = json.NewEncoder(w).Encode(map[string]any{
+		case r.URL.Path == "/user/installations":
+			_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{map[string]any{
 				"id":                   777,
 				"repository_selection": "all",
 				"account": map[string]any{
@@ -248,7 +260,15 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 					"type":       "Organization",
 					"avatar_url": "https://avatars.githubusercontent.com/u/101",
 				},
-			})
+			}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/login/oauth/access_token":
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ghu"})
+		case r.URL.Path == "/user":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42})
+		case r.URL.Path == "/user/installations/777/repositories":
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []map[string]any{{"id": 5001}}})
+		case r.URL.Path == "/repos/sneat-dev/cockpit":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 5001, "private": true})
 		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/777/access_tokens":
 			count := tokenMints.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -296,10 +316,12 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 		Pepper: make([]byte, 32),
 		Clock:  clk,
 		GitHubApp: facade4cockpit.GitHubAppConfig{
-			AppID:         "6107681",
-			PrivateKeyPEM: pkcs8PEM,
-			APIBaseURL:    ghServer.URL,
-			HTTPClient:    ghServer.Client(),
+			AppID:                   "6107681",
+			PrivateKeyPEM:           pkcs8PEM,
+			APIBaseURL:              ghServer.URL,
+			EnableInstallationLinks: true,
+			OAuthClientID:           "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
+			HTTPClient: ghServer.Client(),
 		},
 	})
 	if err != nil {
@@ -307,7 +329,7 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	linked, err := svc.LinkGitHubInstallation(ctx, "user-alice", 777)
+	linked, err := svc.LinkGitHubInstallation(ctx, "user-alice", 777, "code")
 	if err != nil {
 		t.Fatalf("LinkGitHubInstallation: %v", err)
 	}

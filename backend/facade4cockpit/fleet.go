@@ -282,11 +282,7 @@ func (s *Service) getPersonalSpaceFleet(ctx context.Context, userID, personalID 
 		if err != nil {
 			return SpaceFleetDocument{}, err
 		}
-		entry, err := buildFleetMachine(m, snap, owner, shareLevelForMachine(m.Detail), revoked, now)
-		if err != nil {
-			return SpaceFleetDocument{}, err
-		}
-		entries = append(entries, entry)
+		entries = append(entries, buildFleetMachine(m, snap, owner, shareLevelForMachine(m.Detail), revoked, now))
 	}
 	sortFleetMachines(entries)
 	return SpaceFleetDocument{
@@ -371,11 +367,7 @@ func (s *Service) getSharedSpaceFleet(ctx context.Context, userID, spaceID strin
 		}
 		effectiveLevel := ReadShareLevel(sh.Level, m.Detail)
 		owner := MachineOwner{UserID: sh.OwnerUserID, Name: ownerMember.DisplayName}
-		entry, err := buildFleetMachine(m, snap, owner, effectiveLevel, revoked, now)
-		if err != nil {
-			return SpaceFleetDocument{}, err
-		}
-		entries = append(entries, entry)
+		entries = append(entries, buildFleetMachine(m, snap, owner, effectiveLevel, revoked, now))
 	}
 
 	sortFleetMachines(entries)
@@ -453,7 +445,7 @@ func buildFleetMachine(
 	effectiveLevel cockpit.ShareLevel,
 	revoked bool,
 	now time.Time,
-) (FleetMachine, error) {
+) FleetMachine {
 	entry := FleetMachine{
 		MachineID:       m.MachineID,
 		Name:            m.Name,
@@ -469,7 +461,7 @@ func buildFleetMachine(
 		Summary:         emptyMachineSummary(),
 	}
 	if snap == nil {
-		return entry, nil
+		return entry
 	}
 	if !snap.AcceptedAt.IsZero() {
 		entry.SnapshotAt = snap.AcceptedAt.UTC()
@@ -516,13 +508,13 @@ func buildFleetMachine(
 		// fleet: that machine shows its facts only, with a note.
 		entry.EffectiveLevel = cockpit.ShareSummary
 		entry.LevelNote = LevelNoteSnapshotUnreadable
-		return entry, nil
+		return entry
 	}
 	entry.Summary = summary
 	if includeFleet && len(fleetRaw) > 0 {
 		entry.Fleet = fleetRaw
 	}
-	return entry, nil
+	return entry
 }
 
 func readStoredFleet(compressed []byte) (json.RawMessage, MachineSummary, error) {
