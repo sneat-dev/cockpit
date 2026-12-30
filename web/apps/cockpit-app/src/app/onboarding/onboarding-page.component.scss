@@ -49,6 +49,16 @@
   font-weight: 600;
 }
 
+.unread-note {
+  display: grid;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.unread-note p {
+  margin: 0;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
@@ -263,7 +273,6 @@
 }
 .pill.active {
   background: var(--selected);
-  color: var(--accent);
 }
 @media (min-width: 900px) {
   .onboarding-page {

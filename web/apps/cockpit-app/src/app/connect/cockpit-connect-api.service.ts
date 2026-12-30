@@ -26,7 +26,17 @@ export interface GrantLookupResponse {
   readonly receivedAtMs: number;
 }
 
+const ACCOUNT_PROBLEMS = [
+  'account_unavailable',
+  'personal_space_required',
+  'personal_space_unavailable',
+] as const;
+
+/** A state of the user's Sneat account that no retry repairs by itself. */
+export type AccountProblem = (typeof ACCOUNT_PROBLEMS)[number];
+
 export type CockpitApiError =
+  | { readonly kind: 'account'; readonly problem: AccountProblem }
   | { readonly kind: 'unknown_code' }
   | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number | null }
   | { readonly kind: 'unauthorized' }
@@ -55,6 +65,11 @@ export function classifyCockpitApiError(err: unknown): CockpitApiError {
     }
     if (err.status === 401) {
       return { kind: 'unauthorized' };
+    }
+    if (err.status === 409) {
+      const code: unknown = err.error?.error;
+      const problem = ACCOUNT_PROBLEMS.find((known) => known === code);
+      if (problem) return { kind: 'account', problem };
     }
     if (err.status === 0 || err.status >= 500) {
       return { kind: 'network', status: err.status };

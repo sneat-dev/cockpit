@@ -7,14 +7,16 @@ import {
   resource,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { IonContent } from '@ionic/angular/ion-content';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { GitHubSignInComponent } from '../auth/github-sign-in.component';
 import {
   GitHubAccount,
   GitHubAuditService,
+  rateLimitMessage,
 } from '../github/github-audit.service';
+import { GitHubConnectComponent } from '../github/github-connect.component';
 import {
   CodeGrapherPreview,
   CodeGrapherTarget,
@@ -35,6 +37,7 @@ import { RehearsePreview, RehearseTarget } from './rehearse-preview';
   imports: [
     RouterLink,
     IonContent,
+    GitHubConnectComponent,
     GitHubSignInComponent,
     CodeGrapherEgoGraphComponent,
   ],
@@ -46,6 +49,12 @@ export class OnboardingPageComponent {
   private readonly auth = inject(CockpitAuthService);
   private readonly github = inject(GitHubAuditService);
   private readonly discovery = inject(OnboardingDiscoveryService);
+  private readonly router = inject(Router);
+
+  protected readonly otherSignIn = {
+    returnUrl: '/onboarding',
+    method: 'other',
+  };
 
   protected readonly status = this.auth.status;
   protected readonly githubId = computed(() => this.auth.user()?.githubId);
@@ -172,6 +181,21 @@ export class OnboardingPageComponent {
     return this.scanProgress()?.partial;
   });
 
+  /** The scan ended without one complete read: its totals are unknown, not zero. */
+  protected readonly nothingRead = computed(() => {
+    const data = this.analysis();
+    return (
+      !!data &&
+      data.stats.scannedRepos === 0 &&
+      (data.unreadRepos.length > 0 || !!data.listOutdated)
+    );
+  });
+
+  protected readonly limitMessage = computed(() => {
+    const limit = this.analysis()?.limit;
+    return limit && rateLimitMessage(limit);
+  });
+
   protected readonly scanPercent = computed(() => {
     const progress = this.scanProgress();
     if (!progress || progress.total <= 0) return 0;
@@ -197,6 +221,14 @@ export class OnboardingPageComponent {
       .filter((e) => !dismissed.has(e.id))
       .map((e) => ({ ...e, confirmed: confirmed.has(e.id) }));
   });
+
+  // The sign-in component asks for this when the GitHub email belongs to an
+  // account with another sign-in method. This page has no such methods itself.
+  protected openOtherSignIn(requested: boolean): void {
+    if (requested) {
+      void this.router.navigate(['/login'], { queryParams: this.otherSignIn });
+    }
+  }
 
   protected selectAccount(account: GitHubAccount): void {
     this.selectedAccount.set(account);
