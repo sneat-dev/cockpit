@@ -102,9 +102,16 @@ export class CockpitHeaderComponent {
     if (menu) menu.open = false;
   }
 
+  /** A link closes the menu too: its page may open only after a question. */
   protected closeOutside(event: Event): void {
     const menu = this.menu()?.nativeElement;
-    if (menu?.open && !event.composedPath().includes(menu)) this.closeMenu();
+    if (!menu?.open) return;
+    const path = event.composedPath();
+    if (
+      !path.includes(menu) ||
+      path.some((target) => target instanceof HTMLAnchorElement)
+    )
+      this.closeMenu();
   }
 
   protected closeWithEscape(event: Event): void {

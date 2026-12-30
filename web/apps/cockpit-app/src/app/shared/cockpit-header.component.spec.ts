@@ -111,6 +111,23 @@ describe('Cockpit application header', () => {
     expect(nav).toHaveBeenCalledWith(['/login'], { replaceUrl: true });
   });
 
+  it('closes the account menu when its link is used, also while the page still asks', () => {
+    const { fixture, host, router } = setup();
+    // The page that is left can hold the navigation back.
+    vi.spyOn(router, 'navigateByUrl').mockReturnValue(
+      new Promise(() => undefined),
+    );
+    fixture.detectChanges();
+    const menu = host.querySelector('details');
+    if (!menu) throw new Error('Missing account menu');
+    menu.open = true;
+    menu.querySelector<HTMLElement>('.menu-panel')?.click();
+    expect(menu.open).toBe(true);
+    menu.querySelector<HTMLElement>('[data-testid="profile-link"]')?.click();
+    expect(router.navigateByUrl).toHaveBeenCalledOnce();
+    expect(menu.open).toBe(false);
+  });
+
   it('offers login on a public deep link and returns a direct entry to the Cockpit root', async () => {
     const { fixture, host, router, outlet, auth } = setup();
     await router.navigateByUrl('/repo/github.com/example/repo?commit=abc');

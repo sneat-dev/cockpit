@@ -11,6 +11,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { IonReorder } from '@ionic/angular/ion-reorder';
 import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
@@ -28,7 +29,15 @@ import { PortfolioFocus } from './focus';
 import { IonContent } from '@ionic/angular/ion-content';
 import { DetailPaneDirective } from '../shared/detail-pane.directive';
 import { LeaveDialogComponent } from './leave-dialog.component';
-import { Router, RouterLink } from '@angular/router';
+import {
+  NavigationCancel,
+  NavigationCancellationCode,
+  NavigationEnd,
+  NavigationError,
+  NavigationSkipped,
+  Router,
+  RouterLink,
+} from '@angular/router';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import {
   actions,
@@ -298,15 +307,45 @@ export class PortfolioPage {
   );
   private readonly router = inject(Router);
   private readonly leaveDialog = viewChild(LeaveDialogComponent);
+  /** The user agreed to leave, and that navigation has not ended yet. */
+  private agreed = false;
   /** Used by the route guard, because leaving clears what is not saved. */
   async canLeave(): Promise<boolean> {
-    if (!this.unsaved()) return true;
-    if (!(await this.leaveDialog()?.ask())) return false;
-    // Discard now: a redirect, such as to Log in, runs the guard again.
-    this.focus.discard();
-    this.reviews.set(new Map());
-    this.resetSelection();
-    return true;
+    if (!this.unsaved() || this.agreed) return true;
+    const asked = this.router.currentNavigation();
+    const leave = !!(await this.leaveDialog()?.ask());
+    // The answer can also come from a newer navigation that replaced this one.
+    if (asked?.id !== this.router.currentNavigation()?.id) return false;
+    this.agreed = leave;
+    if (!leave && asked?.trigger === 'popstate') await this.returnToEntry();
+    return leave;
+  }
+  private entry?: string;
+  /**
+   * The router counts entries to undo a Back. It miscounts when this page took
+   * the place of a detail pane, because a pane adds an entry of its own.
+   */
+  private async returnToEntry() {
+    const { navigation } = window;
+    if (this.entry && navigation.currentEntry?.key !== this.entry)
+      await navigation
+        .traverseTo(this.entry)
+        // The browser may have dropped the entry. Then the router has its try.
+        .finished?.catch(() => undefined);
+  }
+  private watchNavigation() {
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      const ended =
+        event instanceof NavigationEnd ||
+        event instanceof NavigationError ||
+        event instanceof NavigationSkipped ||
+        // A redirect, such as to Log in, goes on with the same answer.
+        (event instanceof NavigationCancel &&
+          event.code !== NavigationCancellationCode.Redirect);
+      if (!ended) return;
+      this.agreed = false;
+      this.leaveDialog()?.answer(false);
+    });
   }
   /** A navigation closes the pane before the guard has asked. */
   protected closeDetails() {
@@ -448,6 +487,7 @@ export class PortfolioPage {
     }
   }
   constructor() {
+    this.watchNavigation();
     let previous: { uid: string; githubId?: string } | null = null;
     effect(() => {
       const current =
@@ -502,6 +542,8 @@ export class PortfolioPage {
   }
   ionViewWillEnter() {
     this.visible.set(true);
+    // Missing in older browsers. The router alone restores the entry there.
+    this.entry = window.navigation?.currentEntry?.key;
   }
   ionViewWillLeave() {
     this.visible.set(false);

@@ -339,6 +339,8 @@ test('restores the requested audit after Sneat sign-in', async ({ page }) => {
     }),
   );
   await page.goto('/');
+  // The header is there first, and the end of a navigation closes its menu.
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await page.getByTestId('account-menu-button').click();
   await page.getByTestId('sign-out-button').click();
   await expect(page).toHaveURL(/\/login/);

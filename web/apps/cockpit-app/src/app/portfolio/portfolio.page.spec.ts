@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -165,7 +166,8 @@ describe('leaving Portfolio', () => {
     HTMLDialogElement.prototype.close = function () {
       if (!this.open) return;
       this.open = false;
-      this.dispatchEvent(new Event('close'));
+      // Like in a browser, the event comes later.
+      setTimeout(() => this.dispatchEvent(new Event('close')));
     };
   });
   afterEach(() => vi.restoreAllMocks());
@@ -179,7 +181,7 @@ describe('leaving Portfolio', () => {
     status: 'Unverified',
   } as const;
 
-  async function open() {
+  async function open(before?: string) {
     const user = signal<{ uid: string } | null>({ uid: 'alice' });
     const status = signal('authenticated');
     TestBed.configureTestingModule({
@@ -192,6 +194,16 @@ describe('leaving Portfolio', () => {
             canActivate: [() => inject(Router).createUrlTree(['/machines'])],
             component: MachinesStub,
           },
+          {
+            path: 'refused',
+            canActivate: [() => false],
+            component: MachinesStub,
+          },
+          {
+            path: 'slow',
+            canActivate: [() => new Promise<boolean>(() => undefined)],
+            component: MachinesStub,
+          },
         ]),
         { provide: SpacePortfolio, useValue: { spaces: async () => [] } },
         { provide: CockpitAuthService, useValue: { user, status } },
@@ -199,7 +211,7 @@ describe('leaving Portfolio', () => {
     }).overrideComponent(PortfolioPage, {
       set: { providers: [{ provide: Renewals, useValue: {} }] },
     });
-    const harness = await RouterTestingHarness.create();
+    const harness = await RouterTestingHarness.create(before);
     const page = await harness.navigateByUrl('/portfolio', PortfolioPage);
     const router = TestBed.inject(Router);
     const el = harness.fixture.nativeElement as HTMLElement;
@@ -309,6 +321,73 @@ describe('leaving Portfolio', () => {
     await click('Discard changes');
     expect(await left).toBe(true);
     expect(router.url).toBe('/machines');
+  });
+
+  it('closes the question when its navigation is replaced, and keeps the drafts', async () => {
+    const { page, asking, router, decide, settle, startLeaving } = await open();
+    decide();
+    await startLeaving();
+    expect(asking()).toBe(true);
+    // Forward, after a Back that asked: the user is on Portfolio again.
+    await router.navigateByUrl('/portfolio');
+    await settle();
+    expect(asking()).toBe(false);
+    expect(page['reviews']().size).toBe(1);
+
+    await startLeaving('/slow');
+    const { left } = await startLeaving();
+    expect(asking()).toBe(true);
+    page['leaveDialog']()?.answer(false);
+    expect(await left).toBe(false);
+  });
+
+  it.each(['/refused', '/slow'])(
+    'keeps the drafts and asks again when the agreed way to %s did not leave',
+    async (url) => {
+      const { page, asking, router, decide, settle, startLeaving, click } =
+        await open();
+      decide();
+      await startLeaving(url);
+      await click('Discard changes');
+      await router.navigateByUrl('/portfolio');
+      await settle();
+      expect(router.url).toBe('/portfolio');
+      expect(page['reviews']().size).toBe(1);
+
+      const { left } = await startLeaving();
+      expect(asking()).toBe(true);
+      await click('Discard changes');
+      expect(await left).toBe(true);
+    },
+  );
+
+  it('goes back to its own history entry when the user stays after Back', async () => {
+    const traverseTo = vi.fn(() => ({ finished: Promise.resolve() }));
+    const navigation = { currentEntry: { key: 'machines' }, traverseTo };
+    vi.stubGlobal('navigation', navigation);
+    try {
+      const { page, asking, decide, settle, startLeaving, click } =
+        await open('/machines');
+      navigation.currentEntry.key = 'portfolio';
+      page.ionViewWillEnter();
+      decide();
+
+      // A link changes the history only after the answer.
+      await startLeaving();
+      await click('Cancel');
+      expect(traverseTo).not.toHaveBeenCalled();
+
+      navigation.currentEntry.key = 'machines';
+      TestBed.inject(Router).setUpLocationChangeListener();
+      TestBed.inject(Location).back();
+      await settle();
+      await settle();
+      expect(asking()).toBe(true);
+      await click('Cancel');
+      expect(traverseTo).toHaveBeenCalledExactlyOnceWith('portfolio');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('closes the question like Cancel on Escape or Back', async () => {

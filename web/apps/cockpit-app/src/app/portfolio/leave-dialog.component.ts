@@ -13,7 +13,7 @@ import {
   selector: 'cockpit-leave-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dialog aria-labelledby="leave-title" (close)="answer(false)">
+    <dialog #dialog aria-labelledby="leave-title" (close)="closed()">
       <h2 id="leave-title">Leave Portfolio?</h2>
       <p>Unsaved portfolio changes will be discarded.</p>
       <button type="button" class="discard" (click)="answer(true)">
@@ -80,6 +80,11 @@ export class LeaveDialogComponent {
     return new Promise((resolve) => {
       this.pending = resolve;
     });
+  }
+
+  /** The event comes late: a newer question can be open again by then. */
+  protected closed() {
+    if (!this.dialog().nativeElement.open) this.answer(false);
   }
 
   answer(leave: boolean) {
