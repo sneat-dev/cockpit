@@ -104,6 +104,10 @@ export interface OnboardingAnalysis {
   readonly codegrapherTargets: readonly CodeGrapherTarget[];
   readonly datatugTargets: readonly DataTugTarget[];
   readonly rehearseTargets: readonly RehearseTarget[];
+  /** Repositories with a failed read. No total and no suggestion counts them. */
+  readonly unreadRepos: readonly string[];
+  /** GitHub's rate-limit message when the limit stopped the scan. */
+  readonly limitMessage?: string;
 }
 
 const DEFAULT_IGNORED_BRANCHES = new Set([
@@ -239,7 +243,11 @@ function inferGroupPrefix(repo: DiscoveredRepo): string {
 
 export function analyzeDiscoveredFleet(
   allRepos: readonly DiscoveredRepo[],
-  options: { includeArchived?: boolean } = {},
+  options: {
+    includeArchived?: boolean;
+    unreadRepos?: readonly string[];
+    limitMessage?: string;
+  } = {},
 ): OnboardingAnalysis {
   const includeArchived = options.includeArchived ?? false;
   const skippedArchivedRepos = includeArchived
@@ -466,7 +474,7 @@ export function analyzeDiscoveredFleet(
       severity: 'informational',
       title: `Confirm ${inferredProjectCount} suggested logical project${inferredProjectCount === 1 ? '' : 's'}`,
       detail:
-        'Suggested projects remain private drafts until you explicitly confirm or dismiss them.',
+        'Suggested projects are private to you. Confirm and Dismiss last for this visit only.',
     });
   }
   const inferredEffortCount = efforts.filter(
@@ -551,5 +559,7 @@ export function analyzeDiscoveredFleet(
     rehearseTargets: rehearseTargets.sort((a, b) =>
       a.fullName.localeCompare(b.fullName),
     ),
+    unreadRepos: options.unreadRepos ?? [],
+    limitMessage: options.limitMessage,
   };
 }

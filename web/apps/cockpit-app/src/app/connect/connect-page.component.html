@@ -14,9 +14,26 @@
           </ion-item-divider>
           <ion-card-content>
             <p class="cockpit-intro">
-              Run <code class="cockpit-mono">wb cockpit connect</code> on the machine
-              you want to connect, then enter the 8-character code displayed in
-              your terminal.
+              Run this command on the machine you want to connect, then enter
+              the 8-character code displayed in your terminal.
+            </p>
+            <div class="cockpit-command">
+              <code class="cockpit-mono">{{ connectCommand }}</code>
+              <ion-button
+                size="small"
+                fill="outline"
+                (click)="copyCommand()"
+                data-testid="copy-command-button"
+              >
+                <ion-icon name="copy-outline" slot="start" aria-hidden="true" />
+                Copy command
+              </ion-button>
+              <span role="status" data-testid="copy-command-status">{{ copyMessage() }}</span>
+            </div>
+            <p class="cockpit-intro">
+              <code class="cockpit-mono">wb</code> is Sneat Workbench, a
+              command-line tool. If it is not installed on that machine, follow the
+              <a href="https://sneat.dev/cockpit/docs/" data-testid="setup-guide-link">setup guide</a>.
             </p>
             <form (submit)="onCodeSubmit($event)" novalidate>
               <ion-item lines="full" class="cockpit-code-item">
@@ -206,7 +223,12 @@
                           <ion-badge color="light">{{ space.space_type }}</ion-badge>
                           <ion-note>{{ space.role }}</ion-note>
                           @if (space.require_share_confirmation) {
-                            <ion-note color="warning">Requires admin confirmation</ion-note>
+                            <ion-note
+                              class="cockpit-confirmation-note"
+                              data-testid="space-confirmation-note"
+                            >
+                              Requires admin confirmation
+                            </ion-note>
                           }
                         </span>
                       </div>
@@ -216,7 +238,8 @@
                   <ion-item class="cockpit-space-level-item">
                     <ion-select
                       interface="popover"
-                      label="Share level"
+                      [label]="'Share level for ' + space.title"
+                      labelPlacement="stacked"
                       [value]="spaceLevel(space.space_id)"
                       [disabled]="!isSpaceSelected(space.space_id) || submitting() !== null || isGrantExpired()"
                       (ionChange)="onSpaceLevelChange(space.space_id, $event.detail.value)"
@@ -310,7 +333,12 @@
             <ion-label>Machine connected</ion-label>
           </ion-item-divider>
           <ion-card-content>
-            <h2 class="cockpit-result-heading" data-testid="approved-message">
+            <h2
+              #resultHeading
+              tabindex="-1"
+              class="cockpit-result-heading"
+              data-testid="approved-message"
+            >
               Machine connected; return to your terminal
             </h2>
             @if (grant(); as g) {
@@ -372,7 +400,12 @@
             <ion-label>Connection denied</ion-label>
           </ion-item-divider>
           <ion-card-content>
-            <h2 class="cockpit-result-heading" data-testid="denied-message">
+            <h2
+              #resultHeading
+              tabindex="-1"
+              class="cockpit-result-heading"
+              data-testid="denied-message"
+            >
               Connection request denied
             </h2>
             <p>
@@ -491,6 +524,57 @@
               <ion-button fill="outline" expand="block" (click)="enterAnotherCode()">
                 Enter another code
               </ion-button>
+            </div>
+          </ion-card-content>
+        </ion-card>
+      }
+
+      @case ('account_problem') {
+        <ion-card data-testid="connect-account-problem-card">
+          <ion-item-divider color="danger">
+            <ion-icon
+              name="alert-circle-outline"
+              slot="start"
+              aria-hidden="true"
+              class="ion-margin-end"
+            />
+            <ion-label>Account problem</ion-label>
+          </ion-item-divider>
+          <ion-card-content>
+            <h2
+              #resultHeading
+              tabindex="-1"
+              class="cockpit-result-heading"
+              data-testid="account-problem-heading"
+            >
+              {{ accountProblemText()?.heading }}
+            </h2>
+            <p role="alert">{{ accountProblemText()?.message }}</p>
+            <p>
+              <a
+                href="https://sneat.app/"
+                target="_blank"
+                rel="noopener"
+                data-testid="open-sneat-link"
+                >Open Sneat (new tab)</a
+              >
+            </p>
+            <div class="cockpit-result-actions">
+              <ion-button
+                color="primary"
+                fill="solid"
+                expand="block"
+                (click)="retryLastAction()"
+                data-testid="account-problem-retry-button"
+              >
+                <ion-icon name="refresh-outline" slot="start" aria-hidden="true" />
+                Try again
+              </ion-button>
+              @if (grant()) {
+                <ion-button fill="outline" expand="block" (click)="backToApproval()">
+                  Back to approval
+                </ion-button>
+              }
             </div>
           </ion-card-content>
         </ion-card>

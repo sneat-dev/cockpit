@@ -2,7 +2,6 @@ import { Injectable, inject } from '@angular/core';
 import {
   GitHubAccount,
   GitHubAuditService,
-  GitHubBranch,
   GitHubRepo,
 } from '../github/github-audit.service';
 import {
@@ -45,6 +44,8 @@ export interface ScanProgressUpdate {
  *  - Zero repository writes
  *  - Skips archived repositories by default
  *  - Bounded to MAX_ONBOARDING_REPOS most recently pushed repositories
+ *  - Reports a repository with a failed read as unread, never as empty
+ *  - Stops at GitHub's rate limit
  */
 @Injectable()
 export class OnboardingDiscoveryService {
@@ -89,28 +90,42 @@ export class OnboardingDiscoveryService {
     // Bounded concurrency pool with progressive streaming so the UI renders
     // meaningful results as soon as the first repositories finish scanning.
     const inspected: DiscoveredRepo[] = [];
+    const failed = new Set<GitHubRepo>();
+    let limitMessage: string | undefined;
+    const analyze = (unread: Iterable<GitHubRepo>) =>
+      analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
+        includeArchived,
+        unreadRepos: [...unread].map((r) => `${r.owner.login}/${r.name}`),
+        limitMessage,
+      });
     let nextIndex = 0;
     const workerCount = Math.min(SCAN_CONCURRENCY, candidates.length);
     const workers = Array.from({ length: workerCount }, async () => {
-      while (nextIndex < candidates.length) {
+      while (nextIndex < candidates.length && !limitMessage) {
         if (signal?.aborted) return;
-        const idx = nextIndex++;
-        const result = await this.inspectRepo(candidates[idx], signal);
-        inspected.push(result);
+        const repo = candidates[nextIndex++];
+        try {
+          inspected.push(await this.inspectRepo(repo, signal));
+        } catch (error) {
+          if (signal?.aborted) return;
+          failed.add(repo);
+          // Every further anonymous read fails until the limit resets.
+          if (error instanceof Error && /rate limit/i.test(error.message)) {
+            limitMessage = error.message;
+          }
+        }
         options.onProgress?.({
-          scanned: inspected.length,
+          scanned: inspected.length + failed.size,
           total: candidates.length,
-          partial: analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
-            includeArchived,
-          }),
+          partial: analyze(failed),
         });
       }
     });
     await Promise.all(workers);
 
-    return analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
-      includeArchived,
-    });
+    return analyze(
+      candidates.filter((r, i) => failed.has(r) || i >= nextIndex),
+    );
   }
 
   /**
@@ -206,19 +221,19 @@ export class OnboardingDiscoveryService {
     return buildRehearsePreview(target.fullName, files);
   }
 
+  /** Rejects when any read fails, so that no partial answer counts as zero. */
   private async inspectRepo(
     repo: GitHubRepo,
     signal?: AbortSignal,
   ): Promise<DiscoveredRepo> {
     const owner = repo.owner.login;
     const name = repo.name;
-    let branches: GitHubBranch[];
-    try {
-      const page = await this.github.branches(owner, name, 1, signal);
-      branches = page.rows;
-    } catch {
-      branches = [];
-    }
+    const { rows: branches } = await this.github.branches(
+      owner,
+      name,
+      1,
+      signal,
+    );
 
     const defaultBranchObj = branches.find(
       (b) => b.name === repo.default_branch,
@@ -227,30 +242,22 @@ export class OnboardingDiscoveryService {
     let specscoreYaml: string | undefined;
 
     if (defaultBranchObj?.commit?.sha) {
-      try {
-        const tree = await this.github.readTree(
+      const tree = await this.github.readTree(
+        owner,
+        name,
+        defaultBranchObj.commit.sha,
+        signal,
+      );
+      treePaths = tree.tree.map((entry) => entry.path);
+
+      if (treePaths.includes('specscore.yaml')) {
+        specscoreYaml = await this.github.readTextFile(
           owner,
           name,
           defaultBranchObj.commit.sha,
+          'specscore.yaml',
           signal,
         );
-        treePaths = tree.tree.map((entry) => entry.path);
-      } catch {
-        treePaths = [];
-      }
-
-      if (treePaths.includes('specscore.yaml')) {
-        try {
-          specscoreYaml = await this.github.readTextFile(
-            owner,
-            name,
-            defaultBranchObj.commit.sha,
-            'specscore.yaml',
-            signal,
-          );
-        } catch {
-          specscoreYaml = undefined;
-        }
       }
     }
 

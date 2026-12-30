@@ -120,7 +120,8 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
     const service = TestBed.inject(OnboardingDiscoveryService);
 
     const analysis = await service.scanAccount(account);
-    expect(analysis.stats.scannedRepos).toBe(1);
+    expect(analysis.stats.scannedRepos).toBe(0);
+    expect(analysis.unreadRepos).toEqual(['sneat-dev/broken']);
 
     const cg = await service.loadCodeGrapherPreview({
       fullName: 'sneat-dev/broken',
@@ -240,5 +241,83 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
     expect(rh.available).toBe(true);
     expect(rh.scenarioCount).toBe(1);
     expect(rh.verifiedCriteria).toContain('health#ac:ok');
+  });
+
+  const LIMIT = 'GitHub rate limit reached. Resets at 14:05 (in 12 min).';
+
+  function scan(github: object, onProgress?: (u: ScanProgressUpdate) => void) {
+    TestBed.configureTestingModule({
+      providers: [
+        OnboardingDiscoveryService,
+        { provide: GitHubAuditService, useValue: github },
+      ],
+    });
+    return TestBed.inject(OnboardingDiscoveryService).scanAccount(account, {
+      onProgress,
+    });
+  }
+
+  const branchRows = (name: string) => ({
+    rows: [
+      { name: 'main', protected: true, commit: { sha: `sha-${name}` } },
+      { name: `feat/${name}`, protected: false, commit: { sha: `f-${name}` } },
+    ],
+    more: false,
+  });
+
+  it.each(['branches', 'readTree', 'readTextFile'])(
+    'leaves a repository out of the totals and the share when its %s read fails',
+    async (failing) => {
+      const read =
+        (method: string, answer: (name: string) => unknown) =>
+        async (_owner: string, name: string) => {
+          if (method === failing && name === 'broken')
+            throw new Error('GitHub could not complete this read.');
+          return answer(name);
+        };
+      const updates: ScanProgressUpdate[] = [];
+      const analysis = await scan(
+        {
+          repos: vi.fn().mockResolvedValue({
+            rows: [makeRepo('good'), makeRepo('broken'), makeRepo('fine')],
+            more: false,
+          }),
+          branches: read('branches', branchRows),
+          readTree: read('readTree', () => ({
+            tree: [{ path: 'specscore.yaml' }],
+          })),
+          readTextFile: read('readTextFile', () => 'project:\n  id: sneat\n'),
+        },
+        (update) => updates.push(update),
+      );
+
+      expect(analysis.unreadRepos).toEqual(['sneat-dev/broken']);
+      expect(analysis.limitMessage).toBeUndefined();
+      expect(analysis.stats.scannedRepos).toBe(2);
+      expect(analysis.stats.activeNonDefaultBranches).toBe(2);
+      expect(analysis.stats.specCoveragePercent).toBe(100);
+      expect(updates.at(-1)?.scanned).toBe(3);
+    },
+  );
+
+  it('stops at the GitHub limit, reports the reset, and counts every unread repository', async () => {
+    const repoList = Array.from({ length: 12 }, (_, i) => makeRepo(`r-${i}`));
+    const branches = vi.fn(async (_owner: string, name: string) => {
+      if (name !== 'r-0') throw new Error(LIMIT);
+      return branchRows(name);
+    });
+    const analysis = await scan({
+      repos: vi.fn().mockResolvedValue({ rows: repoList, more: false }),
+      branches,
+      readTree: vi.fn().mockResolvedValue({ tree: [{ path: 'README.md' }] }),
+      readTextFile: vi.fn(),
+    });
+
+    expect(branches.mock.calls.length).toBeLessThanOrEqual(SCAN_CONCURRENCY);
+    expect(analysis.limitMessage).toBe(LIMIT);
+    expect(analysis.stats.scannedRepos).toBe(1);
+    expect(analysis.unreadRepos).toEqual(
+      repoList.slice(1).map((r) => `sneat-dev/${r.name}`),
+    );
   });
 });

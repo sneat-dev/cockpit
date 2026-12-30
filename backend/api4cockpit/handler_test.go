@@ -1715,35 +1715,44 @@ func TestConnectDecideRefusesShareLevelExceedingMachineDetail(t *testing.T) {
 	}
 }
 
-// A personal space that can never be used (the user record names only a
-// foreign, mistyped or archived one) answers 409 personal_space_unavailable
-// when the owner approves a machine, not an opaque 500 on every retry.
-func TestApprovalWithUnavailablePersonalSpaceAnswersConflict(t *testing.T) {
+// Account states that no retry can repair answer 409 with their own code when
+// the owner approves a machine, not an opaque 500. The answer never carries the
+// wrapped error, which names the user or the space.
+func TestApprovalWithUnusableAccountAnswersConflict(t *testing.T) {
 	t.Parallel()
-	env := newTestEnv(t)
-	env.spaces.mu.Lock()
-	env.spaces.ensureErr = fmt.Errorf("%w: not the user's own personal space", facade4cockpit.ErrPersonalSpaceUnavailable)
-	env.spaces.mu.Unlock()
-	startResp, startRaw := env.doJSON(t, http.MethodPost, cockpit.PathConnectStart, cockpit.ConnectStartRequest{
-		SchemaVersion: cockpit.SchemaVersion,
-		Machine:       cockpit.MachineRef{ID: "c0ffee00000000000000000000000409", Name: "devbox"},
-		WBVersion:     "0.211.0",
-		OS:            "linux",
-		Arch:          "amd64",
-		Detail:        cockpit.LevelRepositories,
-	}, nil)
-	if startResp.StatusCode != http.StatusOK {
-		t.Fatalf("connect/start status=%d body=%s", startResp.StatusCode, startRaw)
-	}
-	var started cockpit.ConnectStartResponse
-	if err := cockpit.Decode(bytes.NewReader(startRaw), cockpit.MaxResponseBytes, &started); err != nil {
-		t.Fatalf("ConnectStartResponse decode: %v", err)
-	}
-	resp, raw := env.doJSON(t, http.MethodPost, const4cockpit.PathConnectDecide, facade4cockpit.DecideGrantRequest{
-		UserCode: started.UserCode,
-		Approve:  true,
-	}, map[string]string{"X-Test-User": "alice"})
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(raw), `"personal_space_unavailable"`) {
-		t.Fatalf("connect/decide = %d %s, want 409 personal_space_unavailable", resp.StatusCode, raw)
+	for code, sentinel := range map[string]error{
+		"personal_space_unavailable": facade4cockpit.ErrPersonalSpaceUnavailable,
+		"personal_space_required":    facade4cockpit.ErrPersonalSpaceRequired,
+		"account_unavailable":        facade4cockpit.ErrAccountUnavailable,
+	} {
+		t.Run(code, func(t *testing.T) {
+			t.Parallel()
+			env := newTestEnv(t)
+			env.spaces.mu.Lock()
+			env.spaces.ensureErr = fmt.Errorf("%w: raw detail about alice", sentinel)
+			env.spaces.mu.Unlock()
+			startResp, startRaw := env.doJSON(t, http.MethodPost, cockpit.PathConnectStart, cockpit.ConnectStartRequest{
+				SchemaVersion: cockpit.SchemaVersion,
+				Machine:       cockpit.MachineRef{ID: "c0ffee00000000000000000000000409", Name: "devbox"},
+				WBVersion:     "0.211.0",
+				OS:            "linux",
+				Arch:          "amd64",
+				Detail:        cockpit.LevelRepositories,
+			}, nil)
+			if startResp.StatusCode != http.StatusOK {
+				t.Fatalf("connect/start status=%d body=%s", startResp.StatusCode, startRaw)
+			}
+			var started cockpit.ConnectStartResponse
+			if err := cockpit.Decode(bytes.NewReader(startRaw), cockpit.MaxResponseBytes, &started); err != nil {
+				t.Fatalf("ConnectStartResponse decode: %v", err)
+			}
+			resp, raw := env.doJSON(t, http.MethodPost, const4cockpit.PathConnectDecide, facade4cockpit.DecideGrantRequest{
+				UserCode: started.UserCode,
+				Approve:  true,
+			}, map[string]string{"X-Test-User": "alice"})
+			if want := `{"error":"` + code + `"}`; resp.StatusCode != http.StatusConflict || strings.TrimSpace(string(raw)) != want {
+				t.Fatalf("connect/decide = %d %s, want 409 %s", resp.StatusCode, raw, want)
+			}
+		})
 	}
 }

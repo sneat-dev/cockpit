@@ -194,6 +194,25 @@ describe('CockpitConnectApiService and base URL isolation', () => {
     httpMock.verify();
   });
 
+  it('names each account problem and keeps an unknown conflict as rejected', () => {
+    for (const code of [
+      'account_unavailable',
+      'personal_space_required',
+      'personal_space_unavailable',
+    ]) {
+      expect(
+        classifyCockpitApiError(
+          new HttpErrorResponse({ status: 409, error: { error: code } }),
+        ),
+      ).toEqual({ kind: 'account', problem: code });
+    }
+    for (const error of [{ error: 'other' }, 'personal_space_required', null]) {
+      expect(
+        classifyCockpitApiError(new HttpErrorResponse({ status: 409, error })),
+      ).toEqual({ kind: 'rejected', status: 409 });
+    }
+  });
+
   it('classifies 400, 413, and 422 as rejected and keeps network strictly for status 0 and 5xx', () => {
     expect(
       classifyCockpitApiError(new HttpErrorResponse({ status: 400 })),

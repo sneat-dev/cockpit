@@ -697,4 +697,149 @@ describe('ConnectPageComponent', () => {
         ?.textContent,
     ).toContain('4m 55s');
   });
+
+  async function openGrant(configureApi?: (mock: typeof apiMock) => void) {
+    const fixture = await setup({ code: 'BCDF-GHJK' }, (mock) => {
+      mock.getGrant.mockReturnValue(of(makeLookup()));
+      configureApi?.(mock);
+    });
+    document.body.append(fixture.nativeElement);
+    await settle(fixture);
+    return { fixture, host: fixture.nativeElement as HTMLElement };
+  }
+
+  async function settle(fixture: Awaited<ReturnType<typeof setup>>) {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function byTestId(host: HTMLElement, id: string): HTMLElement {
+    const element = host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    if (!element) throw new Error(`Missing ${id}.`);
+    return element;
+  }
+
+  it('says what wb is, links to the setup guide, and copies the command', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    try {
+      const fixture = await setup();
+      await settle(fixture);
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.textContent).toContain('Sneat Workbench');
+      expect(byTestId(host, 'setup-guide-link').getAttribute('href')).toBe(
+        'https://sneat.dev/cockpit/docs/',
+      );
+
+      const copy = byTestId(host, 'copy-command-button');
+      expect(copy.textContent).toContain('Copy command');
+      copy.click();
+      await settle(fixture);
+      expect(writeText).toHaveBeenCalledWith('wb cockpit connect');
+      const status = byTestId(host, 'copy-command-status');
+      expect(status.getAttribute('role')).toBe('status');
+      expect(status.textContent).toContain('Command copied');
+
+      writeText.mockRejectedValue(new Error('denied'));
+      copy.click();
+      await settle(fixture);
+      expect(status.textContent).toContain('Select the command and copy it');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ['approve-button', 'approved', 'approved-message'],
+    ['deny-button', 'denied', 'denied-message'],
+  ] as const)(
+    'moves the focus from %s to the heading of the %s result',
+    async (button, status, heading) => {
+      const { fixture, host } = await openGrant((mock) =>
+        mock.decideGrant.mockReturnValue(of({ status })),
+      );
+      byTestId(host, button).click();
+      await settle(fixture);
+      await vi.waitFor(() =>
+        expect(document.activeElement?.getAttribute('data-testid')).toBe(
+          heading,
+        ),
+      );
+    },
+  );
+
+  it('names the space in each share level menu and keeps the confirmation note readable', async () => {
+    const { host } = await openGrant();
+    const label = (id: string) =>
+      (byTestId(host, id) as HTMLElement & { label?: string }).label;
+    expect(label('space-level-team-alpha')).toBe('Share level for Alpha Team');
+    expect(label('space-level-co-acme')).toBe('Share level for Acme Corp');
+
+    const note = byTestId(host, 'space-confirmation-note');
+    expect(note.textContent).toContain('Requires admin confirmation');
+    expect(note.classList).not.toContain('ion-color-warning');
+    expect(note.classList).toContain('cockpit-confirmation-note');
+  });
+
+  it.each([
+    ['account_unavailable', 'no active Sneat account record'],
+    ['personal_space_required', 'Create your personal space in Sneat'],
+    ['personal_space_unavailable', 'cannot use your personal space'],
+  ])(
+    'explains %s after Approve, moves the focus to it, and approves on Try again',
+    async (code, text) => {
+      const { fixture, host } = await openGrant((mock) =>
+        mock.decideGrant
+          .mockReturnValueOnce(
+            throwError(
+              () =>
+                new HttpErrorResponse({ status: 409, error: { error: code } }),
+            ),
+          )
+          .mockReturnValueOnce(of({ status: 'approved' })),
+      );
+      byTestId(host, 'approve-button').click();
+      await settle(fixture);
+
+      await vi.waitFor(() =>
+        expect(document.activeElement?.getAttribute('data-testid')).toBe(
+          'account-problem-heading',
+        ),
+      );
+      const card = byTestId(host, 'connect-account-problem-card');
+      expect(card.textContent).toContain(text);
+      expect(card.textContent).not.toContain('network');
+      expect(card.textContent).not.toContain(code);
+      expect(byTestId(host, 'open-sneat-link').getAttribute('href')).toBe(
+        'https://sneat.app/',
+      );
+
+      byTestId(host, 'account-problem-retry-button').click();
+      await settle(fixture);
+      expect(apiMock.decideGrant).toHaveBeenCalledTimes(2);
+      expect(byTestId(host, 'approved-message')).toBeTruthy();
+    },
+  );
+
+  it('explains an account problem found while the request loads', async () => {
+    const { fixture, host } = await openGrant((mock) =>
+      mock.getGrant
+        .mockReset()
+        .mockReturnValueOnce(
+          throwError(
+            () =>
+              new HttpErrorResponse({
+                status: 409,
+                error: { error: 'personal_space_unavailable' },
+              }),
+          ),
+        )
+        .mockReturnValueOnce(of(makeLookup())),
+    );
+    byTestId(host, 'account-problem-retry-button').click();
+    await settle(fixture);
+    expect(byTestId(host, 'grant-details-card')).toBeTruthy();
+  });
 });

@@ -59,6 +59,29 @@ func TestEnsurePersonalSpaceReportsRefusedCreation(t *testing.T) {
 	}
 }
 
+// A user who has to create a personal space in Sneat first, and a user without
+// an active account record, get errors that the API can tell apart from a failure.
+func TestEnsurePersonalSpaceNamesTheAccountProblem(t *testing.T) {
+	t.Parallel()
+	if !errors.Is(spaces4cockpit.ErrPersonalSpaceRequiresAuthorityAdmission, facade4cockpit.ErrPersonalSpaceRequired) {
+		t.Error("ErrPersonalSpaceRequiresAuthorityAdmission does not wrap ErrPersonalSpaceRequired")
+	}
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	merged := newValidUser(dbmodels.StatusActive, nil)
+	merged.MergedIntoUserID = "u1"
+	seedUser(t, db, "merged", merged)
+	seedUser(t, db, "archived", newValidUser(dbmodels.StatusArchived, nil))
+	adapter, err := spaces4cockpit.NewAdapter(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, uid := range []string{"missing", "merged", "archived"} {
+		if id, err := adapter.EnsurePersonalSpace(t.Context(), uid); id != "" || !errors.Is(err, facade4cockpit.ErrAccountUnavailable) {
+			t.Errorf("EnsurePersonalSpace(%s) = %q, %v; want ErrAccountUnavailable", uid, id, err)
+		}
+	}
+}
+
 func TestPortfolioMemberTx(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
