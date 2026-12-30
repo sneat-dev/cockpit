@@ -59,7 +59,7 @@ func (c *githubAppClient) eachPage(ctx context.Context, path, token string, yiel
 }
 
 func (c *githubAppClient) isOAuthConfigured() bool {
-	return c.isAppConfigured() && c.oauthClientID != "" && c.oauthClientSecret != ""
+	return c.linksEnabled && c.isAppConfigured() && c.oauthClientID != "" && c.oauthClientSecret != ""
 }
 
 // exchangeUserCode swaps the code GitHub gave the user's browser for a token
@@ -199,7 +199,9 @@ func (s *Service) LinkGitHubInstallation(
 }
 
 // userInstallations returns the installations that uid proved to have access to,
-// with that access, and the IDs of those linked before a proof was required.
+// with that access, and the IDs of the others: those linked before a proof was
+// required and, while links are off, all of them. Every read of a linked
+// installation starts here.
 func (s *Service) userInstallations(ctx context.Context, uid string) (
 	verified []dbo4cockpit.GitHubInstallation, access map[int64]dbo4cockpit.GitHubInstallationAccess, unverified []int64, err error,
 ) {
@@ -218,7 +220,7 @@ func (s *Service) userInstallations(ctx context.Context, uid string) (
 			continue
 		}
 		granted, ok := userInsts.GetAccess(id)
-		if !ok {
+		if !ok || !s.githubApp.linksEnabled {
 			unverified = append(unverified, id)
 			continue
 		}

@@ -154,6 +154,13 @@ describe('GitHub App setup page', () => {
     fixture.componentRef.setInput('installationIds', [5, 6]);
     fixture.detectChanges();
     const element: HTMLElement = fixture.nativeElement;
+    // The server has linking off, so there is nothing to confirm.
+    expect(element.querySelectorAll('a')).toHaveLength(0);
+    expect(element.textContent).toContain('are paused');
+
+    fixture.componentRef.setInput('linkingOn', true);
+    fixture.detectChanges();
+    expect(element.textContent).not.toContain('are paused');
     expect(
       [...element.querySelectorAll('a')].map((a) => a.getAttribute('href')),
     ).toEqual([

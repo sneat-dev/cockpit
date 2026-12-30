@@ -117,6 +117,11 @@ export class GitHubAuditPageComponent {
       ? (this.appInstallations.value().unverifiedInstallationIds ?? [])
       : [],
   );
+  protected readonly linkingOn = computed(() =>
+    this.appInstallations.hasValue()
+      ? !!this.appInstallations.value().oauthClientId
+      : false,
+  );
 
   protected readonly hasAppInstallations = computed(() =>
     this.linkedInstallations().some((inst) => !inst.suspended),

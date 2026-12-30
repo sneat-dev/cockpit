@@ -1,13 +1,22 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-/** Asks to confirm installations that were linked before GitHub sign-in was required. */
+/**
+ * Asks to confirm installations that were linked before GitHub sign-in was
+ * required, or says that they are paused while the server has linking off.
+ */
 @Component({
   selector: 'cockpit-github-app-confirm-access',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
-    @for (id of installationIds(); track id) {
+    @if (!linkingOn() && installationIds().length > 0) {
+      <p class="confirm" data-testid="github-app-links-paused">
+        Repositories from your connected GitHub App are paused while we improve
+        access checks. Public repositories still work.
+      </p>
+    }
+    @for (id of linkingOn() ? installationIds() : []; track id) {
       <p class="confirm" data-testid="github-app-confirm-access">
         <span>
           Confirm on GitHub that you can access installation
@@ -44,4 +53,5 @@ import { RouterLink } from '@angular/router';
 })
 export class GitHubAppConfirmAccessComponent {
   readonly installationIds = input<readonly number[]>([]);
+  readonly linkingOn = input(false);
 }

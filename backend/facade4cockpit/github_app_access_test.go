@@ -169,3 +169,36 @@ func TestLinkingNeedsBothOAuthCredentials(t *testing.T) {
 		}
 	}
 }
+
+// The host keeps links off. Neither the OAuth settings nor a grant saved
+// earlier may turn them on.
+func TestWithLinksOffASavedGrantGivesNoAccess(t *testing.T) {
+	t.Parallel()
+	stub := workingGitHub()
+	on, db, _, _ := newTestService(t, withGitHub(stub))
+	if _, err := on.LinkGitHubInstallation(t.Context(), "owner", 5, "code"); err != nil {
+		t.Fatal(err)
+	}
+	if ids := repositoryIDs(t, on, "owner"); len(ids) == 0 {
+		t.Fatal("the saved grant reads nothing even with links on")
+	}
+
+	clear(stub) // Any request to GitHub now fails the calls below.
+	off, _, _, _ := newTestService(t, withGitHub(stub), func(c *facade4cockpit.Config) {
+		c.DB = db
+		c.GitHubApp.EnableInstallationLinks = false
+	})
+	got, err := off.ListGitHubInstallations(t.Context(), "owner")
+	if err != nil || len(got.Installations) != 0 || got.OAuthClientID != "" || !reflect.DeepEqual(got.UnverifiedInstallationIDs, []int64{5}) {
+		t.Fatalf("installations: %+v, %v", got, err)
+	}
+	if ids := repositoryIDs(t, off, "owner"); ids != nil {
+		t.Fatalf("reads %v", ids)
+	}
+	if _, err := off.ListGitHubRepoBranches(t.Context(), "owner", "org", "repo", 1); !errors.Is(err, facade4cockpit.ErrForbidden) {
+		t.Fatalf("branches: %v", err)
+	}
+	if _, err := off.LinkGitHubInstallation(t.Context(), "owner", 5, "code"); !errors.Is(err, facade4cockpit.ErrGitHubAppNotConfigured) {
+		t.Fatalf("link: %v", err)
+	}
+}

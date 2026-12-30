@@ -82,7 +82,12 @@ that user, whether they can see the installation. The user's token is not stored
 - Links made before this check have no recorded access. They return nothing, and
   `GET /v0/cockpit/github/installations` lists them in
   `unverified_installation_ids` so that the web app can ask to link them again.
-- Nobody can link an installation until both OAuth settings below are present.
+- **Linking is off.** The host does not set `EnableInstallationLinks`, so nobody
+  can link an installation and saved links return nothing, whatever the
+  environment says. A link records what the user could read once. Before turning
+  it on, access has to follow GitHub: people who leave, repositories that are
+  removed, renamed or change visibility, and installations that are deleted.
+- After that, linking also needs both OAuth settings below.
   The GitHub App must list `https://cockpit.sneat.dev/github-app/setup` as a
   callback URL, as well as its setup URL.
 

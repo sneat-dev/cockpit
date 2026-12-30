@@ -116,11 +116,12 @@ func TestGitHubAppRoutesEndToEnd(t *testing.T) {
 		DB:     dalgo2memory.New(dalgo2memory.FirestoreProfile()),
 		Pepper: make([]byte, 32),
 		GitHubApp: facade4cockpit.GitHubAppConfig{
-			AppID:         "6107681",
-			PrivateKeyPEM: string(pemBytes),
-			WebhookSecret: webhookSecret,
-			APIBaseURL:    ghServer.URL,
-			OAuthClientID: "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
+			AppID:                   "6107681",
+			PrivateKeyPEM:           string(pemBytes),
+			WebhookSecret:           webhookSecret,
+			APIBaseURL:              ghServer.URL,
+			EnableInstallationLinks: true,
+			OAuthClientID:           "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
 			HTTPClient: ghServer.Client(),
 		},
 	})

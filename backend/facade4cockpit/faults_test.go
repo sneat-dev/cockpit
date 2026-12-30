@@ -109,10 +109,11 @@ func (g githubStub) RoundTrip(req *http.Request) (*http.Response, error) {
 func withGitHub(stub githubStub) configOption {
 	return func(c *facade4cockpit.Config) {
 		c.GitHubApp = facade4cockpit.GitHubAppConfig{
-			PrivateKeyPEM: testRSAKeys().pkcs1,
-			WebhookSecret: "whsec",
-			APIBaseURL:    "https://github.test",
-			OAuthClientID: "Iv1.test", OAuthClientSecret: "oauth-secret", OAuthBaseURL: "https://github.test",
+			PrivateKeyPEM:           testRSAKeys().pkcs1,
+			WebhookSecret:           "whsec",
+			APIBaseURL:              "https://github.test",
+			EnableInstallationLinks: true,
+			OAuthClientID:           "Iv1.test", OAuthClientSecret: "oauth-secret", OAuthBaseURL: "https://github.test",
 			HTTPClient: &http.Client{Transport: stub},
 		}
 	}

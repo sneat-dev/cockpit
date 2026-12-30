@@ -64,6 +64,10 @@ type GitHubAppConfig struct {
 	AppID         string
 	PrivateKeyPEM string
 	WebhookSecret string
+	// EnableInstallationLinks turns on linking an installation and reading the
+	// repositories of a linked one. The host leaves it off: a link records what
+	// the user could read once and does not follow later changes on GitHub.
+	EnableInstallationLinks bool
 	// OAuthClientID and OAuthClientSecret belong to the App. Users can link an
 	// installation only when both are set.
 	OAuthClientID     string
@@ -80,6 +84,7 @@ type cachedInstallationToken struct {
 }
 
 type githubAppClient struct {
+	linksEnabled                                   bool // GitHubAppConfig.EnableInstallationLinks
 	clock                                          Clock
 	appID                                          string
 	privateKey                                     *rsa.PrivateKey
@@ -118,6 +123,7 @@ func newGitHubAppClient(cfg GitHubAppConfig, clock Clock) *githubAppClient {
 		appID:             appID,
 		privateKey:        parsedKey,
 		webhookSecret:     []byte(strings.TrimSpace(cfg.WebhookSecret)),
+		linksEnabled:      cfg.EnableInstallationLinks,
 		oauthClientID:     strings.TrimSpace(cfg.OAuthClientID),
 		oauthClientSecret: strings.TrimSpace(cfg.OAuthClientSecret),
 		oauthBaseURL:      oauthBaseURL,

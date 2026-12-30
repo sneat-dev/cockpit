@@ -316,10 +316,11 @@ func TestLinkListRepositoriesAndBranchesWithTokenCache(t *testing.T) {
 		Pepper: make([]byte, 32),
 		Clock:  clk,
 		GitHubApp: facade4cockpit.GitHubAppConfig{
-			AppID:         "6107681",
-			PrivateKeyPEM: pkcs8PEM,
-			APIBaseURL:    ghServer.URL,
-			OAuthClientID: "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
+			AppID:                   "6107681",
+			PrivateKeyPEM:           pkcs8PEM,
+			APIBaseURL:              ghServer.URL,
+			EnableInstallationLinks: true,
+			OAuthClientID:           "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
 			HTTPClient: ghServer.Client(),
 		},
 	})

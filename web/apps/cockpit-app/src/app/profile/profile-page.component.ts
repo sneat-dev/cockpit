@@ -91,6 +91,7 @@ import {
             <hr class="provider-divider" />
             <cockpit-github-app-confirm-access
               [installationIds]="unverifiedInstallationIds()"
+              [linkingOn]="linkingOn()"
             />
             <div class="provider-row">
               <div>
@@ -335,6 +336,11 @@ export class ProfilePageComponent {
     this.appInstallations.hasValue()
       ? (this.appInstallations.value().unverifiedInstallationIds ?? [])
       : [],
+  );
+  protected readonly linkingOn = computed(() =>
+    this.appInstallations.hasValue()
+      ? !!this.appInstallations.value().oauthClientId
+      : false,
   );
   protected readonly signingOut = signal(false);
   protected readonly cacheNotice = signal('');
