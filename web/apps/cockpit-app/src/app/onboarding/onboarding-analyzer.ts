@@ -1,5 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 import { parseGitHubTarget } from '../explore/github-target';
+import { PublicReadLimit } from '../github/github-audit.service';
 import { CodeGrapherTarget, findCodeGrapherFiles } from './codegrapher-preview';
 import { DataTugTarget, findDataTugProjectFile } from './datatug-preview';
 import { RehearseTarget, findRehearseScenarioFiles } from './rehearse-preview';
@@ -107,8 +108,10 @@ export interface OnboardingAnalysis {
   readonly rehearseTargets: readonly RehearseTarget[];
   /** Repositories with a failed read. No total and no suggestion counts them. */
   readonly unreadRepos: readonly string[];
-  /** GitHub's rate-limit message when the limit stopped the scan. */
-  readonly limitMessage?: string;
+  /** GitHub's limit when it stopped the scan. */
+  readonly limit?: PublicReadLimit;
+  /** The limit refused the repository list, and an older one took its place. */
+  readonly listOutdated?: boolean;
 }
 
 const DEFAULT_IGNORED_BRANCHES = new Set([
@@ -257,7 +260,8 @@ export function analyzeDiscoveredFleet(
   options: {
     includeArchived?: boolean;
     unreadRepos?: readonly string[];
-    limitMessage?: string;
+    limit?: PublicReadLimit;
+    listOutdated?: boolean;
   } = {},
 ): OnboardingAnalysis {
   const includeArchived = options.includeArchived ?? false;
@@ -575,6 +579,7 @@ export function analyzeDiscoveredFleet(
       a.fullName.localeCompare(b.fullName),
     ),
     unreadRepos: options.unreadRepos ?? [],
-    limitMessage: options.limitMessage,
+    limit: options.limit,
+    listOutdated: options.listOutdated,
   };
 }

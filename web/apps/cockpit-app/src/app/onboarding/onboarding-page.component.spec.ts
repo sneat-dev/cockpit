@@ -599,12 +599,10 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
   }
 
   it('shows totals as unknown when no repository could be read, and says when the limit resets', async () => {
-    const limitMessage =
-      'GitHub rate limit reached. Resets at 14:05 (in 12 min).';
     const { find } = await render({
       analysis: emptyAnalysis({
         unreadRepos: ['alex/a', 'alex/b'],
-        limitMessage,
+        limit: { until: Date.now() + 120_000 },
       }),
     });
     const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
@@ -612,7 +610,9 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     expect(stats).not.toContain('0%');
     const note = find('[data-testid="unread-repositories"]');
     expect(note.getAttribute('role')).toBe('status');
-    expect(note.textContent).toContain(limitMessage);
+    expect(note.textContent).toMatch(
+      /GitHub rate limit reached\. Resets at .+ \(in 2 min\)\./,
+    );
     expect(note.textContent).toContain('2 of 2 repositories');
     expect(note.textContent).toContain('alex/a, alex/b');
     for (const id of ['suggested-projects', 'inferred-efforts']) {
@@ -622,16 +622,40 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     }
   });
 
-  it('warns and shows unknown totals when the limit left no repository list', async () => {
-    const limitMessage =
-      'GitHub rate limit reached. Resets at 14:05 (in 12 min).';
-    const { find } = await render({ analysis: emptyAnalysis({ limitMessage }) });
-    const note = find('[data-testid="unread-repositories"]').textContent;
-    expect(note).toContain(limitMessage);
-    expect(note).toContain('The current list of repositories could not be read');
-    expect(note).not.toContain('0 of 0');
-    const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
-    expect(stats.match(/Unknown/g)).toHaveLength(3);
+  it.each([
+    ['an empty', []],
+    ['a filled', ['alex/a', 'alex/b']],
+  ])(
+    'shows every total as unknown when the limit left only %s older list',
+    async (_, unreadRepos) => {
+      const analysis = emptyAnalysis({
+        unreadRepos,
+        limit: {},
+        listOutdated: true,
+      });
+      const { find } = await render({
+        analysis: {
+          ...analysis,
+          stats: { ...analysis.stats, skippedArchivedRepos: 7 },
+        },
+      });
+      const note = find('[data-testid="unread-repositories"]').textContent;
+      expect(note).toContain('Try again after the limit resets.');
+      expect(note).toContain(
+        'The current list of repositories could not be read',
+      );
+      // The size of an older list is not the number of repositories now.
+      expect(note).not.toMatch(/\d of \d/);
+      if (unreadRepos.length > 0) expect(note).toContain('alex/a, alex/b');
+      const stats = find('[data-testid="fleet-stats"]').textContent ?? '';
+      expect(stats.match(/Unknown/g)).toHaveLength(3);
+      expect(stats).not.toContain('7');
+    },
+  );
+
+  it('says nothing about a limit that stopped no read of the scan', async () => {
+    const { el } = await render({ analysis: emptyAnalysis({ limit: {} }, 1) });
+    expect(el.querySelector('[data-testid="unread-repositories"]')).toBeNull();
   });
 
   it('keeps the totals of the repositories that were read and names the rest', async () => {

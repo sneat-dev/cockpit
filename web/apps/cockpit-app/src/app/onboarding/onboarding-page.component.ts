@@ -14,6 +14,7 @@ import { GitHubSignInComponent } from '../auth/github-sign-in.component';
 import {
   GitHubAccount,
   GitHubAuditService,
+  rateLimitMessage,
 } from '../github/github-audit.service';
 import { GitHubConnectComponent } from '../github/github-connect.component';
 import {
@@ -186,17 +187,14 @@ export class OnboardingPageComponent {
     return (
       !!data &&
       data.stats.scannedRepos === 0 &&
-      (data.unreadRepos.length > 0 || !!data.limitMessage)
+      (data.unreadRepos.length > 0 || !!data.listOutdated)
     );
   });
 
-  /** GitHub's limit left not even a cached repository to name. */
-  protected readonly nothingListed = computed(
-    () =>
-      this.nothingRead() &&
-      !this.analysis()?.unreadRepos.length &&
-      !this.analysis()?.stats.skippedArchivedRepos,
-  );
+  protected readonly limitMessage = computed(() => {
+    const limit = this.analysis()?.limit;
+    return limit && rateLimitMessage(limit);
+  });
 
   protected readonly scanPercent = computed(() => {
     const progress = this.scanProgress();

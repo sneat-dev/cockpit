@@ -3,6 +3,8 @@ import {
   GitHubAccount,
   GitHubAuditService,
   GitHubRepo,
+  PublicReadLimitWatch,
+  watchPublicReadLimit,
 } from '../github/github-audit.service';
 import {
   CodeGrapherPreview,
@@ -40,6 +42,12 @@ export interface ScanProgressUpdate {
   readonly partial: OnboardingAnalysis;
 }
 
+export interface ScanOptions {
+  includeArchived?: boolean;
+  maxRepos?: number;
+  onProgress?: (update: ScanProgressUpdate) => void;
+}
+
 /**
  * Read-only GitHub discovery orchestrator for Effort 004c (CG-8).
  *
@@ -56,11 +64,21 @@ export class OnboardingDiscoveryService {
 
   async scanAccount(
     account: GitHubAccount,
-    options: {
-      includeArchived?: boolean;
-      maxRepos?: number;
-      onProgress?: (update: ScanProgressUpdate) => void;
-    } = {},
+    options: ScanOptions = {},
+    signal?: AbortSignal,
+  ): Promise<OnboardingAnalysis> {
+    const watch = watchPublicReadLimit();
+    try {
+      return await this.scan(account, options, watch, signal);
+    } finally {
+      watch.stop();
+    }
+  }
+
+  private async scan(
+    account: GitHubAccount,
+    options: ScanOptions,
+    watch: PublicReadLimitWatch,
     signal?: AbortSignal,
   ): Promise<OnboardingAnalysis> {
     const includeArchived = options.includeArchived ?? false;
@@ -94,36 +112,21 @@ export class OnboardingDiscoveryService {
     // meaningful results as soon as the first repositories finish scanning.
     const inspected: DiscoveredRepo[] = [];
     const failed = new Set<GitHubRepo>();
-    // A limit on the list itself leaves cached rows, which nothing can check now.
-    let limitMessage = repoPage.limitMessage;
     const analyze = (unread: Iterable<GitHubRepo>) =>
       analyzeDiscoveredFleet([...inspected, ...archivedPlaceholders], {
         includeArchived,
         unreadRepos: [...unread].map((r) => `${r.owner.login}/${r.name}`),
-        limitMessage,
+        limit: watch.current(),
+        listOutdated: repoPage.outdated,
       });
-    // The read that meets the limit stops the scan at once, because another
-    // worker's answer can arrive in the same turn.
     const read: ScanRead = async (request) => {
-      if (limitMessage) throw new Error(limitMessage);
-      try {
-        return await request();
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          /rate limit/i.test(error.message) &&
-          // A later answer may lack the reset time. Keep a known one.
-          !limitMessage?.includes('Resets at')
-        ) {
-          limitMessage = error.message;
-        }
-        throw error;
-      }
+      if (watch.current()) throw new Error('The scan has stopped.');
+      return request();
     };
     let nextIndex = 0;
     const workerCount = Math.min(SCAN_CONCURRENCY, candidates.length);
     const workers = Array.from({ length: workerCount }, async () => {
-      while (nextIndex < candidates.length && !limitMessage) {
+      while (nextIndex < candidates.length && !watch.current()) {
         if (signal?.aborted) return;
         const repo = candidates[nextIndex++];
         try {

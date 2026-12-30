@@ -38,7 +38,17 @@ export interface Results<T> {
   rows: T[];
   more: boolean;
   /** Set when GitHub's rate limit refused the read and `rows` are cached ones. */
-  limitMessage?: string;
+  outdated?: boolean;
+}
+/** GitHub's limit for anonymous reads. All of them share it. */
+export interface PublicReadLimit {
+  /** The end of the limit in milliseconds, when GitHub names one. */
+  readonly until?: number;
+}
+export interface PublicReadLimitWatch {
+  /** The limit with the latest known end, once a read was refused. */
+  current(): PublicReadLimit | undefined;
+  stop(): void;
 }
 
 const API = 'https://api.github.com';
@@ -108,7 +118,28 @@ function writeCache<T>(key: string, data: T, etag?: string): void {
   }
 }
 
-function formatRateLimitMessage(response: Response): string {
+const limitListeners = new Set<(limit: PublicReadLimit) => void>();
+
+/**
+ * Learns that GitHub refused an anonymous read at the moment when the refusal
+ * arrives. The error of that read needs several more steps to reach its caller,
+ * and a cached answer can replace it. Search has a limit of its own.
+ */
+export function watchPublicReadLimit(): PublicReadLimitWatch {
+  let current: PublicReadLimit | undefined;
+  const listener = ({ until }: PublicReadLimit) => {
+    current = {
+      until: Math.max(current?.until ?? 0, until ?? 0) || undefined,
+    };
+  };
+  limitListeners.add(listener);
+  return {
+    current: () => current,
+    stop: () => limitListeners.delete(listener),
+  };
+}
+
+function readLimit(response: Response): PublicReadLimit {
   // A secondary limit sends Retry-After. Its x-ratelimit-reset then describes
   // the hourly limit, which may not be used up.
   const retryAfterSec = parseRetryAfterSeconds(
@@ -118,9 +149,13 @@ function formatRateLimitMessage(response: Response): string {
     retryAfterSec === null
       ? Number(response.headers.get('x-ratelimit-reset')) * 1000
       : Date.now() + retryAfterSec * 1000;
-  if (Number.isFinite(resetMs) && resetMs > 0) {
-    const diffMin = Math.max(1, Math.ceil((resetMs - Date.now()) / 60_000));
-    const time = new Date(resetMs).toLocaleTimeString([], {
+  return Number.isFinite(resetMs) && resetMs > 0 ? { until: resetMs } : {};
+}
+
+export function rateLimitMessage({ until }: PublicReadLimit): string {
+  if (until) {
+    const diffMin = Math.max(1, Math.ceil((until - Date.now()) / 60_000));
+    const time = new Date(until).toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -172,8 +207,12 @@ async function github(
         response.status === 429 ||
         response.headers.get('x-ratelimit-remaining') === '0' ||
         response.headers.has('retry-after')
-      )
-        throw new Error(formatRateLimitMessage(response));
+      ) {
+        const limit = readLimit(response);
+        if (!token && !path.startsWith('/search/'))
+          limitListeners.forEach((listener) => listener(limit));
+        throw new Error(rateLimitMessage(limit));
+      }
       throw new Error('GitHub restricted access to this resource.');
     }
     if (response.status === 404)
@@ -275,7 +314,7 @@ async function pageOf<T>(
     return result;
   } catch (err) {
     if (cached && err instanceof Error && /rate limit/i.test(err.message)) {
-      return { ...cached.data, limitMessage: err.message };
+      return { ...cached.data, outdated: true };
     }
     throw err;
   }
