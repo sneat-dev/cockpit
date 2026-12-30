@@ -1,7 +1,7 @@
 import { Location } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter, Router, withRouterConfig } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { appRoutes } from '../app.routes';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
@@ -181,37 +181,42 @@ describe('leaving Portfolio', () => {
     status: 'Unverified',
   } as const;
 
-  async function open(before?: string) {
+  async function open() {
     const user = signal<{ uid: string } | null>({ uid: 'alice' });
     const status = signal('authenticated');
     TestBed.configureTestingModule({
       providers: [
-        provideRouter([
-          ...appRoutes.filter((route) => route.path === 'portfolio'),
-          { path: 'machines', component: MachinesStub },
-          {
-            path: 'sessions',
-            canActivate: [() => inject(Router).createUrlTree(['/machines'])],
-            component: MachinesStub,
-          },
-          {
-            path: 'refused',
-            canActivate: [() => false],
-            component: MachinesStub,
-          },
-          {
-            path: 'slow',
-            canActivate: [() => new Promise<boolean>(() => undefined)],
-            component: MachinesStub,
-          },
-        ]),
+        // Like in main.ts.
+        provideRouter(
+          [
+            { path: '', pathMatch: 'full', component: MachinesStub },
+            ...appRoutes.filter((route) => route.path === 'portfolio'),
+            { path: 'machines', component: MachinesStub },
+            {
+              path: 'sessions',
+              canActivate: [() => inject(Router).createUrlTree(['/machines'])],
+              component: MachinesStub,
+            },
+            {
+              path: 'refused',
+              canActivate: [() => false],
+              component: MachinesStub,
+            },
+            {
+              path: 'slow',
+              canActivate: [() => new Promise<boolean>(() => undefined)],
+              component: MachinesStub,
+            },
+          ],
+          withRouterConfig({ canceledNavigationResolution: 'computed' }),
+        ),
         { provide: SpacePortfolio, useValue: { spaces: async () => [] } },
         { provide: CockpitAuthService, useValue: { user, status } },
       ],
     }).overrideComponent(PortfolioPage, {
       set: { providers: [{ provide: Renewals, useValue: {} }] },
     });
-    const harness = await RouterTestingHarness.create(before);
+    const harness = await RouterTestingHarness.create();
     const page = await harness.navigateByUrl('/portfolio', PortfolioPage);
     const router = TestBed.inject(Router);
     const el = harness.fixture.nativeElement as HTMLElement;
@@ -361,33 +366,22 @@ describe('leaving Portfolio', () => {
     },
   );
 
-  it('goes back to its own history entry when the user stays after Back', async () => {
-    const traverseTo = vi.fn(() => ({ finished: Promise.resolve() }));
-    const navigation = { currentEntry: { key: 'machines' }, traverseTo };
-    vi.stubGlobal('navigation', navigation);
-    try {
-      const { page, asking, decide, settle, startLeaving, click } =
-        await open('/machines');
-      navigation.currentEntry.key = 'portfolio';
-      page.ionViewWillEnter();
-      decide();
-
-      // A link changes the history only after the answer.
-      await startLeaving();
-      await click('Cancel');
-      expect(traverseTo).not.toHaveBeenCalled();
-
-      navigation.currentEntry.key = 'machines';
-      TestBed.inject(Router).setUpLocationChangeListener();
-      TestBed.inject(Location).back();
-      await settle();
-      await settle();
-      expect(asking()).toBe(true);
-      await click('Cancel');
-      expect(traverseTo).toHaveBeenCalledExactlyOnceWith('portfolio');
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it('shows its own address again when the entry behind Back has no number', async () => {
+    const { page, asking, decide, settle, router, click } = await open();
+    router.setUpLocationChangeListener();
+    page.ionViewWillEnter();
+    decide();
+    const address = TestBed.inject(Location);
+    // The first entry was left before the router had opened its page.
+    address.back();
+    await settle();
+    await settle();
+    expect(asking()).toBe(true);
+    expect(address.path()).toBe('');
+    expect(address.getState()).toBeNull();
+    await click('Cancel');
+    expect(address.path()).toBe('/portfolio');
+    expect(page['reviews']().size).toBe(1);
   });
 
   it('closes the question like Cancel on Escape or Back', async () => {
@@ -406,7 +400,7 @@ describe('leaving Portfolio', () => {
       matches: true,
     }));
     history.replaceState(null, '');
-    const { page, asking, decide, edit, settle, startLeaving, click } =
+    const { page, el, asking, decide, edit, settle, startLeaving, click } =
       await open();
     decide();
     const { left } = await startLeaving();
@@ -419,8 +413,11 @@ describe('leaving Portfolio', () => {
     edit();
     await settle();
     expect(history.state).toHaveProperty('cockpitPane');
+    const question = el.querySelector<HTMLElement>('cockpit-leave-dialog');
+    expect(question?.inert).toBe(true);
     const again = await startLeaving();
     expect(asking()).toBe(true);
+    expect(question?.inert).toBe(false);
     await click('Cancel');
     expect(await again.left).toBe(false);
     expect(page['reason']()).toBe('No demand');

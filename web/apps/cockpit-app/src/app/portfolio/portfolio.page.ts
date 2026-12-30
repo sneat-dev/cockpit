@@ -1,4 +1,5 @@
 import { downloadReview } from './download';
+import { Location } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -306,6 +307,7 @@ export class PortfolioPage {
     () => this.focus.unsaved() || this.reviews().size > 0 || this.edited(),
   );
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
   private readonly leaveDialog = viewChild(LeaveDialogComponent);
   /** The user agreed to leave, and that navigation has not ended yet. */
   private agreed = false;
@@ -317,22 +319,13 @@ export class PortfolioPage {
     // The answer can also come from a newer navigation that replaced this one.
     if (asked?.id !== this.router.currentNavigation()?.id) return false;
     this.agreed = leave;
-    if (!leave && asked?.trigger === 'popstate') await this.returnToEntry();
+    // An entry that was left before its page had opened has no number. The
+    // router cannot undo a Back to it, so this page gets an entry after it.
+    if (!leave && asked?.trigger === 'popstate' && !this.location.getState())
+      this.location.go(this.router.url, '', this.state);
     return leave;
   }
-  private entry?: string;
-  /**
-   * The router counts entries to undo a Back. It miscounts when this page took
-   * the place of a detail pane, because a pane adds an entry of its own.
-   */
-  private async returnToEntry() {
-    const { navigation } = window;
-    if (this.entry && navigation.currentEntry?.key !== this.entry)
-      await navigation
-        .traverseTo(this.entry)
-        // The browser may have dropped the entry. Then the router has its try.
-        .finished?.catch(() => undefined);
-  }
+  private state: unknown;
   private watchNavigation() {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
       const ended =
@@ -542,8 +535,7 @@ export class PortfolioPage {
   }
   ionViewWillEnter() {
     this.visible.set(true);
-    // Missing in older browsers. The router alone restores the entry there.
-    this.entry = window.navigation?.currentEntry?.key;
+    this.state = this.location.getState();
   }
   ionViewWillLeave() {
     this.visible.set(false);

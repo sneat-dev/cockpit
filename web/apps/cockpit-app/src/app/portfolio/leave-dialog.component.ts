@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  inject,
   viewChild,
 } from '@angular/core';
 
@@ -68,6 +69,7 @@ import {
   `,
 })
 export class LeaveDialogComponent {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly dialog =
     viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private pending?: (leave: boolean) => void;
@@ -75,6 +77,8 @@ export class LeaveDialogComponent {
   /** Resolves to true when the user agrees. A newer question replaces it. */
   ask(): Promise<boolean> {
     this.pending?.(false);
+    // An open detail pane makes everything around it inert, also this.
+    this.host.nativeElement.inert = false;
     const dialog = this.dialog().nativeElement;
     if (!dialog.open) dialog.showModal();
     return new Promise((resolve) => {

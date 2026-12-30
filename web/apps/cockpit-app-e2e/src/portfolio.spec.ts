@@ -243,11 +243,10 @@ for (const viewport of [
   }) => {
     const phone = viewport.width < 900;
     await page.setViewportSize(viewport);
-    // Not every browser has this API. The router must find the way back alone.
-    if (!phone)
-      await page.addInitScript(() =>
-        Object.defineProperty(window, 'navigation', { value: undefined }),
-      );
+    // Not every browser has this API, so nothing may depend on it.
+    await page.addInitScript(() =>
+      Object.defineProperty(window, 'navigation', { value: undefined }),
+    );
     await page.addInitScript(() => {
       const f = (name: string, text: string) => ({
         name,
@@ -362,25 +361,42 @@ for (const viewport of [
     await expect(button('Undo changes')).toHaveCount(0);
     await button('Choose folder').click();
 
-    if (!phone) {
-      // On a phone the open item covers the links.
-      await page.getByRole('button', { name: /Product .*Alpha/ }).click();
-      const editor = page.getByRole('complementary', {
-        name: 'Portfolio details',
-      });
-      const reason = editor.getByLabel('Reason for this decision');
-      await editor.getByLabel('My role').selectOption({ label: 'Owned' });
-      await editor.getByLabel('Proposed action').selectOption({ label: 'End' });
-      await reason.fill('No demand');
-      // The question must get the first Escape, not the menu behind it.
-      await page.getByTestId('account-menu-button').click();
-      await page.getByTestId('profile-link').click();
+    await page.getByRole('button', { name: /Product .*Alpha/ }).click();
+    const editor = page.getByRole('complementary', {
+      name: 'Portfolio details',
+    });
+    const reason = editor.getByLabel('Reason for this decision');
+    await editor.getByLabel('My role').selectOption({ label: 'Owned' });
+    await editor.getByLabel('Proposed action').selectOption({ label: 'End' });
+    await reason.fill('No demand');
+    const stay = async () => {
       await expect(prompt).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(prompt).toBeHidden();
+      await expect(page).toHaveURL(/\/portfolio$/);
       await expect(reason).toHaveValue('No demand');
+    };
+    if (phone) {
+      // The open item covers the links, but the history can jump over it.
+      for (let i = 0; i < 2; i++) {
+        await go(-2);
+        await stay();
+        // The item is open, so it has its entry again.
+        await expect
+          .poll(() => page.evaluate(() => !!history.state?.cockpitPane))
+          .toBe(true);
+      }
+      await go(-2);
+    } else {
+      // The question must get the first Escape, not the menu behind it.
+      await page.getByTestId('account-menu-button').click();
+      await go(-1);
+      await stay();
+      await page.getByTestId('account-menu-button').click();
+      await page.getByTestId('profile-link').click();
+      await stay();
       await link('Machines').click();
-      await button('Discard changes').click();
-    } else await link('Machines').click();
+    }
+    await button('Discard changes').click();
     await expect(page).toHaveURL(/\/machines$/);
   });
