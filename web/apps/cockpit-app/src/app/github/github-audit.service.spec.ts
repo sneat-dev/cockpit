@@ -243,6 +243,50 @@ describe('GitHub audit access', () => {
     );
     expect(fourth.rows.map((r) => r.name)).toEqual(['cached-repo']);
   });
+
+  it.each([
+    ['seconds', '120', 'Resets at 12:02 PM (in 2 min).'],
+    ['a date', 'Wed, 30 Dec 2026 12:05:00 GMT', 'Resets at 12:05 PM (in 5 min).'],
+    ['an unusable value', 'soon', 'Resets at 12:50 PM (in 50 min).'],
+    ['nothing', undefined, 'Resets at 12:50 PM (in 50 min).'],
+  ])(
+    'takes the end of the limit from Retry-After first when it holds %s',
+    async (_, retryAfter, expected) => {
+      vi.useFakeTimers({ now: Date.parse('2026-12-30T12:00:00Z') });
+      const time = vi
+        .spyOn(Date.prototype, 'toLocaleTimeString')
+        .mockImplementation(function (this: Date) {
+          return `${this.getUTCHours()}:${String(this.getUTCMinutes()).padStart(2, '0')} PM`;
+        });
+      try {
+        transport.mockResolvedValueOnce(
+          new Response(null, {
+            status: 403,
+            headers: {
+              'x-ratelimit-remaining': '0',
+              'x-ratelimit-reset': String(
+                Date.parse('2026-12-30T12:50:00Z') / 1000,
+              ),
+              ...(retryAfter ? { 'retry-after': retryAfter } : {}),
+            },
+          }),
+        );
+        await expect(api.branches('alex', 'app', 1)).rejects.toThrow(
+          `GitHub rate limit reached. ${expected}`,
+        );
+      } finally {
+        time.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('names no time when GitHub reports none', async () => {
+    transport.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await expect(api.branches('alex', 'app', 1)).rejects.toThrow(
+      'GitHub rate limit reached. Try again after the limit resets.',
+    );
+  });
 });
 
 describe('branch comparison', () => {

@@ -595,7 +595,7 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
       if (!element) throw new Error(`Missing ${selector}.`);
       return element;
     };
-    return { el, find, settle, status, user, scanAccount };
+    return { fixture, el, find, settle, status, user, scanAccount };
   }
 
   it('shows totals as unknown when no repository could be read, and says when the limit resets', async () => {
@@ -632,6 +632,30 @@ describe('OnboardingPageComponent (Effort 004c)', () => {
     expect(
       find('[data-testid="unread-repositories"]').textContent,
     ).toContain('1 of 4 repositories');
+  });
+
+  it('counts the unread repositories against all candidates while the scan runs', async () => {
+    const { fixture, find, user, scanAccount } = await render({
+      user: { uid: 'u1' },
+    });
+    let finish: (analysis: OnboardingAnalysis) => void = () => undefined;
+    scanAccount.mockImplementation((_account, { onProgress }) => {
+      onProgress({
+        scanned: 1,
+        total: 12,
+        partial: emptyAnalysis({ unreadRepos: ['alex/a'] }),
+      });
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const note = () => {
+      fixture.detectChanges();
+      return find('[data-testid="unread-repositories"]').textContent;
+    };
+    user.set({ uid: 'u1', githubId: '12345' });
+    await vi.waitFor(() => expect(note()).toContain('1 of 12 repositories'));
+
+    finish(emptyAnalysis({ unreadRepos: ['alex/a', 'alex/b'] }, 10));
+    await vi.waitFor(() => expect(note()).toContain('2 of 12 repositories'));
   });
 
   it('shows no unread note when every repository was read', async () => {

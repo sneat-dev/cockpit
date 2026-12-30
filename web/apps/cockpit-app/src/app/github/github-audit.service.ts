@@ -1,6 +1,7 @@
 import { Injectable, effect, inject } from '@angular/core';
 import { validOwner, validRepo } from '../explore/github-target';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
+import { parseRetryAfterSeconds } from '../connect/cockpit-connect.models';
 
 export interface GitHubAccount {
   login: string;
@@ -106,18 +107,22 @@ function writeCache<T>(key: string, data: T, etag?: string): void {
 }
 
 function formatRateLimitMessage(response: Response): string {
-  const resetHeader = response.headers.get('x-ratelimit-reset');
-  if (resetHeader) {
-    const resetSec = Number(resetHeader);
-    if (Number.isFinite(resetSec) && resetSec > 0) {
-      const resetMs = resetSec * 1000;
-      const diffMin = Math.max(1, Math.ceil((resetMs - Date.now()) / 60_000));
-      const time = new Date(resetMs).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      return `GitHub rate limit reached. Resets at ${time} (in ${diffMin} min).`;
-    }
+  // A secondary limit sends Retry-After. Its x-ratelimit-reset then describes
+  // the hourly limit, which may not be used up.
+  const retryAfterSec = parseRetryAfterSeconds(
+    response.headers.get('retry-after'),
+  );
+  const resetMs =
+    retryAfterSec === null
+      ? Number(response.headers.get('x-ratelimit-reset')) * 1000
+      : Date.now() + retryAfterSec * 1000;
+  if (Number.isFinite(resetMs) && resetMs > 0) {
+    const diffMin = Math.max(1, Math.ceil((resetMs - Date.now()) / 60_000));
+    const time = new Date(resetMs).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `GitHub rate limit reached. Resets at ${time} (in ${diffMin} min).`;
   }
   return 'GitHub rate limit reached. Try again after the limit resets.';
 }

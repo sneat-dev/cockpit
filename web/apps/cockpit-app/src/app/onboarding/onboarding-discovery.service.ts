@@ -98,6 +98,10 @@ export class OnboardingDiscoveryService {
         unreadRepos: [...unread].map((r) => `${r.owner.login}/${r.name}`),
         limitMessage,
       });
+    // One worker can hit the limit while another waits for an answer.
+    const assertNotLimited = () => {
+      if (limitMessage) throw new Error(limitMessage);
+    };
     let nextIndex = 0;
     const workerCount = Math.min(SCAN_CONCURRENCY, candidates.length);
     const workers = Array.from({ length: workerCount }, async () => {
@@ -105,7 +109,9 @@ export class OnboardingDiscoveryService {
         if (signal?.aborted) return;
         const repo = candidates[nextIndex++];
         try {
-          inspected.push(await this.inspectRepo(repo, signal));
+          inspected.push(
+            await this.inspectRepo(repo, assertNotLimited, signal),
+          );
         } catch (error) {
           if (signal?.aborted) return;
           failed.add(repo);
@@ -221,9 +227,13 @@ export class OnboardingDiscoveryService {
     return buildRehearsePreview(target.fullName, files);
   }
 
-  /** Rejects when any read fails, so that no partial answer counts as zero. */
+  /**
+   * Rejects when any read fails, so that no partial answer counts as zero.
+   * `beforeNextRead` throws when the scan has stopped in the meantime.
+   */
   private async inspectRepo(
     repo: GitHubRepo,
+    beforeNextRead: () => void,
     signal?: AbortSignal,
   ): Promise<DiscoveredRepo> {
     const owner = repo.owner.login;
@@ -242,6 +252,7 @@ export class OnboardingDiscoveryService {
     let specscoreYaml: string | undefined;
 
     if (defaultBranchObj?.commit?.sha) {
+      beforeNextRead();
       const tree = await this.github.readTree(
         owner,
         name,
@@ -251,6 +262,7 @@ export class OnboardingDiscoveryService {
       treePaths = tree.tree.map((entry) => entry.path);
 
       if (treePaths.includes('specscore.yaml')) {
+        beforeNextRead();
         specscoreYaml = await this.github.readTextFile(
           owner,
           name,

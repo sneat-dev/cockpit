@@ -117,8 +117,8 @@
             }
             <p>
               {{ report.unreadRepos.length }} of
-              {{ report.stats.scannedRepos + report.unreadRepos.length }} repositories could not be
-              read. They are unknown, and the totals and suggestions leave them out:
+              {{ scanProgress()?.total ?? report.stats.scannedRepos + report.unreadRepos.length }}
+              repositories could not be read. They are unknown, and the totals and suggestions leave them out:
               {{ report.unreadRepos.join(', ') }}.
             </p>
           </div>

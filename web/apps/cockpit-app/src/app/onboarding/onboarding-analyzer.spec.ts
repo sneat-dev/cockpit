@@ -182,4 +182,26 @@ project:
     expect(parseSpecscoreProject('foo: bar')).toBeNull();
     expect(detectEcosystemMarkers(['go.mod']).manifests).toEqual(['go.mod']);
   });
+
+  it('leaves an unread repository out of the project that declares it', () => {
+    const declaring: DiscoveredRepo = {
+      owner: 'acme',
+      name: 'hub',
+      fullName: 'acme/hub',
+      defaultBranch: 'main',
+      archived: false,
+      fork: false,
+      pushedAt: '2026-12-06T00:00:00Z',
+      branches: [{ name: 'main', isDefault: true, protected: true }],
+      treePaths: ['specscore.yaml'],
+      specscoreYaml:
+        'project:\n  id: hub\n  repositories:\n    - repo: Acme/Unread\n    - repo: acme/elsewhere\n',
+    };
+    const result = analyzeDiscoveredFleet([declaring], {
+      unreadRepos: ['acme/unread'],
+    });
+    expect(result.projects.map((p) => p.repositories)).toEqual([
+      ['acme/elsewhere', 'acme/hub'],
+    ]);
+  });
 });

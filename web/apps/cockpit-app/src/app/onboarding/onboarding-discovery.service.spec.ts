@@ -1,4 +1,6 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import {
   GitHubAccount,
   GitHubAuditService,
@@ -319,5 +321,93 @@ describe('OnboardingDiscoveryService (UX & Perf Wave B)', () => {
     expect(analysis.unreadRepos).toEqual(
       repoList.slice(1).map((r) => `sneat-dev/${r.name}`),
     );
+  });
+
+  it.each([
+    ['branch list', 'readTree'],
+    ['file tree', 'readTextFile'],
+  ] as const)(
+    'asks for nothing more when the limit is hit while another %s is on its way',
+    async (_, next) => {
+      const gates = new Map<string, (value: unknown) => void>();
+      const wait = (key: string) =>
+        new Promise<unknown>((resolve) => gates.set(key, resolve));
+      let hitLimit: (error: Error) => void = () => undefined;
+      const tree = { tree: [{ path: 'specscore.yaml' }] };
+      const github = {
+        repos: vi.fn().mockResolvedValue({
+          rows: [makeRepo('limited'), makeRepo('slow'), makeRepo('done')],
+          more: false,
+        }),
+        branches: vi.fn((_owner: string, name: string) => {
+          if (name === 'limited')
+            return new Promise((_, reject) => (hitLimit = reject));
+          return name === 'slow' && next === 'readTree'
+            ? wait('slow')
+            : Promise.resolve(branchRows(name));
+        }),
+        readTree: vi.fn((_owner: string, name: string) =>
+          name === 'slow' && next === 'readTextFile'
+            ? wait('slow')
+            : Promise.resolve(tree),
+        ),
+        readTextFile: vi.fn().mockResolvedValue('project:\n  id: sneat\n'),
+      };
+      const scanned: number[] = [];
+      const result = scan(github, (update) => scanned.push(update.scanned));
+
+      // 'done' is complete and 'slow' waits for its answer when the limit hits.
+      await vi.waitFor(() => {
+        expect(gates.has('slow')).toBe(true);
+        expect(scanned).toEqual([1]);
+      });
+      const before = github[next].mock.calls.length;
+      hitLimit(new Error(LIMIT));
+      await vi.waitFor(() => expect(scanned).toEqual([1, 2]));
+      gates.get('slow')?.(next === 'readTree' ? branchRows('slow') : tree);
+
+      const analysis = await result;
+      expect(github[next].mock.calls.length).toBe(before);
+      expect(analysis.limitMessage).toBe(LIMIT);
+      expect(analysis.unreadRepos).toEqual([
+        'sneat-dev/limited',
+        'sneat-dev/slow',
+      ]);
+      expect(analysis.stats.scannedRepos).toBe(1);
+    },
+  );
+
+  it('stops on the limit that the real reader reports and shows its Retry-After', async () => {
+    localStorage.clear();
+    const transport = vi.fn<typeof fetch>(async (url) =>
+      String(url).includes('/orgs/')
+        ? new Response(
+            JSON.stringify(
+              ['a', 'b'].map((name) => ({ ...makeRepo(name), private: false })),
+            ),
+          )
+        : new Response(null, {
+            status: 403,
+            headers: { 'retry-after': '120' },
+          }),
+    );
+    vi.stubGlobal('fetch', transport);
+    try {
+      TestBed.configureTestingModule({
+        providers: [
+          OnboardingDiscoveryService,
+          GitHubAuditService,
+          { provide: CockpitAuthService, useValue: { user: signal(null) } },
+        ],
+      });
+      const analysis = await TestBed.inject(
+        OnboardingDiscoveryService,
+      ).scanAccount(account);
+      expect(analysis.limitMessage).toContain('(in 2 min)');
+      expect(analysis.unreadRepos).toEqual(['sneat-dev/a', 'sneat-dev/b']);
+    } finally {
+      vi.unstubAllGlobals();
+      localStorage.clear();
+    }
   });
 });

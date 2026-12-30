@@ -320,11 +320,15 @@ export function analyzeDiscoveredFleet(
   //    then prefix/org clustering for remaining repos (explicitly tagged inferred).
   const projects: SuggestedProject[] = [];
   const assignedRepos = new Set<string>();
+  const unread = new Set(options.unreadRepos?.map((r) => r.toLowerCase()));
 
   for (const repo of activeRepos) {
     const cfg = parseSpecscoreProject(repo.specscoreYaml);
     if (!cfg) continue;
-    const members = new Set<string>([repo.fullName, ...cfg.repositories]);
+    const members = new Set<string>([
+      repo.fullName,
+      ...cfg.repositories.filter((r) => !unread.has(r.toLowerCase())),
+    ]);
     for (const m of members) assignedRepos.add(m);
     const id = (cfg.id || cfg.name || repo.name)
       .toLowerCase()

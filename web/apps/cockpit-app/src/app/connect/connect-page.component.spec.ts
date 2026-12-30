@@ -842,4 +842,28 @@ describe('ConnectPageComponent', () => {
     await settle(fixture);
     expect(byTestId(host, 'grant-details-card')).toBeTruthy();
   });
+
+  it('lets the user enter another code when an account problem blocks the lookup', async () => {
+    const { fixture, host } = await openGrant((mock) =>
+      mock.getGrant.mockReset().mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: { error: 'personal_space_unavailable' },
+            }),
+        ),
+      ),
+    );
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+    byTestId(host, 'account-problem-another-code-button').click();
+    await settle(fixture);
+    expect(navigate).toHaveBeenCalledWith(['/connect'], { replaceUrl: true });
+    expect(byTestId(host, 'user-code-input')).toBeTruthy();
+    expect(
+      host.querySelector('[data-testid="connect-account-problem-card"]'),
+    ).toBeNull();
+  });
 });
