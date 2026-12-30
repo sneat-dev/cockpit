@@ -270,8 +270,28 @@ export class PortfolioPage {
     this.confirmation.set(null);
     action?.run();
   }
+  private readonly unsaved = computed(
+    () => this.focus.unsaved() || this.reviews().size > 0,
+  );
+  /** Used by the route guard: leaving the page clears what is not saved. */
+  canLeave(): boolean | Promise<boolean> {
+    if (!this.unsaved()) return true;
+    return new Promise((resolve) => {
+      this.withDiscard(() => resolve(true));
+      const prompt = this.confirmation();
+      const closed = effect(
+        () => {
+          if (this.confirmation() === prompt) return;
+          closed.destroy();
+          // The prompt also closes when a sign-out has cleared the page.
+          resolve(!this.unsaved());
+        },
+        { injector: this.injector },
+      );
+    });
+  }
   private withDiscard(run: () => void, disconnect = false) {
-    const dirty = this.focus.dirty() || this.reviews().size;
+    const dirty = this.unsaved();
     if (!dirty && !disconnect) return run();
     this.confirmation.set({
       question:
@@ -435,6 +455,12 @@ export class PortfolioPage {
         });
       }
       previous = current;
+    });
+    effect((onCleanup) => {
+      if (!this.unsaved()) return;
+      const ask = (event: Event) => event.preventDefault();
+      window.addEventListener('beforeunload', ask);
+      onCleanup(() => window.removeEventListener('beforeunload', ask));
     });
     inject(DestroyRef).onDestroy(() => this.clear());
   }

@@ -16,7 +16,6 @@ export interface GitHubAppInstallation {
 
 export interface GitHubAppInstallationsResult {
   readonly configured: boolean;
-  readonly available: boolean;
   readonly installations: GitHubAppInstallation[];
   /** Identifies the App on GitHub's sign-in page. Missing while linking is off. */
   readonly oauthClientId?: string;
@@ -79,6 +78,11 @@ export interface GitHubAppBranchesResponse {
 
 const pendingLinkKey = 'cockpit:github-app:pending-link';
 
+/** A failed read. It must not look like an App without installations. */
+function unavailable(cause: unknown): Error {
+  return new Error('Could not check the Sneat.dev GitHub App.', { cause });
+}
+
 @Injectable({ providedIn: 'root' })
 export class GitHubAppService {
   private readonly previews = inject(RepositoryPreviewService);
@@ -91,6 +95,7 @@ export class GitHubAppService {
   readonly installUrl = 'https://github.com/apps/sneat-dev/installations/new';
   readonly manageUrl = 'https://github.com/settings/installations';
 
+  /** Rejects when the read fails. An empty list means there are none. */
   async listInstallations(
     uid: string,
     signal?: AbortSignal,
@@ -102,9 +107,7 @@ export class GitHubAppService {
         '/cockpit/github/installations',
         { method: 'GET', signal },
       );
-      if (!response.ok) {
-        return { configured: false, available: false, installations: [] };
-      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = (await response.json()) as {
         configured?: boolean;
         installations?: GitHubAppInstallation[];
@@ -119,13 +122,12 @@ export class GitHubAppService {
       }
       return {
         configured: data.configured === true,
-        available: true,
         installations,
         oauthClientId: data.oauth_client_id,
         unverifiedInstallationIds: data.unverified_installation_ids ?? [],
       };
-    } catch {
-      return { configured: false, available: false, installations: [] };
+    } catch (error) {
+      throw unavailable(error);
     }
   }
 
@@ -138,16 +140,14 @@ export class GitHubAppService {
     installationId: number,
     signal?: AbortSignal,
   ): Promise<void> {
-    const { available, oauthClientId } = await this.listInstallations(
-      uid,
-      signal,
+    const { oauthClientId } = await this.listInstallations(uid, signal).catch(
+      () => {
+        throw new Error(
+          'Could not link the Sneat.dev GitHub App right now. Please try again.',
+        );
+      },
     );
     if (signal?.aborted) return;
-    if (!available) {
-      throw new Error(
-        'Could not link the Sneat.dev GitHub App right now. Please try again.',
-      );
-    }
     if (!oauthClientId) {
       throw new Error(
         'Linking the Sneat.dev GitHub App is not configured on this server yet.',
@@ -225,10 +225,11 @@ export class GitHubAppService {
     return (await response.json()) as GitHubAppInstallation;
   }
 
+  /** Rejects when the read fails. An empty list means there are none. */
   async listRepositories(
     uid: string,
     signal?: AbortSignal,
-  ): Promise<GitHubAppRepositoriesResponse | null> {
+  ): Promise<GitHubAppRepositoriesResponse> {
     const scope = this.previews.scope();
     try {
       const response = await this.authedFetch(
@@ -236,9 +237,7 @@ export class GitHubAppService {
         '/cockpit/github/repositories',
         { method: 'GET', signal },
       );
-      if (!response.ok) {
-        return null;
-      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = (await response.json()) as GitHubAppRepositoriesResponse;
       const result = {
         installations: Array.isArray(data.installations)
@@ -250,8 +249,8 @@ export class GitHubAppService {
         this.previews.save(result);
       }
       return result;
-    } catch {
-      return null;
+    } catch (error) {
+      throw unavailable(error);
     }
   }
 

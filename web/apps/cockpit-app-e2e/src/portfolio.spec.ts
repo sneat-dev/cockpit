@@ -131,7 +131,18 @@ test('ending an Idea leaves SEO and domain expiry decisions independent', async 
     reason: 'Useful tutorial',
     renewalIntent: 'Let expire',
   });
-  await page.getByRole('link', { name: 'Machines', exact: true }).click();
+  const machines = page.getByRole('link', { name: 'Machines', exact: true });
+  await machines.click();
+  const prompt = page.getByRole('complementary', {
+    name: 'Confirm portfolio action',
+  });
+  await expect(prompt).toContainText('Unsaved portfolio changes');
+  await prompt.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/\/portfolio$/);
+  await expect(button(/Review drafts/)).toBeVisible();
+  await machines.click();
+  await prompt.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page).toHaveURL(/\/machines$/);
   await page.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await expect(button(/Choose folder/)).toBeVisible();
   await expect(button(/Review drafts/)).toHaveCount(0);

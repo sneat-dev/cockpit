@@ -1,6 +1,8 @@
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { appRoutes } from '../app.routes';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
 import { Inventory } from './inventory';
 import { SpacePortfolio } from './space-portfolio';
@@ -148,5 +150,154 @@ describe('Personal RenewOn snapshot', () => {
     fixture.detectChanges();
     expect(el.textContent).not.toContain('Shared hosting');
     expect(read.mock.calls[0][0].aborted).toBe(true);
+  });
+});
+
+@Component({ template: 'Machines page' })
+class MachinesStub {}
+
+describe('leaving Portfolio', () => {
+  const site = {
+    kind: 'Website',
+    id: 'site',
+    name: 'docs.test',
+    source: 'local',
+    phase: 'Other',
+    status: 'Unverified',
+  } as const;
+
+  async function open() {
+    const user = signal<{ uid: string } | null>({ uid: 'alice' });
+    const status = signal('authenticated');
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          ...appRoutes.filter((route) => route.path === 'portfolio'),
+          { path: 'machines', component: MachinesStub },
+        ]),
+        { provide: SpacePortfolio, useValue: { spaces: async () => [] } },
+        { provide: CockpitAuthService, useValue: { user, status } },
+      ],
+    }).overrideComponent(PortfolioPage, {
+      set: { providers: [{ provide: Renewals, useValue: {} }] },
+    });
+    const harness = await RouterTestingHarness.create();
+    const page = await harness.navigateByUrl('/portfolio', PortfolioPage);
+    const router = TestBed.inject(Router);
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
+    };
+    return {
+      page,
+      el,
+      settle,
+      router,
+      decide: () => {
+        page['items'].set([site]);
+        page['reviews'].set(new Map([['site', { role: 'Owned' }]]));
+        harness.detectChanges();
+      },
+      leave: async () => {
+        const left = router.navigateByUrl('/machines');
+        await settle();
+        return left;
+      },
+      startLeaving: async () => {
+        const left = router.navigateByUrl('/machines');
+        await settle();
+        return { left };
+      },
+      click: async (label: string) => {
+        const button = Array.from(el.querySelectorAll('button')).find(
+          (b) => b.textContent.trim() === label,
+        );
+        if (!button) throw new Error('Missing button ' + label);
+        button.click();
+        await settle();
+      },
+      signOut: () => {
+        user.set(null);
+        status.set('notAuthenticated');
+      },
+    };
+  }
+  const closeTab = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it('asks first, and staying keeps the unsaved decision', async () => {
+    const { page, el, router, decide, startLeaving, click } = await open();
+    decide();
+    const { left } = await startLeaving();
+    expect(el.textContent).toContain(
+      'Unsaved portfolio changes will be discarded.',
+    );
+    await click('Cancel');
+    expect(await left).toBe(false);
+    expect(router.url).toBe('/portfolio');
+    expect(page['reviews']().get('site')).toEqual({ role: 'Owned' });
+    expect(el.textContent).not.toContain('will be discarded');
+  });
+
+  it('leaves after the user agrees to discard the decision', async () => {
+    const { el, router, decide, startLeaving, click } = await open();
+    decide();
+    const { left } = await startLeaving();
+    await click('Discard changes');
+    expect(await left).toBe(true);
+    expect(router.url).toBe('/machines');
+    expect(el.textContent).toContain('Machines page');
+  });
+
+  it('does not ask when nothing changed', async () => {
+    const { router, leave } = await open();
+    expect(await leave()).toBe(true);
+    expect(router.url).toBe('/machines');
+  });
+
+  it('asks when the unsaved order belongs to another portfolio source', async () => {
+    const { page, el, startLeaving, click } = await open();
+    const db = new Inventory();
+    for (const root of ['one', 'two']) {
+      db.read(root + '/portfolio/products/$records/alpha.yaml', 'name: Alpha');
+      db.read(root + '/portfolio/focus.yaml', 'items: []');
+    }
+    page['items'].set(db.items());
+    page['focus'].load(db);
+    page['focus'].select('one');
+    page['focus'].adding.set('product/alpha');
+    page['focus'].add();
+    page['focus'].select('two');
+    const { left } = await startLeaving();
+    expect(el.textContent).toContain('will be discarded');
+    await click('Cancel');
+    expect(await left).toBe(false);
+  });
+
+  it('does not hold back a user who signed out', async () => {
+    const { router, decide, signOut, startLeaving } = await open();
+    decide();
+    signOut();
+    const { left } = await startLeaving();
+    expect(await left).toBe(true);
+    expect(router.url).toBe('/machines');
+  });
+
+  it('makes the browser ask before the tab closes, only while something is unsaved', async () => {
+    const { page, decide, settle } = await open();
+    expect(closeTab()).toBe(false);
+    decide();
+    expect(closeTab()).toBe(true);
+    page['reviews'].set(new Map());
+    await settle();
+    expect(closeTab()).toBe(false);
+    decide();
+    page.ionViewWillLeave();
+    await settle();
+    expect(closeTab()).toBe(false);
   });
 });

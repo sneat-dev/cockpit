@@ -191,7 +191,7 @@
                     }
                   }
                   @if (appInstallations.error()) {
-                    <p>
+                    <p role="alert">
                       GitHub App status unavailable.
                       <button (click)="appInstallations.reload()">Retry</button>
                     </p>

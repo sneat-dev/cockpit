@@ -36,6 +36,9 @@ test('GitHub-linked user audits public branches and switches organization withou
   const unexpected: string[] = [];
   const organizationHeaders: string[] = [];
   let compareAttempts = 0;
+  await page.route('**/v0/cockpit/github/installations', (route) =>
+    route.fulfill({ json: { configured: false, installations: [] } }),
+  );
   await page.route('https://api.github.com/**', async (route) => {
     const req = route.request(),
       url = new URL(req.url());
