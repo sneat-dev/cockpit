@@ -49,7 +49,8 @@ func sanitizeLogValue(v string, maxLen int) string {
 		return r
 	}, v)
 	if len(v) > maxLen {
-		return v[:maxLen]
+		// Do not leave half of a multi-byte character at the cut.
+		return strings.ToValidUTF8(v[:maxLen], "")
 	}
 	return v
 }
@@ -89,7 +90,8 @@ func (h *Handler) handleGitHubInstallationsLink(w http.ResponseWriter, r *http.R
 		return
 	}
 	var req struct {
-		InstallationID int64 `json:"installation_id"`
+		InstallationID int64  `json:"installation_id"`
+		Code           string `json:"code"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
@@ -97,7 +99,7 @@ func (h *Handler) handleGitHubInstallationsLink(w http.ResponseWriter, r *http.R
 		writeDecodeError(w, meta, body)
 		return
 	}
-	inst, err := h.service.LinkGitHubInstallation(r.Context(), viewer.UserID, req.InstallationID)
+	inst, err := h.service.LinkGitHubInstallation(r.Context(), viewer.UserID, req.InstallationID, req.Code)
 	if err != nil {
 		h.writeServiceError(w, meta, err)
 		return

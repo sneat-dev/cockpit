@@ -19,6 +19,9 @@ var (
 	ErrPayloadTooLarge          = errors.New("cockpit: payload too large")
 	ErrForbidden                = errors.New("cockpit: forbidden")
 	ErrGitHubAppNotConfigured   = errors.New("cockpit: github app not configured")
-	ErrInvalidWebhookSignature  = errors.New("cockpit: invalid webhook signature")
-	ErrGitHubUpstream           = errors.New("cockpit: github upstream error")
+	// ErrGitHubCodeRejected means that a GitHub sign-in code was used before,
+	// expired or never existed, so the user has to sign in again.
+	ErrGitHubCodeRejected      = errors.New("cockpit: github sign-in code rejected")
+	ErrInvalidWebhookSignature = errors.New("cockpit: invalid webhook signature")
+	ErrGitHubUpstream          = errors.New("cockpit: github upstream error")
 )

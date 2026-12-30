@@ -6,6 +6,7 @@ import {
   resource,
   signal,
 } from '@angular/core';
+import { GitHubAppConfirmAccessComponent } from '../github/github-app-confirm-access.component';
 import { Router, RouterLink } from '@angular/router';
 import {
   CockpitAuthService,
@@ -25,7 +26,11 @@ import {
 @Component({
   selector: 'cockpit-profile-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, GitHubConnectComponent],
+  imports: [
+    RouterLink,
+    GitHubConnectComponent,
+    GitHubAppConfirmAccessComponent,
+  ],
   template: `
     <main class="profile page-width">
       <header class="profile-header">
@@ -84,6 +89,9 @@ import {
               <cockpit-github-connect />
             }
             <hr class="provider-divider" />
+            <cockpit-github-app-confirm-access
+              [installationIds]="unverifiedInstallationIds()"
+            />
             <div class="provider-row">
               <div>
                 <h3>Sneat.dev GitHub App</h3>
@@ -321,6 +329,11 @@ export class ProfilePageComponent {
   >(() =>
     this.appInstallations.hasValue()
       ? this.appInstallations.value().installations
+      : [],
+  );
+  protected readonly unverifiedInstallationIds = computed(() =>
+    this.appInstallations.hasValue()
+      ? (this.appInstallations.value().unverifiedInstallationIds ?? [])
       : [],
   );
   protected readonly signingOut = signal(false);

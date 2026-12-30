@@ -18,6 +18,9 @@
         </div>
       }
     </header>
+    <cockpit-github-app-confirm-access
+      [installationIds]="unverifiedInstallationIds()"
+    />
     @let canManageNames =
       directoryVisible() &&
       previews.scope() &&

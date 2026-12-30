@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -85,7 +84,7 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 		return nil, ErrForbidden
 	}
 	app := s.githubApp
-	if app == nil || !app.isAppConfigured() {
+	if !app.isAppConfigured() {
 		return nil, ErrGitHubAppNotConfigured
 	}
 	// One viewer can use only a fraction of the setup budget, even across Spaces.
@@ -94,13 +93,9 @@ func (s *Service) portfolioReader(ctx context.Context, viewerID string, ref dbo4
 			return nil, err
 		}
 	}
-	jwt, err := SignGitHubAppJWT(app.appID, app.privateKey, s.clock.Now())
-	if err != nil {
-		return nil, ErrGitHubAppNotConfigured
-	}
 	name := ref.Org + "/" + ref.Repo
 	var install githubInstallationPayload
-	if err = app.doJSON(ctx, http.MethodGet, app.apiBaseURL+"/repos/"+name+"/installation", jwt, &install); err != nil {
+	if err := app.doAppJSON(ctx, http.MethodGet, app.apiBaseURL+"/repos/"+name+"/installation", &install); err != nil {
 		return nil, portfolioGitError(err)
 	}
 	if install.ID <= 0 || install.SuspendedAt != nil {
@@ -168,18 +163,11 @@ func (r *portfolioReader) query(ctx context.Context, fields string) (map[string]
 	owner, repo, _ := strings.Cut(r.fullName, "/")
 	query := fmt.Sprintf("query { repository(owner:%q,name:%q){databaseId nameWithOwner %s} }", owner, repo, fields)
 	payload, _ := json.Marshal(map[string]string{"query": query})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.app.apiBaseURL+"/graphql", bytes.NewReader(payload))
+	res, body, err := r.app.send(ctx, http.MethodPost, r.app.apiBaseURL+"/graphql", r.token, bytes.NewReader(payload),
+		map[string]string{"Content-Type": "application/json"}, maxPortfolioBytes+1)
 	if err != nil {
 		return nil, ErrGitHubUpstream
 	}
-	req.Header.Set("Authorization", "Bearer "+r.token)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", githubAppUserAgent)
-	res, err := r.app.httpClient.Do(req)
-	if err != nil {
-		return nil, ErrGitHubUpstream
-	}
-	defer func() { _ = res.Body.Close() }()
 	if gitAppLimited(res) {
 		return nil, r.app.providerBackoff(res)
 	}
@@ -187,10 +175,6 @@ func (r *portfolioReader) query(ctx context.Context, fields string) (map[string]
 		return nil, ErrForbidden
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, ErrGitHubUpstream
-	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxPortfolioBytes+1))
-	if err != nil {
 		return nil, ErrGitHubUpstream
 	}
 	if len(body) > maxPortfolioBytes {

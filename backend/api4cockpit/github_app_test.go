@@ -41,7 +41,7 @@ func TestGitHubAppRoutesUnconfiguredReturns503(t *testing.T) {
 	}
 
 	// Link POST -> 503 github_app_not_configured.
-	resp, body = e.doRaw(t, http.MethodPost, const4cockpit.PathGitHubInstallationsLink, strings.NewReader(`{"installation_id":123}`), map[string]string{"X-Test-User": "alice"})
+	resp, body = e.doRaw(t, http.MethodPost, const4cockpit.PathGitHubInstallationsLink, strings.NewReader(`{"installation_id":123,"code":"c"}`), map[string]string{"X-Test-User": "alice"})
 	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "github_app_not_configured") {
 		t.Fatalf("link unconfigured: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -67,12 +67,24 @@ func TestGitHubAppRoutesEndToEnd(t *testing.T) {
 
 	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/app/installations/555":
-			_ = json.NewEncoder(w).Encode(map[string]any{
+		case r.URL.Path == "/user/installations":
+			_ = json.NewEncoder(w).Encode(map[string]any{"installations": []any{map[string]any{
 				"id":                   555,
 				"repository_selection": "selected",
 				"account":              map[string]any{"id": 9, "login": "sneat-co", "type": "Organization"},
-			})
+			}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/login/oauth/access_token":
+			if r.FormValue("code") == "used" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": "bad_verification_code"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ghu"})
+		case r.URL.Path == "/user":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 42})
+		case r.URL.Path == "/user/installations/555/repositories":
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []map[string]any{{"id": 1}}})
+		case r.URL.Path == "/repos/sneat-co/sneat-go":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "private": true})
 		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/555/access_tokens":
 			_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_test"})
 		case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
@@ -108,7 +120,8 @@ func TestGitHubAppRoutesEndToEnd(t *testing.T) {
 			PrivateKeyPEM: string(pemBytes),
 			WebhookSecret: webhookSecret,
 			APIBaseURL:    ghServer.URL,
-			HTTPClient:    ghServer.Client(),
+			OAuthClientID: "Iv1.test", OAuthClientSecret: "secret", OAuthBaseURL: ghServer.URL,
+			HTTPClient: ghServer.Client(),
 		},
 	})
 	if err != nil {
@@ -185,8 +198,14 @@ func TestGitHubAppRoutesEndToEnd(t *testing.T) {
 		t.Fatalf("unauth installations status=%d want 401", rec.Code)
 	}
 
+	// A used sign-in code tells the browser to start again.
+	rec := do(http.MethodPost, const4cockpit.PathGitHubInstallationsLink, "alice", `{"installation_id":555,"code":"used"}`, nil)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "github_code_rejected") {
+		t.Fatalf("used code status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
 	// Link installation.
-	rec := do(http.MethodPost, const4cockpit.PathGitHubInstallationsLink, "alice", `{"installation_id":555}`, nil)
+	rec = do(http.MethodPost, const4cockpit.PathGitHubInstallationsLink, "alice", `{"installation_id":555,"code":"c"}`, nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"account_login":"sneat-co"`) {
 		t.Fatalf("link status=%d body=%s", rec.Code, rec.Body.String())
 	}

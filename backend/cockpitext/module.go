@@ -188,9 +188,11 @@ func getDefaultHandler(ctx context.Context) http.Handler {
 		Accounts:         NewFirebaseAccountStatus(),
 		MinSchemaVersion: minSchema,
 		GitHubApp: facade4cockpit.GitHubAppConfig{
-			AppID:         defaultEnvLookup(const4cockpit.EnvGitHubAppID),
-			PrivateKeyPEM: defaultEnvLookup(const4cockpit.EnvGitHubAppPrivateKey),
-			WebhookSecret: defaultEnvLookup(const4cockpit.EnvGitHubWebhookSecret),
+			AppID:             defaultEnvLookup(const4cockpit.EnvGitHubAppID),
+			PrivateKeyPEM:     defaultEnvLookup(const4cockpit.EnvGitHubAppPrivateKey),
+			WebhookSecret:     defaultEnvLookup(const4cockpit.EnvGitHubWebhookSecret),
+			OAuthClientID:     defaultEnvLookup(const4cockpit.EnvGitHubOAuthClientID),
+			OAuthClientSecret: defaultEnvLookup(const4cockpit.EnvGitHubOAuthClientSecret),
 		},
 	})
 	if err != nil {

@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { DOCUMENT, Injectable, inject } from '@angular/core';
 import { DefaultSneatAppApiBaseUrl, SneatApiBaseUrl } from '@sneat/api-public';
 import { RepositoryPreviewService } from './repository-preview.service';
 import { CockpitAuthService } from '../auth/cockpit-auth.service';
@@ -18,6 +18,10 @@ export interface GitHubAppInstallationsResult {
   readonly configured: boolean;
   readonly available: boolean;
   readonly installations: GitHubAppInstallation[];
+  /** Identifies the App on GitHub's sign-in page. Missing while linking is off. */
+  readonly oauthClientId?: string;
+  /** Linked before users had to confirm their access, so not in use. */
+  readonly unverifiedInstallationIds?: readonly number[];
 }
 
 export interface GitHubAppRepoEventState {
@@ -73,12 +77,16 @@ export interface GitHubAppBranchesResponse {
   readonly branches: GitHubAppBranch[];
 }
 
+const pendingLinkKey = 'cockpit:github-app:pending-link';
+
 @Injectable({ providedIn: 'root' })
 export class GitHubAppService {
   private readonly previews = inject(RepositoryPreviewService);
   private readonly auth = inject(CockpitAuthService);
   private readonly apiBaseUrl =
     inject(SneatApiBaseUrl, { optional: true }) ?? DefaultSneatAppApiBaseUrl;
+
+  private readonly document = inject(DOCUMENT);
 
   readonly installUrl = 'https://github.com/apps/sneat-dev/installations/new';
   readonly manageUrl = 'https://github.com/settings/installations';
@@ -100,6 +108,8 @@ export class GitHubAppService {
       const data = (await response.json()) as {
         configured?: boolean;
         installations?: GitHubAppInstallation[];
+        oauth_client_id?: string;
+        unverified_installation_ids?: number[];
       };
       const installations = Array.isArray(data.installations)
         ? data.installations
@@ -111,15 +121,72 @@ export class GitHubAppService {
         configured: data.configured === true,
         available: true,
         installations,
+        oauthClientId: data.oauth_client_id,
+        unverifiedInstallationIds: data.unverified_installation_ids ?? [],
       };
     } catch {
       return { configured: false, available: false, installations: [] };
     }
   }
 
+  /**
+   * Sends the browser to GitHub, where the user confirms who they are. GitHub
+   * then returns them to the setup page with a code for `linkInstallation`.
+   */
+  async signInToLink(
+    uid: string,
+    installationId: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const { available, oauthClientId } = await this.listInstallations(
+      uid,
+      signal,
+    );
+    if (signal?.aborted) return;
+    if (!available) {
+      throw new Error(
+        'Could not link the Sneat.dev GitHub App right now. Please try again.',
+      );
+    }
+    if (!oauthClientId) {
+      throw new Error(
+        'Linking the Sneat.dev GitHub App is not configured on this server yet.',
+      );
+    }
+    const state = crypto.randomUUID();
+    sessionStorage.setItem(
+      pendingLinkKey,
+      JSON.stringify({ state, installationId }),
+    );
+    const { location } = this.document;
+    const url = new URL('https://github.com/login/oauth/authorize');
+    url.search = new URLSearchParams({
+      client_id: oauthClientId,
+      redirect_uri: `${location.origin}/github-app/setup`,
+      state,
+    }).toString();
+    location.assign(url.href);
+  }
+
+  /**
+   * Returns the installation that this tab went to GitHub for, once. A state
+   * that this tab did not create means that someone else made the link.
+   */
+  takePendingLink(state: string | null): number | null {
+    const stored = sessionStorage.getItem(pendingLinkKey);
+    if (!state || !stored) return null;
+    sessionStorage.removeItem(pendingLinkKey);
+    const pending = JSON.parse(stored) as {
+      state: string;
+      installationId: number;
+    };
+    return pending.state === state ? pending.installationId : null;
+  }
+
   async linkInstallation(
     uid: string,
     installationId: number,
+    code: string,
     signal?: AbortSignal,
   ): Promise<GitHubAppInstallation> {
     if (!Number.isSafeInteger(installationId) || installationId <= 0) {
@@ -130,7 +197,7 @@ export class GitHubAppService {
       '/cockpit/github/installations/link',
       {
         method: 'POST',
-        body: JSON.stringify({ installation_id: installationId }),
+        body: JSON.stringify({ installation_id: installationId, code }),
         signal,
       },
     );
@@ -140,10 +207,13 @@ export class GitHubAppService {
           'The Sneat.dev GitHub App is not configured on this server yet.',
         );
       }
-      if (response.status === 404) {
+      if (response.status === 403) {
         throw new Error(
-          'That GitHub App installation could not be found. It may have been uninstalled.',
+          'Your GitHub account cannot access that installation. It may have been uninstalled, or you may be signed in to GitHub with another account.',
         );
+      }
+      if (response.status === 422) {
+        throw new Error('The GitHub sign-in has expired. Please try again.');
       }
       if (response.status === 401) {
         throw new Error('Please sign in again to link this GitHub App.');
